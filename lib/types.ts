@@ -81,11 +81,6 @@ export type DiscordState = {
   lastSeen: number;
   online: boolean;
 };
-export type HistoryVideo = Video & {
-  plays: number;
-  lastPlayed: number;
-  source: string;
-};
 export const time = (seconds: number) => {
   const s = Math.floor(Math.max(0, seconds));
   return s >= 3600

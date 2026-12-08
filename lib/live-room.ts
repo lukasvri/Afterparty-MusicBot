@@ -94,19 +94,3 @@ export function liveRoom(state: LiveState, ageMs = 0): Room {
     syncEpoch: state.epoch,
   };
 }
-
-export const liveMetadata = (state: LiveState) =>
-  JSON.stringify([
-    state.guildId,
-    state.roomCode,
-    state.epoch,
-    state.sequence,
-    state.ready,
-    state.connected,
-    state.playing,
-    state.volume,
-    state.queueRevision,
-    state.current?.id,
-    state.playbackKey,
-    state.buffering,
-  ]);
