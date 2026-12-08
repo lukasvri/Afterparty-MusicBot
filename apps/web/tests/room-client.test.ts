@@ -2047,29 +2047,29 @@ for (const [action, change] of [
     }
   });
 
-test('a guest skip vote retries over a queue change but not over a lost track', async () => {
-  for (const changeTrack of [false, true]) {
-    let reads = 0;
-    const sent: string[] = [];
+test('a skip vote is never replayed, and a skip never overrides a concurrent pause', async () => {
+  for (const [action, isHost, change] of [
+    ['skip-vote', false, {}],
+    ['next', true, { playing: false }],
+  ] as const) {
+    let reads = 0,
+      posts = 0;
     const f = fixture(async (_path, init) => {
-      if (init.method !== 'POST')
-        return json({
-          ...room('ROOM0001', ++reads, false),
-          playing: true,
-          playbackKey: 'track-a',
-          current: {
-            ...room().current!,
-            id: changeTrack && reads > 1 ? 'another0001' : 'current0001',
-          },
-        });
-      sent.push(JSON.parse(String(init.body)).action);
-      if (sent.length === 1) return json({ error: 'The room changed.' }, 409);
-      return json({ room: { ...room('ROOM0001', 3, false), playing: true } });
+      if (init.method === 'POST') {
+        posts++;
+        return json({ error: 'The room changed.' }, 409);
+      }
+      return json({
+        ...room('ROOM0001', ++reads, isHost),
+        playing: true,
+        playbackKey: 'track-a',
+        ...(reads > 1 ? change : {}),
+      });
     });
     try {
       await f.client.join('ROOM0001');
-      assert.equal(await f.client.action('skip-vote'), !changeTrack);
-      assert.equal(sent.length, changeTrack ? 1 : 2);
+      assert.equal(await f.client.action(action), false);
+      assert.equal(posts, 1, `${action} is sent once`);
     } finally {
       f.client.destroy();
     }

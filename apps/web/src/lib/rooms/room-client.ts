@@ -107,7 +107,8 @@ const RETRYABLE_ACTIONS = new Set<RoomAction>(['play', 'pause', 'seek', 'next', 
 /** What a rejected (409) playback command should do once the room is re-read.
  * 'done' means a concurrent command already reached the same result, such as
  * two hosts pressing skip at once. 'retry' means only unrelated state changed,
- * such as a guest adding a song, so the same intent can be sent once more. */
+ * such as a guest adding a song, so the same intent can be sent once more.
+ * A skip must not override a newer pause: advancing starts the next song. */
 export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
   const sameTimeline =
     fresh.version > before.version &&
@@ -129,9 +130,11 @@ export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
     fresh.playing === (action === 'play')
   )
     return 'done';
-  if (!sameTrack || (action !== 'skip-vote' && !fresh.isHost)) return 'fail';
-  // Skipping still applies after someone else paused or seeked the same track.
-  if (action === 'next' || action === 'skip-vote') return 'retry';
+  // A skip vote is a server-side toggle, so replaying it could undo the same
+  // visitor's vote from another tab. It is only ever settled as done above.
+  if (!sameTrack || !fresh.isHost || action === 'skip-vote') return 'fail';
+  // A skip still applies after a seek, but never restarts audio someone paused.
+  if (action === 'next') return fresh.playing === before.playing ? 'retry' : 'fail';
   return fresh.startsAt === before.startsAt &&
     fresh.buffering === before.buffering &&
     !transportChanged(before, fresh)
