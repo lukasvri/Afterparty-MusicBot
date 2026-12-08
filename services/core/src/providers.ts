@@ -31,7 +31,7 @@ import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Recommendations } from './recommendations.ts';
 import { catalogTitle, scoreMatch, normalized, mapLimited, type CatalogSong } from './matching.ts';
 export { normalized, scoreMatch } from './matching.ts';
-import { selectRadio } from './radio-pipeline.ts';
+import { selectRadio, type RadioCatalog } from './radio-pipeline.ts';
 import { favoriteRecording } from './recommendation-ranking.ts';
 import { Store } from './store.ts';
 import { UserError, publicTrack, type Track } from './types.ts';
@@ -1140,6 +1140,16 @@ export class Providers {
     if (timing) onTiming?.(timing);
     return source;
   }
+  /** Related-song discovery shared by Discord radio and website rooms. */
+  radioCatalog(): RadioCatalog {
+    return this.recommendations.enabled
+      ? {
+          similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
+          topTracks: (original) => this.recommendations.topTracks(original),
+          match: (song) => this.matchSong(song),
+        }
+      : {};
+  }
   async matchSong(input: CatalogSong): Promise<Track> {
     let song = input;
     if (input.id && !input.isrc) {
@@ -1245,14 +1255,7 @@ export class Providers {
               5,
             )
           : this.search(query, 20, true),
-      ...(this.recommendations.enabled
-        ? {
-            similar: (original: Track, alreadyKnown: (song: CatalogSong) => boolean) =>
-              this.recommendations.similar(original, alreadyKnown),
-            topTracks: (original: Track) => this.recommendations.topTracks(original),
-            match: (song: CatalogSong) => this.matchSong(song),
-          }
-        : {}),
+      ...this.radioCatalog(),
       favoriteRecordings: this.store.favorites().flatMap((favorite) => {
         const recording = favoriteRecording(favorite.query);
         return recording ? [recording] : [];

@@ -5,6 +5,7 @@ import { UserError } from './types.ts';
 import { ROOM_LEASE_MS, readRoomTimeline, type RoomTimeline, type RoomVideo } from './protocol.ts';
 import { roomRecommendation, playableRoomQueue } from './room-radio.ts';
 import { verifyRadioContent } from './youtube-content.ts';
+import type { RadioCatalog } from './radio-pipeline.ts';
 import {
   changeRoom,
   guestActions,
@@ -34,6 +35,7 @@ export class Rooms extends EventEmitter {
   verifyRadioContent = verifyRadioContent;
   readonly epoch = randomUUID();
   search: ((query: string) => Promise<RoomVideo[]>) | null = null;
+  radioCatalog: () => RadioCatalog = () => ({});
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
   private skipping = new Set<string>();
@@ -155,6 +157,7 @@ export class Rooms extends EventEmitter {
         this.search,
         undefined,
         this.verifyRadioContent,
+        this.radioCatalog(),
       );
       this.radioLookups.set(lookupKey, lookup);
     }

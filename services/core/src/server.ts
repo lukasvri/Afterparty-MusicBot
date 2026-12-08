@@ -84,6 +84,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
     }
   });
   rooms.search = (query) => engine.providers.search(query, 20, true);
+  rooms.radioCatalog = () => engine.providers.radioCatalog();
   const roomClients = new Map<ServerResponse, string>();
   const roomState = (code: string, joining = false) => ({
     ...rooms.snapshot(code),
