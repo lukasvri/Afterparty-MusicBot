@@ -127,6 +127,7 @@ jobs:
       - name: Lint, typecheck and shared contract tests
         run: |
           npm run lint
+          npm --prefix services/core run format:check
           npm run audit:unused
           node node_modules/typescript/bin/tsc --noEmit --incremental false
           npm run test:unit

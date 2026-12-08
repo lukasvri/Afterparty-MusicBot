@@ -47,6 +47,7 @@ if (action === "setup") {
   run(python, ["-m", "unittest", "discover", "-s", "tests", "-v"]);
   run(process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit", "--incremental", "false"]);
   npm("run", "test:unit");
+  npm("--prefix", "services/core", "run", "format:check");
   npm("--prefix", "services/core", "run", "check");
   npm("--prefix", "services/core", "test");
   npm("--prefix", "apps/web", "run", "format:check");

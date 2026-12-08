@@ -1,15 +1,10 @@
-import { EventEmitter } from "node:events";
-import { randomUUID } from "node:crypto";
-import { Store } from "./store.ts";
-import { UserError } from "./types.ts";
-import {
-  ROOM_LEASE_MS,
-  readRoomTimeline,
-  type RoomTimeline,
-  type RoomVideo,
-} from "./protocol.ts";
-import { roomRecommendation, playableRoomQueue } from "./room-radio.ts";
-import { verifyRadioContent } from "./youtube-content.ts";
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
+import { Store } from './store.ts';
+import { UserError } from './types.ts';
+import { ROOM_LEASE_MS, readRoomTimeline, type RoomTimeline, type RoomVideo } from './protocol.ts';
+import { roomRecommendation, playableRoomQueue } from './room-radio.ts';
+import { verifyRadioContent } from './youtube-content.ts';
 import {
   changeRoom,
   guestActions,
@@ -22,7 +17,7 @@ import {
   roomCommandReceipt,
   roomPlaybackPosition,
   type RoomPlayback,
-} from "./room-state.ts";
+} from './room-state.ts';
 
 type Saved = {
   code: string;
@@ -57,40 +52,32 @@ export class Rooms extends EventEmitter {
     );
   }
   load(code: string): Saved {
-    if (!/^[A-Z0-9]{8}$/.test(code) || code === "DISCORD1")
-      throw new UserError("Room not found.", 404);
-    const value = this.store
-      .prepare("SELECT data FROM video_rooms WHERE code=?")
-      .get(code);
-    if (!value) throw new UserError("Room not found.", 404);
+    if (!/^[A-Z0-9]{8}$/.test(code) || code === 'DISCORD1')
+      throw new UserError('Room not found.', 404);
+    const value = this.store.prepare('SELECT data FROM video_rooms WHERE code=?').get(code);
+    if (!value) throw new UserError('Room not found.', 404);
     const room = JSON.parse(String(value.data)) as Saved;
-    if (room.expiresAt <= this.now())
-      throw new UserError("The room has ended.", 404);
+    if (room.expiresAt <= this.now()) throw new UserError('The room has ended.', 404);
     return room;
   }
   save(room: Saved) {
     this.store
       .prepare(
-        "INSERT INTO video_rooms VALUES(?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data",
+        'INSERT INTO video_rooms VALUES(?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data',
       )
       .run(room.code, JSON.stringify(room));
   }
   import(input: Record<string, unknown>) {
-    const code = String(input.code ?? "");
-    if (
-      typeof input.owner_hash !== "string" ||
-      !/^[a-f0-9]{64}$/.test(input.owner_hash)
-    )
-      throw new UserError("Invalid room.");
+    const code = String(input.code ?? '');
+    if (typeof input.owner_hash !== 'string' || !/^[a-f0-9]{64}$/.test(input.owner_hash))
+      throw new UserError('Invalid room.');
     try {
       return this.snapshot(code);
     } catch (error) {
       if (!(error instanceof UserError) || error.status !== 404) throw error;
     }
     const state = JSON.parse(
-      typeof input.state === "string"
-        ? input.state
-        : JSON.stringify(input.state ?? {}),
+      typeof input.state === 'string' ? input.state : JSON.stringify(input.state ?? {}),
     );
     const candidate = {
       code,
@@ -101,7 +88,7 @@ export class Rooms extends EventEmitter {
       viewers: 0,
       isHost: false,
       expiresAt: input.expires_at,
-      syncSource: "live",
+      syncSource: 'live',
       syncEpoch: this.epoch,
       syncValidForMs: ROOM_LEASE_MS,
     };
@@ -110,7 +97,7 @@ export class Rooms extends EventEmitter {
       !Number.isFinite(input.expires_at) ||
       Number(input.expires_at) <= this.now()
     )
-      throw new UserError("Invalid room.");
+      throw new UserError('Invalid room.');
     this.save({
       code,
       name: String(input.name),
@@ -141,7 +128,7 @@ export class Rooms extends EventEmitter {
       viewers: 0,
       isHost: false,
       expiresAt: room.expiresAt,
-      syncSource: "live",
+      syncSource: 'live',
       syncEpoch: this.epoch,
       syncValidForMs: ROOM_LEASE_MS,
     };
@@ -151,25 +138,19 @@ export class Rooms extends EventEmitter {
   }
   async control(code: string, input: Record<string, unknown>) {
     const room = this.load(code);
-    if (!needsRecommendation(room.state, input) || !this.search)
-      return this.mutate(code, input);
-    if (
-      !guestActions.has(String(input.action)) &&
-      input.actorHash !== room.ownerHash
-    )
-      throw new UserError("Only the host can control playback.", 403);
+    if (!needsRecommendation(room.state, input) || !this.search) return this.mutate(code, input);
+    if (!guestActions.has(String(input.action)) && input.actorHash !== room.ownerHash)
+      throw new UserError('Only the host can control playback.', 403);
     if (input.version !== room.version)
-      throw new UserError("The room has changed. Try again.", 409);
+      throw new UserError('The room has changed. Try again.', 409);
     const lookupKey = `${code}:${room.version}`;
-    if (input.action === "next") this.skipping.add(lookupKey);
+    if (input.action === 'next') this.skipping.add(lookupKey);
     let lookup = this.radioLookups.get(lookupKey);
     if (!lookup) {
       lookup = roomRecommendation(
         {
           ...room.state,
-          ...(input.action === "radio"
-            ? { radio: input.enabled === true }
-            : {}),
+          ...(input.action === 'radio' ? { radio: input.enabled === true } : {}),
         },
         this.search,
         undefined,
@@ -186,21 +167,18 @@ export class Rooms extends EventEmitter {
     } finally {
       this.radioLookups.delete(lookupKey);
     }
-    if (this.stopped) throw new UserError("The room service is restarting.", 503);
-    if (input.action === "radio-prefetch" && this.skipping.has(lookupKey))
+    if (this.stopped) throw new UserError('The room service is restarting.', 503);
+    if (input.action === 'radio-prefetch' && this.skipping.has(lookupKey))
       return this.snapshot(code);
     this.skipping.delete(lookupKey);
-    if (input.action === "radio" && input.enabled === true && !recommended) {
+    if (input.action === 'radio' && input.enabled === true && !recommended) {
       // Persist enabling and backoff even for an empty retry. Current playback
       // and its shared clock remain untouched; mutate retains the revision guard.
       this.mutate(code, input);
-      throw new UserError(
-        "Radio found no suitable songs. Try radio again or add a song.",
-        422,
-      );
+      throw new UserError('Radio found no suitable songs. Try radio again or add a song.', 422);
     }
     if (
-      input.action === "next" &&
+      input.action === 'next' &&
       room.state.radio !== false &&
       room.state.current &&
       !playableRoomQueue(room.state).length &&
@@ -210,26 +188,19 @@ export class Rooms extends EventEmitter {
       // The joined prefetch yields to next. Persist its normal cooldown before
       // rejecting the skip, or tick() would immediately repeat the empty lookup.
       // mutate keeps revision protection if another command won during lookup.
-      this.mutate(code, { ...input, action: "radio-prefetch" });
-      throw new UserError(
-        "Radio could not find the next song. Try again or add a song.",
-        422,
-      );
+      this.mutate(code, { ...input, action: 'radio-prefetch' });
+      throw new UserError('Radio could not find the next song. Try again or add a song.', 422);
     }
     return this.mutate(code, input, recommended);
   }
-  mutate(
-    code: string,
-    input: Record<string, unknown>,
-    recommended: RoomVideo | null = null,
-  ) {
+  mutate(code: string, input: Record<string, unknown>, recommended: RoomVideo | null = null) {
     const room = this.load(code);
     if (!guestActions.has(String(input.action)) && input.actorHash !== room.ownerHash)
-      throw new UserError("Only the host can control playback.", 403);
+      throw new UserError('Only the host can control playback.', 403);
     const command = prepareRoomCommand(room.state, input, room.version, this.epoch);
     if (command?.duplicate) return this.snapshot(code);
     if (input.version !== room.version)
-      throw new UserError("The room has changed. Try again.", 409);
+      throw new UserError('The room has changed. Try again.', 409);
     const now = this.now();
     const state = changeRoom(
       room.state,
@@ -243,7 +214,7 @@ export class Rooms extends EventEmitter {
     room.updatedAt = now;
     room.version++;
     this.save(room);
-    this.emit("change", code);
+    this.emit('change', code);
     return this.snapshot(code);
   }
   async tick() {
@@ -266,9 +237,7 @@ export class Rooms extends EventEmitter {
           return;
         this.advancing.add(room.code);
         const input = {
-          action: finished(room.state, room.updatedAt, this.now())
-            ? "next"
-            : "radio-prefetch",
+          action: finished(room.state, room.updatedAt, this.now()) ? 'next' : 'radio-prefetch',
           actorHash: room.ownerHash,
           version: room.version,
         };
@@ -294,7 +263,7 @@ export class Rooms extends EventEmitter {
   }
   close(code: string) {
     this.load(code);
-    this.store.prepare("DELETE FROM video_rooms WHERE code=?").run(code);
-    this.emit("change", code);
+    this.store.prepare('DELETE FROM video_rooms WHERE code=?').run(code);
+    this.emit('change', code);
   }
 }

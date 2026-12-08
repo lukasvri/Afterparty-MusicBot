@@ -2,9 +2,9 @@
 // Matches the PCM workload in experiments/rust-audio/src/main.rs on dev.
 // Compare a release Rust build on the same host with the same frame contents,
 // controls and checksum. This does not measure IPC, FFmpeg or Discord playback.
-import assert from "node:assert/strict";
-import { cpus } from "node:os";
-import { FRAME_BYTES, mixPcm } from "../src/audio.ts";
+import assert from 'node:assert/strict';
+import { cpus } from 'node:os';
+import { FRAME_BYTES, mixPcm } from '../src/audio.ts';
 
 const iterations = 30_000;
 const warmup = 3_000;
@@ -14,7 +14,7 @@ const expectedChecksum = 3_780_300;
 const first = Buffer.alloc(FRAME_BYTES);
 const second = Buffer.alloc(FRAME_BYTES);
 
-assert.equal(FRAME_BYTES, 3_840, "The Rust workload uses 3,840-byte PCM frames.");
+assert.equal(FRAME_BYTES, 3_840, 'The Rust workload uses 3,840-byte PCM frames.');
 for (let offset = 0; offset < FRAME_BYTES; offset += 2) {
   first.writeInt16LE(1_000, offset);
   second.writeInt16LE(-1_000, offset);
@@ -43,7 +43,7 @@ for (let round = 1; round <= rounds; round++) {
     checksum += output[n % FRAME_BYTES];
   }
   const elapsedMs = performance.now() - started;
-  assert.equal(checksum, expectedChecksum, "PCM benchmark output changed.");
+  assert.equal(checksum, expectedChecksum, 'PCM benchmark output changed.');
   samples.push({
     round,
     elapsedMs,
@@ -53,32 +53,30 @@ for (let round = 1; round <= rounds; round++) {
   });
 }
 
-const median = samples.toSorted((a, b) => a.elapsedMs - b.elapsedMs)[
-  Math.floor(rounds / 2)
-];
+const median = samples.toSorted((a, b) => a.elapsedMs - b.elapsedMs)[Math.floor(rounds / 2)];
 const processors = cpus();
 console.log(
   JSON.stringify(
     {
-      scope: "Synthetic PCM mixing only, not end-to-end audio or voice capacity.",
-      implementation: "Current TypeScript Core mixPcm, imported without copying.",
+      scope: 'Synthetic PCM mixing only, not end-to-end audio or voice capacity.',
+      implementation: 'Current TypeScript Core mixPcm, imported without copying.',
       comparison: {
-        rust: "experiments/rust-audio/src/main.rs on dev, release build",
+        rust: 'experiments/rust-audio/src/main.rs on dev, release build',
         checksum: expectedChecksum,
         limitations: [
-          "No Rust result is measured by this script.",
+          'No Rust result is measured by this script.',
           "Rust's existing benchmark reports one run; repeat it for comparable medians.",
-          "Use the same host, workload and load conditions for both implementations.",
-          "Microseconds per frame is a round mean, not p95/p99 scheduling latency.",
-          "FFmpeg, pipes, provider I/O, buffering and Discord transport are excluded.",
-          "Do not benchmark on the production host while playback is active.",
+          'Use the same host, workload and load conditions for both implementations.',
+          'Microseconds per frame is a round mean, not p95/p99 scheduling latency.',
+          'FFmpeg, pipes, provider I/O, buffering and Discord transport are excluded.',
+          'Do not benchmark on the production host while playback is active.',
         ],
       },
       environment: {
         node: process.versions.node,
         platform: process.platform,
         arch: process.arch,
-        cpu: processors[0]?.model ?? "unknown",
+        cpu: processors[0]?.model ?? 'unknown',
         logicalCpus: processors.length,
       },
       workload: {
@@ -89,10 +87,10 @@ console.log(
         frameDurationMs: 20,
         sampleRateHz: 48_000,
         channels: 2,
-        encoding: "signed 16-bit little-endian PCM",
+        encoding: 'signed 16-bit little-endian PCM',
         firstSample: 1_000,
         secondSample: -1_000,
-        progress: "(n % 100) / 100",
+        progress: '(n % 100) / 100',
         volume,
       },
       median: {

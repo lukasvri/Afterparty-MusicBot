@@ -3,12 +3,33 @@
 export function watchData(id: string, ai = false) {
   return {
     currentVideoEndpoint: { watchEndpoint: { videoId: id } },
-    contents: { twoColumnWatchNextResults: { results: { results: { contents: [{
-      videoPrimaryInfoRenderer: { title: { runs: [{ text: 'Fixture recording' }] },
-        badges: ai ? [{ metadataBadgeRenderer: { icon: { iconType: 'INFO' },
-          style: 'BADGE_STYLE_TYPE_SIMPLE', label: 'AI',
-          accessibilityData: { label: 'AI: Content was made with AI' } } }] : [] },
-    }] } } } },
+    contents: {
+      twoColumnWatchNextResults: {
+        results: {
+          results: {
+            contents: [
+              {
+                videoPrimaryInfoRenderer: {
+                  title: { runs: [{ text: 'Fixture recording' }] },
+                  badges: ai
+                    ? [
+                        {
+                          metadataBadgeRenderer: {
+                            icon: { iconType: 'INFO' },
+                            style: 'BADGE_STYLE_TYPE_SIMPLE',
+                            label: 'AI',
+                            accessibilityData: { label: 'AI: Content was made with AI' },
+                          },
+                        },
+                      ]
+                    : [],
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
   };
 }
 export function watchPage(id: string, ai = false) {

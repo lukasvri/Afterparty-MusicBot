@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { rankMusicSearch } from '../src/music-search.ts';
 
 const track = (id: string, title: string, artist = 'Janji', extra = {}) => ({
-  id, title, artist, embeddable: true, live: false, ...extra,
+  id,
+  title,
+  artist,
+  embeddable: true,
+  live: false,
+  ...extra,
 });
 
 test('search ranks complete title/artist matches ahead of provider-position noise without changing its pool', () => {
@@ -24,21 +29,35 @@ test('explicit remix, cover and live requests remain available and gain the requ
   for (const format of ['remix', 'cover', 'live']) {
     const original = track('original001', 'Janji - Heroes Tonight (Official Audio)');
     const version = track('version0001', `Janji - Heroes Tonight (${format})`);
-    assert.equal(rankMusicSearch(`Janji Heroes Tonight ${format}`, [original, version])[0].id, version.id);
+    assert.equal(
+      rankMusicSearch(`Janji Heroes Tonight ${format}`, [original, version])[0].id,
+      version.id,
+    );
   }
 });
 
 test('diacritics and punctuation normalize locally while negative provider terms are never desired words', () => {
-  const tracks = [track('cover000001', 'Tiësto - Éclair cover'), track('original001', 'Tiësto - Éclair')];
+  const tracks = [
+    track('cover000001', 'Tiësto - Éclair cover'),
+    track('original001', 'Tiësto - Éclair'),
+  ];
   assert.equal(rankMusicSearch('Tiesto Eclair -"cover"', tracks)[0].id, 'original001');
 });
 
 test('search deduplicates IDs only, preserves alternate uploads and stable ties, and bounds work to fifty results', () => {
-  const tracks = Array.from({ length: 70 }, (_, i) => track(`track${String(i).padStart(6, '0')}`, 'Same song'));
+  const tracks = Array.from({ length: 70 }, (_, i) =>
+    track(`track${String(i).padStart(6, '0')}`, 'Same song'),
+  );
   const ranked = rankMusicSearch('same song', [tracks[0], tracks[0], ...tracks.slice(1)]);
   assert.equal(ranked.length, 49);
-  assert.deepEqual(ranked.map(item => item.id), tracks.slice(0, 49).map(item => item.id));
-  assert.equal(rankMusicSearch('same song', [tracks[0], { ...tracks[1], embeddable: false }])[0].id, tracks[0].id);
+  assert.deepEqual(
+    ranked.map((item) => item.id),
+    tracks.slice(0, 49).map((item) => item.id),
+  );
+  assert.equal(
+    rankMusicSearch('same song', [tracks[0], { ...tracks[1], embeddable: false }])[0].id,
+    tracks[0].id,
+  );
 });
 
 test('declared AI is a default preference rather than a manual playback ban', () => {
@@ -55,12 +74,18 @@ test('a song named Live Forever remains the exact recording rather than a live-f
     for (const query of ['Live Forever', 'Oasis Live Forever'])
       assert.equal(rankMusicSearch(query, [live, original])[0].id, original.id);
     assert.equal(rankMusicSearch('Oasis Live Forever live', [original, live])[0].id, live.id);
-    assert.equal(rankMusicSearch('Oasis', [original, track('other000001', 'Oasis - Another Song', 'Oasis')])[0].id, original.id);
+    assert.equal(
+      rankMusicSearch('Oasis', [original, track('other000001', 'Oasis - Another Song', 'Oasis')])[0]
+        .id,
+      original.id,
+    );
   }
 });
 
 test('festival queries favor relevant full live sets without hiding ordinary tracks', () => {
-  const interview = track('interview01', 'Garrix Ultra Interview', 'Martin Garrix', { music: false });
+  const interview = track('interview01', 'Garrix Ultra Interview', 'Martin Garrix', {
+    music: false,
+  });
   const set = track('fullset0001', 'Martin Garrix Live at Ultra (Full DJ Set)', 'Martin Garrix');
   assert.equal(rankMusicSearch('Martin Garrix Ultra', [interview, set])[0].id, set.id);
 });

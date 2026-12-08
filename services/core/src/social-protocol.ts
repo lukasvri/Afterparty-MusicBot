@@ -1,16 +1,37 @@
 // Browser-safe social contracts shared by Core, Classic and the v3 candidate.
 // Runtime authorization, scoped tokens and database writes stay in social.ts.
-export type SocialPlayback = { playbackKey: string | null; videoId: string | null; position: number };
+export type SocialPlayback = {
+  playbackKey: string | null;
+  videoId: string | null;
+  position: number;
+};
 export type SocialState = {
-  scope: 'room' | 'guild'; scopeId: string; playbackKey: string | null; revision: number; enabled: boolean;
+  scope: 'room' | 'guild';
+  scopeId: string;
+  playbackKey: string | null;
+  revision: number;
+  enabled: boolean;
   reactions: { id: string; emoji: string; at: number }[];
   highlights: { id: string; text: string; position: number; videoId: string; at: number }[];
   bingo: { cells: string[]; marked: number[]; active: boolean } | null;
 };
 export const SOCIAL_REACTIONS = ['🔥', '❤️', '👏', '🤘', '✨', '🎉'] as const;
-export const SOCIAL_HOST_ACTIONS = ['configure', 'remove-highlight', 'bingo-start', 'bingo-mark', 'bingo-stop'] as const;
-export const SOCIAL_ACTIONS = ['join', 'read', 'stream', 'reaction', 'highlight', ...SOCIAL_HOST_ACTIONS] as const;
-export type SocialAction = 'reaction' | 'highlight' | typeof SOCIAL_HOST_ACTIONS[number];
+export const SOCIAL_HOST_ACTIONS = [
+  'configure',
+  'remove-highlight',
+  'bingo-start',
+  'bingo-mark',
+  'bingo-stop',
+] as const;
+export const SOCIAL_ACTIONS = [
+  'join',
+  'read',
+  'stream',
+  'reaction',
+  'highlight',
+  ...SOCIAL_HOST_ACTIONS,
+] as const;
+export type SocialAction = 'reaction' | 'highlight' | (typeof SOCIAL_HOST_ACTIONS)[number];
 
 const cleanText = (value: unknown, length: number) =>
   typeof value === 'string' &&
