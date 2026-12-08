@@ -50,13 +50,19 @@ const sameRecording: Case[] = [
     {
       title: 'Rockabye (feat. Sean Paul & Anne-Marie)',
       artist: 'Clean Bandit, Sean Paul, Anne-Marie',
+      artists: ['Clean Bandit', 'Sean Paul', 'Anne-Marie'],
       duration: 251,
     },
     video('Rockabye', 'Clean Bandit - Topic', 251),
   ],
   [
     'with credit',
-    { title: 'Stay (with Justin Bieber)', artist: 'The Kid LAROI, Justin Bieber', duration: 141 },
+    {
+      title: 'Stay (with Justin Bieber)',
+      artist: 'The Kid LAROI, Justin Bieber',
+      artists: ['The Kid LAROI', 'Justin Bieber'],
+      duration: 141,
+    },
     video('The Kid LAROI, Justin Bieber - STAY (Official Audio)', 'The Kid LAROI', 142),
   ],
   [
@@ -76,12 +82,33 @@ const sameRecording: Case[] = [
   ],
   [
     'several credited artists with the lead in the channel',
-    { title: 'Higher Love', artist: 'Kygo, Whitney Houston', duration: 228 },
+    {
+      title: 'Higher Love',
+      artist: 'Kygo, Whitney Houston',
+      artists: ['Kygo', 'Whitney Houston'],
+      duration: 228,
+    },
     video('Kygo, Whitney Houston - Higher Love (Official Video)', 'Kygo', 232),
   ],
 ];
 
+sameRecording.push([
+  'a short title made of the word and',
+  { title: 'And I', artist: 'Ciara', duration: 222 },
+  video('Ciara - And I', 'Ciara', 223),
+]);
+
 const differentRecording: Case[] = [
+  [
+    'version marker after a soundtrack note',
+    { title: 'Song - From "Film" - Live', artist: 'Artist', duration: 200 },
+    video('Artist - Song', 'Artist', 200),
+  ],
+  [
+    'an artist name containing a comma is not a credit list',
+    { title: 'September', artist: 'Earth, Wind & Fire', duration: 215 },
+    video('September', 'Earth', 215),
+  ],
   [
     'live upload for a studio song',
     { title: 'Mr. Brightside', artist: 'The Killers', duration: 222 },
@@ -104,12 +131,22 @@ const differentRecording: Case[] = [
   ],
   [
     'cover by another artist',
-    { title: 'Higher Love', artist: 'Kygo, Whitney Houston', duration: 228 },
+    {
+      title: 'Higher Love',
+      artist: 'Kygo, Whitney Houston',
+      artists: ['Kygo', 'Whitney Houston'],
+      duration: 228,
+    },
     video('Higher Love - Acoustic Cover', 'Some Singer', 228),
   ],
   [
     'featured artist alone is not the lead',
-    { title: 'Higher Love', artist: 'Kygo, Whitney Houston', duration: 228 },
+    {
+      title: 'Higher Love',
+      artist: 'Kygo, Whitney Houston',
+      artists: ['Kygo', 'Whitney Houston'],
+      duration: 228,
+    },
     video('Whitney Houston - Higher Love', 'Whitney Houston', 228),
   ],
   [
@@ -133,6 +170,8 @@ test('catalog titles drop edition notes and credits but keep version markers', (
   assert.equal(catalogTitle('Heroes - Live'), 'Heroes - Live');
   assert.equal(catalogTitle('Levels - Radio Edit'), 'Levels - Radio Edit');
   assert.equal(catalogTitle('From Eden'), 'From Eden');
+  assert.equal(catalogTitle('Song - From "Film" - Live'), 'Song - Live');
+  assert.equal(catalogTitle('Song - feat. Guest - Radio Edit'), 'Song - Radio Edit');
   assert.equal(catalogTitle('Ticket - From Me To You'), 'Ticket - From Me To You');
   assert.equal(catalogTitle('Theme - From the Motion Picture'), 'Theme');
 });

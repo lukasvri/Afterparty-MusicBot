@@ -5,6 +5,8 @@ export type CatalogSong = {
   title: string;
   artist: string;
   artistCredit?: string;
+  /** Separate credited artists, lead first, when the catalog provides them. */
+  artists?: string[];
   duration: number;
 };
 export const normalized = (value: string) =>
@@ -29,9 +31,11 @@ const versions = [
 // Catalog edition notes and credits name the same recording, so they must not
 // be required in an upload title. Version markers such as Live or Radio Edit stay.
 const remaster = String.raw`(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?(?:\s+version)?`;
+// A note ends at the next " - " segment, so a later "- Live" is still checked.
+const noteText = String.raw`(?:(?!\s+-\s+).)+`;
 const editionNote = new RegExp(
-  String.raw`\s+-\s+(?:${remaster}|(?:single|album|original|mono|stereo)\s+version|mono|stereo|from\s+(?:["“].+|the\s+.+)|(?:feat\.?|ft\.?|featuring|with)\s+.+)$`,
-  'i',
+  String.raw`\s+-\s+(?:${remaster}|(?:single|album|original|mono|stereo)\s+version|mono|stereo|from\s+(?:["“]|the\s)${noteText}|(?:feat\.?|ft\.?|featuring|with)\s+${noteText})(?=\s+-\s+|$)`,
+  'gi',
 );
 const bracketNote = new RegExp(
   String.raw`\s*[([]\s*(?:${remaster}|(?:feat\.?|ft\.?|featuring|with)\s+[^)\]]+)\s*[)\]]`,
@@ -41,7 +45,7 @@ export function catalogTitle(title: string) {
   const base = title.replace(bracketNote, '').replace(editionNote, '').trim();
   return base || title;
 }
-const ignoredTitleWords = new Set(['feat', 'ft', 'official', 'audio', 'video', 'and']);
+const ignoredTitleWords = new Set(['feat', 'ft', 'official', 'audio', 'video']);
 const words = (value: string) =>
   normalized(value)
     .split(' ')
@@ -72,14 +76,17 @@ export function scoreMatch(source: CatalogSong, track: Track) {
   const artists = words(source.artist);
   const actual = new Set((title + ' ' + artist).split(' ')),
     titleWords = new Set(title.split(' '));
+  // "&" normalizes away, so it stands in for a wanted "and".
+  if (track.title.includes('&')) titleWords.add('and');
   const titleScore =
     wantedWords.filter((w) => titleWords.has(w)).length / Math.max(1, wantedWords.length);
-  // Catalogs list every credited artist, comma separated. The lead artist must
-  // appear; featured artists often do not in an upload of the same recording.
-  const credits = source.artist.split(',');
-  const lead = words(credits[0] ?? '');
+  // With several credited artists the lead must appear; featured artists often
+  // do not in an upload of the same recording. Only structured catalog credits
+  // count, because a single artist name can contain a comma.
+  const credits = source.artists?.filter((name) => words(name).length) ?? [];
+  const lead = credits.length > 1 ? words(credits[0]) : [];
   const leadFound = lead.length > 0 && lead.every((w) => actual.has(w));
-  if (credits.length > 1 && !leadFound) return 0;
+  if (lead.length && !leadFound) return 0;
   const artistScore = Math.max(
     artists.filter((w) => actual.has(w)).length / Math.max(1, artists.length),
     leadFound ? 0.8 : 0,
