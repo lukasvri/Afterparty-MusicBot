@@ -109,6 +109,7 @@ async function fixture(
     empty?: boolean;
     paused?: boolean;
     stallFirstPlayer?: boolean;
+    lateStartSeconds?: number;
   } = {},
 ) {
   const { host = true, initial = false, manualSampling = false, scheduledSeek = false } = options;
@@ -156,7 +157,16 @@ async function fixture(
   });
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ code, token, visitor, initial, host, manualSampling, stallFirstPlayer }) => {
+    ({
+      code,
+      token,
+      visitor,
+      initial,
+      host,
+      manualSampling,
+      stallFirstPlayer,
+      lateStartSeconds,
+    }) => {
       if (window !== window.top) return;
       localStorage.setItem('afterparty-visitor', visitor);
       if (initial && host) localStorage.setItem(`afterparty-host:${code}`, token);
@@ -272,7 +282,8 @@ async function fixture(
           }
           loadVideoById(value: { videoId: string; startSeconds: number }) {
             this.videoId = value.videoId;
-            this.position = value.startSeconds;
+            // Models a device that fetched the video slowly and starts behind.
+            this.position = Math.max(0, value.startSeconds - lateStartSeconds);
             this.state = 1;
             calls.push({
               action: 'load',
@@ -348,6 +359,7 @@ async function fixture(
       host,
       manualSampling,
       stallFirstPlayer: options.stallFirstPlayer,
+      lateStartSeconds: options.lateStartSeconds ?? 0,
     },
   );
   await page.route('**/*', async (route) => {
@@ -518,6 +530,35 @@ test('joining a playing room starts the guest video without another activation o
       0,
     );
     assert.deepEqual(f.writes, [], 'joining only starts this device, never shared playback');
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
+
+test('a device that starts a playing video late aligns once without a shared command', async (t) => {
+  const f = await fixture(t, 390, { host: false, lateStartSeconds: 2 });
+  type Call = { action: string; position?: number };
+  const calls = () =>
+    f.page.evaluate(() =>
+      (window as unknown as { __audioCalls: Call[] }).__audioCalls.filter((call) =>
+        ['load', 'seek'].includes(call.action),
+      ),
+    );
+  try {
+    await f.page.getByRole('textbox', { name: 'Room code', exact: true }).fill(code);
+    await f.page.getByRole('button', { name: 'Join room', exact: true }).click();
+    await f.page.waitForFunction(() =>
+      (window as unknown as { __audioCalls: Call[] }).__audioCalls.some(
+        (call) => call.action === 'seek',
+      ),
+    );
+    await f.page.waitForTimeout(1000);
+    const [load, ...seeks] = await calls();
+    assert.equal(load.action, 'load');
+    assert.equal(seeks.length, 1, 'one startup alignment, not a correction loop');
+    assert.ok(seeks[0].position! >= load.position!, 'the late device moves forward to the room');
+    assert.deepEqual(f.writes, [], 'local alignment never changes shared playback');
     assert.deepEqual(f.errors, []);
   } finally {
     await f.close();
