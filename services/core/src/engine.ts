@@ -105,6 +105,7 @@ export class Engine extends EventEmitter {
             ),
       });
     }
+    sink.onUnderrun = (durationMs) => this.diagnostics.note("voice-underrun", durationMs);
     sink.onIdle = (id) => {
       if (id === this.runId) {
         this.runId = null;

@@ -11,6 +11,8 @@ if(!key||!site||!defaultId)throw new Error('The bridge connection and an existin
 const store=new Store(join(root,'core.sqlite'));if(env.LEGACY_DATA_DIR)importPreviousData(store,env.LEGACY_DATA_DIR,defaultId);
 const sink=new DiscordSink(),engine=new Engine(store,new Providers(store),sink),commands=new Commands(engine);
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]}),metrics=new Metrics(),guilds=new Guilds(defaultId,store.get<Record<string,string>>('guild-room-codes',{}),codes=>store.set('guild-room-codes',codes));
+// Discord voice packets share this event loop. Record stalls against servers that are audibly playing.
+metrics.onStall=delayMs=>{for(const s of guilds.sessions.values())if(s.engine.connected&&s.engine.current&&!s.engine.paused)s.engine.diagnostics.note('event-loop-stall',delayMs);};
 const publishers=new Map<string,Publisher>(),starting=new Map<string,Promise<void>>();let closing=false;
 async function ensure(id:string){if(guilds.sessions.has(id))return;if(starting.has(id))return starting.get(id);const job=(async()=>{
  const guild=await client.guilds.fetch(id);const own=id===defaultId;const data=own?store:new Store(join(root,'guilds',id,'core.sqlite'));const player=own?engine:new Engine(data,new Providers(data),new DiscordSink());const controls=own?commands:new Commands(player);

@@ -12,7 +12,13 @@ export type AudioReason =
   | "crossfade-unavailable"
   | "voice-disconnected"
   | "voice-error"
-  | "voice-reconnected";
+  | "voice-reconnected"
+  | "voice-underrun"
+  | "event-loop-stall";
+/** Timing reasons that may explain audible speed changes in Discord. */
+const TIMING_REASONS: ReadonlySet<AudioReason> = new Set(["voice-underrun", "event-loop-stall"]);
+/** Log at most one timing line per interval so a stalled host cannot flood the log. */
+export const TIMING_LOG_INTERVAL_MS = 10_000;
 /** Only fixed reason codes and durations. Never provider stderr, URLs or IDs. */
 export class AudioDiagnostics {
   events: {
@@ -23,10 +29,27 @@ export class AudioDiagnostics {
   interruptions = 0;
   maxInterruptionMs = 0;
   bufferSince: number | null = null;
+  private timingLoggedAt = -Infinity;
+  private timingSuppressed = 0;
+  log: (line: string) => void = (line) => console.warn(line);
+  now: () => number = () => performance.now();
   note(reason: AudioReason, durationMs = 0) {
     const duration = Math.max(0, Math.round(durationMs));
     this.events.push({ at: Date.now(), reason, durationMs: duration });
     this.events = this.events.slice(-50);
+    if (TIMING_REASONS.has(reason)) this.logTiming(reason, duration);
+  }
+  /** Timing incidents are otherwise only visible in a rolling admin window. */
+  private logTiming(reason: AudioReason, durationMs: number) {
+    const now = this.now();
+    if (now - this.timingLoggedAt < TIMING_LOG_INTERVAL_MS) {
+      this.timingSuppressed++;
+      return;
+    }
+    this.timingLoggedAt = now;
+    const suppressed = this.timingSuppressed;
+    this.timingSuppressed = 0;
+    this.log("core-audio-timing " + JSON.stringify({ reason, durationMs, suppressed }));
   }
   buffer(active: boolean) {
     if (active && this.bufferSince === null) {
