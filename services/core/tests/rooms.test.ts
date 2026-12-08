@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/store.ts';
 import { Rooms } from '../src/rooms.ts';
 import { deferred } from './deferred.ts';
-import type { RoomVideo } from '../src/protocol.ts';
+import { ROOM_RESUME_LEAD_MS, type RoomVideo } from '../src/protocol.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
 const video = {
   id: 'M7lc1UVf-VE',
@@ -234,16 +234,17 @@ test('duplicate play acknowledgments preserve the agreed start and the advancing
       expires_at: 100000,
     });
     let state = rooms.mutate('TESTROOM', { action: 'play', actorHash: owner, version: 1 });
-    assert.equal(state.startsAt, 11500);
-    now = 11000;
+    assert.equal(state.startsAt, 10000 + ROOM_RESUME_LEAD_MS);
+    const start = 10000 + ROOM_RESUME_LEAD_MS;
+    now = start - 250;
     state = rooms.mutate('TESTROOM', { action: 'play', actorHash: owner, version: state.version });
-    assert.equal(state.startsAt, 11500);
+    assert.equal(state.startsAt, start);
     assert.equal(state.position, 12);
-    now = 12500;
+    now = start + 1000;
     state = rooms.mutate('TESTROOM', { action: 'play', actorHash: owner, version: state.version });
-    assert.equal(state.startsAt, 11500);
+    assert.equal(state.startsAt, start);
     assert.equal(state.position, 13);
-    now = 13000;
+    now = start + 1500;
     assert.equal(rooms.snapshot('TESTROOM').position, 13.5);
     state = rooms.mutate('TESTROOM', {
       action: 'seek',
@@ -270,7 +271,7 @@ test('duplicate play acknowledgments preserve the agreed start and the advancing
     now += 1000;
     assert.equal(rooms.snapshot('TESTROOM').position, video.duration - 1);
     state = rooms.mutate('TESTROOM', { action: 'play', actorHash: owner, version: state.version });
-    assert.equal(state.startsAt, now + 1500);
+    assert.equal(state.startsAt, now + ROOM_RESUME_LEAD_MS);
   } finally {
     rooms.dispose();
     store.close();

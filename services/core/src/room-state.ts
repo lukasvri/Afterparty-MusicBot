@@ -2,6 +2,7 @@ import { UserError } from './types.ts';
 import {
   ROOM_QUEUE_LIMIT,
   ROOM_START_LEAD_MS,
+  ROOM_RESUME_LEAD_MS,
   ROOM_COMMAND_RECEIPT_LIMIT,
   validRoomCommandId,
   roomQueueCapacity,
@@ -382,8 +383,15 @@ export function changeRoom(
     (state.playbackKey !== previous.playbackKey || !previous.playing || action === 'seek')
   )
     // A native scrub is already in progress. Re-anchor its clock immediately;
-    // reserving another start barrier would pause every device for 1.5 seconds.
+    // reserving another start barrier would pause every device again.
     state.startsAt =
-      action === 'seek' && previous.playing ? input.now : input.now + ROOM_START_LEAD_MS;
+      action === 'seek' && previous.playing
+        ? input.now
+        : input.now +
+          // A paused, already started video is buffered on every device that
+          // played it. A new or never-started video still needs the full barrier.
+          (state.playbackKey === previous.playbackKey && previous.position > 0
+            ? ROOM_RESUME_LEAD_MS
+            : ROOM_START_LEAD_MS);
   return state;
 }
