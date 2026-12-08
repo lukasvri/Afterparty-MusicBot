@@ -534,6 +534,8 @@ export interface Sink {
   buffering(): boolean;
   onIdle: ((id: string) => void) | null;
   onError: ((error: Error, id: string) => void) | null;
+  /** Reports how long Discord received no packet while audio was expected. */
+  onUnderrun?: ((durationMs: number) => void) | null;
 }
 export class DiscordSink implements Sink {
   missedFrames = 0;
@@ -548,6 +550,7 @@ export class DiscordSink implements Sink {
   resource: AudioResource<{ id: string }> | null = null;
   onIdle: ((id: string) => void) | null = null;
   onError: ((error: Error, id: string) => void) | null = null;
+  onUnderrun: ((durationMs: number) => void) | null = null;
   constructor() {
     this.player = createAudioPlayer({
       behaviors: {
@@ -598,8 +601,11 @@ export class DiscordSink implements Sink {
     this.lastMissing = 0;
     resource.read = () => {
       const packet = read();
-      if (packet) this.lastMissing = 0;
-      else if (!this.sourceEnded && !this.wantedPause) {
+      if (packet) {
+        if (this.lastMissing && !this.wantedPause)
+          this.onUnderrun?.(this.lastMissing * FRAME_MS);
+        this.lastMissing = 0;
+      } else if (!this.sourceEnded && !this.wantedPause) {
         this.missedFrames++;
         this.lastMissing++;
         this.maxConsecutiveMissedFrames = Math.max(
