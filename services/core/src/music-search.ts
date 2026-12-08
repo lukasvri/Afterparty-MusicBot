@@ -33,9 +33,18 @@ const formats = [
   /\bfull album\b/,
   /\b(?:full|dj) set\b/,
 ];
-const uploadNote =
-  /\s*[[(][^\])]*\b(?:official|lyrics?|hd|hq|4k|remaster(?:ed)?|visuali[sz]er)\b[^\])]*[\])]/gi;
-const channelSuffix = /(?:\s*-\s*topic|vevo|official|music|\s)+$/i;
+const bracket = /\s*[[(][^\])]*[\])]/g;
+const uploadNote = /\b(?:official|lyrics?|hd|hq|4k|remaster(?:ed)?|visuali[sz]er)\b/;
+const channelSuffix = /(?:topic|vevo|official|music)$/;
+/** A channel name without Topic, VEVO, Official or Music suffixes, spaces removed. */
+function channelName(value: string) {
+  let name = compact(value);
+  for (let previous = ''; name !== previous;) {
+    previous = name;
+    name = name.replace(channelSuffix, '');
+  }
+  return name;
+}
 const compact = (value: string) => normalized(value).replace(/ /g, '');
 const spokenIntent = /\b(?:tutorial|reaction|interview|podcast)\b/;
 const syntheticIntent = /\b(?:ai|suno|udio|synthetic)\b/;
@@ -75,13 +84,19 @@ export function rankMusicSearch<T extends SearchRecording>(
       const coverage = words.filter((word) => availableWords.has(word)).length;
       // Upload notes such as (Official Video Remastered) or [HD] are not title words,
       // but a note that names a version, such as (Official Remix), still counts.
-      const cleanRaw = rawTitle.replace(uploadNote, (note) =>
-        formats.some((format) => format.test(normalized(note))) ? note : '',
-      );
+      const cleanRaw = rawTitle.replace(bracket, (note) => {
+        const text = normalized(note);
+        return uploadNote.test(text) && !formats.some((format) => format.test(text)) ? '' : note;
+      });
       const cleanTitle = normalized(cleanRaw);
       // "Artist - Song" names the song after the credit.
       const credit = /\s+[-–—]\s+/.exec(cleanRaw);
-      const songTitle = credit ? normalized(cleanRaw.slice(credit.index + credit[0].length)) : '';
+      const credited = credit ? normalized(cleanRaw.slice(0, credit.index)) : '';
+      // A format word in the credit, as in "Nightcore - Song", keeps it inexact.
+      const songTitle =
+        credit && !formats.some((format) => format.test(credited))
+          ? normalized(cleanRaw.slice(credit.index + credit[0].length))
+          : '';
       const exact = Number(
         Boolean(wanted) &&
           (cleanTitle === wanted ||
@@ -93,7 +108,7 @@ export function rankMusicSearch<T extends SearchRecording>(
       const lead = credit
         ? compact(cleanRaw.slice(0, credit.index).split(/,|&|\bx\b|\bfeat/i)[0])
         : '';
-      const ownChannel = Boolean(lead) && compact(rawArtist.replace(channelSuffix, '')) === lead;
+      const ownChannel = Boolean(lead) && channelName(rawArtist) === lead;
       const observedFormats = formats.map((format, i) =>
         i === 0
           ? track.live ||

@@ -93,6 +93,14 @@ const cases: [query: string, wanted: string, pool: ReturnType<typeof r>[]][] = [
     ],
   ],
   [
+    'heroes tonight',
+    'original',
+    [
+      r('nightcore', 'Nightcore - Heroes Tonight', 'Nightcore Hub'),
+      r('original', 'Janji - Heroes Tonight (feat. Johnning) [NCS Release]', 'NoCopyrightSounds'),
+    ],
+  ],
+  [
     'tomorrowland 2024 martin garrix',
     'set',
     [
