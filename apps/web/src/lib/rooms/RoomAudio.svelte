@@ -209,6 +209,10 @@
     correctedAt = -Infinity,
     settleUntil = 0,
     generation = 0;
+  // A device that fetches a new video slowly starts it late. Align it once, as
+  // soon as it plays, instead of leaving it behind under the drift tolerance.
+  const STARTUP_ALIGN_SECONDS = 0.6;
+  let alignAfterStart = '';
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   function clearStartupTimer() {
     clearTimeout(startupTimer);
@@ -522,6 +526,7 @@
     if (loaded !== key || startFromCue) {
       correction.reset();
       correctedAt = -Infinity;
+      alignAfterStart = audible ? key : '';
       const replaced = loadedSource !== source;
       loaded = key;
       loadedSource = source;
@@ -563,6 +568,19 @@
       force = true;
     }
     const now = performance.now();
+    if (alignAfterStart === key && (!audible || localPaused || room.current.live))
+      alignAfterStart = '';
+    if (alignAfterStart === key && player.getPlayerState() === 1) {
+      alignAfterStart = '';
+      if (Math.abs(player.getCurrentTime() - localPosition) > STARTUP_ALIGN_SECONDS) {
+        command('seek', localPosition);
+        player.seekTo(localPosition, true);
+        notePlayerEvent('correction');
+        correctedAt = now;
+        settleUntil = now + syncRecoveryMs(syncMode);
+        return;
+      }
+    }
     const correctable =
       !localPaused && canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force);
     if (!correctable || !audible || room.current.live) correction.reset();
