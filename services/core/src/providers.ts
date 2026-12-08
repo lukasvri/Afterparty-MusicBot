@@ -29,7 +29,7 @@ import {
 import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deezer.ts';
 import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Recommendations } from './recommendations.ts';
-import { scoreMatch, normalized, mapLimited, type CatalogSong } from './matching.ts';
+import { catalogTitle, scoreMatch, normalized, mapLimited, type CatalogSong } from './matching.ts';
 export { normalized, scoreMatch } from './matching.ts';
 import { selectRadio } from './radio-pipeline.ts';
 import { favoriteRecording } from './recommendation-ranking.ts';
@@ -1170,7 +1170,11 @@ export class Providers {
       .filter((t) => t.score >= 0.85)
       .sort((a, b) => b.score - a.score);
     if (!ranked.length) {
-      candidates = await this.search(`${song.artist} ${song.title} official audio`, 12, true);
+      candidates = await this.search(
+        `${song.artist} ${catalogTitle(song.title)} official audio`,
+        12,
+        true,
+      );
       ranked = candidates
         .map((track) => ({ track, score: scoreMatch(song, track) }))
         .filter((t) => t.score >= 0.85)

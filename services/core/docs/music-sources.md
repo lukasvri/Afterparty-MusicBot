@@ -15,6 +15,8 @@ Godkjende treff blir lagra i sju dagar, med ny metadatakontroll før gjenbruk. O
 
 Dette strøymer ikkje Spotify sin originale lyd. Metadata og spelbar lydkjelde er separate. Tittelbasert reserve er framleis ei vurdering og kan ikkje garantere at alle innspelingar blir identifiserte rett.
 
+Edition notes such as `Remastered 2011`, `Single Version`, `Mono` and `From "Film"`, and credits such as `(feat. …)` or `(with …)`, are not required in the upload title. Version markers such as Live, Remix and Radio Edit must still agree. When Spotify credits several artists, the lead artist must appear in the match.
+
 ## Radio
 
 Current selection rules are documented in [Radio selection](../../../docs/RADIO.md). Core and browser rooms now retain the original explicit song choice across automatic tracks and restarts. Last.fm candidates must have a valid similarity score of at least 0.2 and their matched playback video must pass the shared music/style filter. Broad genre tags do not alone justify cross-artist playback. Instructional videos and older unsafe automatic queue entries are excluded before playback, while manual choices remain available. The earlier provider overview below retains its original wording.
