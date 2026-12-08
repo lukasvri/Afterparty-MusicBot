@@ -33,6 +33,10 @@ const formats = [
   /\bfull album\b/,
   /\b(?:full|dj) set\b/,
 ];
+const uploadNote =
+  /\s*[[(][^\])]*\b(?:official|lyrics?|hd|hq|4k|remaster(?:ed)?|visuali[sz]er)\b[^\])]*[\])]/gi;
+const channelSuffix = /(?:\s*-\s*topic|vevo|official|music|\s)+$/i;
+const compact = (value: string) => normalized(value).replace(/ /g, '');
 const spokenIntent = /\b(?:tutorial|reaction|interview|podcast)\b/;
 const syntheticIntent = /\b(?:ai|suno|udio|synthetic)\b/;
 const concertIntent = /\b(?:tomorrowland|ultra|edc|creamfields|rai|festival|concert|set)\b/;
@@ -69,18 +73,27 @@ export function rankMusicSearch<T extends SearchRecording>(
       const label = `${title} ${artist}`;
       const availableWords = new Set(label.split(' '));
       const coverage = words.filter((word) => availableWords.has(word)).length;
-      const cleanTitle = normalized(
-        rawTitle.replace(
-          /[[(]\s*(?:official(?: music)?(?: video| audio)?|lyrics?|lyric video|hd|hq|4k)\s*[\])]/gi,
-          '',
-        ),
+      // Upload notes such as (Official Video Remastered) or [HD] are not title words,
+      // but a note that names a version, such as (Official Remix), still counts.
+      const cleanRaw = rawTitle.replace(uploadNote, (note) =>
+        formats.some((format) => format.test(normalized(note))) ? note : '',
       );
+      const cleanTitle = normalized(cleanRaw);
+      // "Artist - Song" names the song after the credit.
+      const credit = /\s+[-–—]\s+/.exec(cleanRaw);
+      const songTitle = credit ? normalized(cleanRaw.slice(credit.index + credit[0].length)) : '';
       const exact = Number(
         Boolean(wanted) &&
           (cleanTitle === wanted ||
+            songTitle === wanted ||
             cleanTitle === `${artist} ${wanted}` ||
             wanted === `${artist} ${cleanTitle}`),
       );
+      // The credited lead artist's own channel, such as EminemMusic or Queen Official.
+      const lead = credit
+        ? compact(cleanRaw.slice(0, credit.index).split(/,|&|\bx\b|\bfeat/i)[0])
+        : '';
+      const ownChannel = Boolean(lead) && compact(rawArtist.replace(channelSuffix, '')) === lead;
       const observedFormats = formats.map((format, i) =>
         i === 0
           ? track.live ||
@@ -102,7 +115,8 @@ export function rankMusicSearch<T extends SearchRecording>(
         Number(track.music === false && !spokenIntent.test(wanted)) +
         Number(track.aiGenerated === true && !syntheticIntent.test(wanted));
       const official = Number(
-        /(?:\s*-\s*Topic|VEVO)$/i.test(rawArtist) ||
+        ownChannel ||
+          /(?:\s*-\s*Topic|VEVO)$/i.test(rawArtist) ||
           /\bofficial (?:audio|music video|video)\b/.test(title),
       );
       // A matching title/artist matters before format preferences. Keep explicit

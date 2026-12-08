@@ -61,6 +61,38 @@ const cases: [query: string, wanted: string, pool: ReturnType<typeof r>[]][] = [
     ],
   ],
   [
+    'lose yourself',
+    'official',
+    [
+      r('lyrics', 'Eminem - Lose Yourself (Lyrics)', 'Lyrics Hub', 326),
+      r('official', 'Eminem - Lose Yourself [HD]', 'EminemMusic', 326),
+    ],
+  ],
+  [
+    'bohemian rhapsody',
+    'official',
+    [
+      r('lyrics', 'Queen - Bohemian Rhapsody (Lyrics)', 'Rock Lyrics', 355),
+      r('official', 'Queen – Bohemian Rhapsody (Official Video Remastered)', 'Queen Official', 359),
+    ],
+  ],
+  [
+    'higher love',
+    'artist',
+    [
+      r('fan', 'Higher Love - Kygo & Whitney Houston (lyrics)', 'Vibe Music', 228),
+      r('artist', 'Kygo, Whitney Houston - Higher Love', 'Kygo', 228),
+    ],
+  ],
+  [
+    'levels avicii',
+    'topic',
+    [
+      r('visual', 'Avicii - Levels (Lyric Visualizer)', 'Lyric Planet', 199),
+      r('topic', 'Levels', 'Avicii - Topic', 199),
+    ],
+  ],
+  [
     'tomorrowland 2024 martin garrix',
     'set',
     [
