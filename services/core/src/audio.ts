@@ -1,6 +1,6 @@
-import { Readable } from "node:stream";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import prism from "prism-media";
+import { Readable } from 'node:stream';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import prism from 'prism-media';
 import {
   createAudioPlayer,
   createAudioResource,
@@ -9,8 +9,8 @@ import {
   StreamType,
   type AudioResource,
   type AudioPlayer,
-} from "@discordjs/voice";
-import type { Track } from "./types.ts";
+} from '@discordjs/voice';
+import type { Track } from './types.ts';
 export const DECODER_TIMEOUT_MS = 6000;
 export const FRAME_MS = 20,
   FRAME_SAMPLES = 960,
@@ -19,25 +19,23 @@ export const FRAME_MS = 20,
 export function audioBitrate(channel: number, requestedKbps: number) {
   const ceiling = Number.isFinite(channel) && channel >= 8000 ? channel : 64000;
   const requested =
-    Number.isFinite(requestedKbps) && requestedKbps >= 64
-      ? requestedKbps * 1000
-      : 192000;
+    Number.isFinite(requestedKbps) && requestedKbps >= 64 ? requestedKbps * 1000 : 192000;
   return Math.max(8000, Math.min(384000, ceiling, requested));
 }
 export function ffmpegReason(chunk: Buffer | string) {
   const text = String(chunk).slice(0, 4096).toLowerCase();
   return /timed out|connection|network|http error/.test(text)
-    ? "network"
+    ? 'network'
     : /invalid data|invalid argument|codec|decoder/.test(text)
-      ? "format"
+      ? 'format'
       : /no such file|not found/.test(text)
-        ? "unavailable"
-        : "unknown";
+        ? 'unavailable'
+        : 'unknown';
 }
 export class PcmDecoder {
   private startedAt = performance.now();
   private onFirstFrame: ((durationMs: number) => void) | undefined;
-  stderrReason = "unknown";
+  stderrReason = 'unknown';
   child: ChildProcessWithoutNullStreams;
   ended = false;
   error: Error | null = null;
@@ -49,61 +47,52 @@ export class PcmDecoder {
     source: { url: string; headers: string },
     offset: number,
     signal: AbortSignal | undefined,
-    ffmpeg = process.env.FFMPEG_PATH ?? "ffmpeg",
+    ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg',
     onFirstFrame?: (durationMs: number) => void,
   ) {
     this.onFirstFrame = onFirstFrame;
     const args = [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-nostdin",
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-nostdin',
       ...(/^https?:/.test(source.url)
-        ? [
-            "-reconnect",
-            "1",
-            "-reconnect_streamed",
-            "1",
-            "-reconnect_delay_max",
-            "2",
-          ]
+        ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']
         : []),
-      ...(source.headers ? ["-headers", source.headers] : []),
-      ...(offset > 0 ? ["-ss", String(offset)] : []),
-      "-i",
+      ...(source.headers ? ['-headers', source.headers] : []),
+      ...(offset > 0 ? ['-ss', String(offset)] : []),
+      '-i',
       source.url,
-      "-vn",
-      "-ac",
-      "2",
-      "-ar",
-      "48000",
-      "-f",
-      "s16le",
-      "pipe:1",
+      '-vn',
+      '-ac',
+      '2',
+      '-ar',
+      '48000',
+      '-f',
+      's16le',
+      'pipe:1',
     ];
     this.child = spawn(ffmpeg, args, {
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ['pipe', 'pipe', 'pipe'],
       signal,
     });
     this.iterator = this.child.stdout[Symbol.asyncIterator]();
     this.child.stdin.end();
-    this.child.stderr.on("data", (chunk) => {
+    this.child.stderr.on('data', (chunk) => {
       this.stderrReason = ffmpegReason(chunk);
     });
-    this.child.on("error", (e) => {
+    this.child.on('error', (e) => {
       this.error = e;
       this.child.stdout.destroy(e);
     });
     this.closed = new Promise((resolve) =>
-      this.child.once("close", (code) => {
+      this.child.once('close', (code) => {
         if (code !== 0 && !this.disposed)
-          this.error ??= new Error(
-            "Audio decoding stopped (" + this.stderrReason + ").",
-          );
+          this.error ??= new Error('Audio decoding stopped (' + this.stderrReason + ').');
         resolve();
       }),
     );
-    this.child.stdout.on("error", () => {});
+    this.child.stdout.on('error', () => {});
   }
   async frame(): Promise<Buffer | null> {
     while (this.pending.length < FRAME_BYTES && !this.ended) {
@@ -122,7 +111,7 @@ export class PcmDecoder {
           })(),
           new Promise<never>((_resolve, reject) => {
             timer = setTimeout(
-              () => reject(new Error("The audio stream stopped delivering data.")),
+              () => reject(new Error('The audio stream stopped delivering data.')),
               DECODER_TIMEOUT_MS,
             );
           }),
@@ -153,7 +142,7 @@ export class PcmDecoder {
     this.disposed = true;
     this.onFirstFrame = undefined;
     this.child.stdout.destroy();
-    this.child.kill("SIGKILL");
+    this.child.kill('SIGKILL');
   }
 }
 function pad(data: Buffer) {
@@ -162,12 +151,7 @@ function pad(data: Buffer) {
   return b;
 }
 /** Frames are immutable downstream. Unity gain needs neither a copy nor a sample loop. */
-export function mixPcm(
-  a: Buffer,
-  b: Buffer | null,
-  progress: number,
-  volume: number,
-) {
+export function mixPcm(a: Buffer, b: Buffer | null, progress: number, volume: number) {
   const gain = Math.max(0, Math.min(1, volume / 100)),
     fade = Math.max(0, Math.min(1, progress));
   if (!b && gain === 1) return a;
@@ -175,9 +159,7 @@ export function mixPcm(
   const out = Buffer.allocUnsafe(FRAME_BYTES);
   for (let i = 0; i < FRAME_BYTES; i += 2) {
     const sample =
-      (a.readInt16LE(i) * (b ? 1 - fade : 1) +
-        (b ? b.readInt16LE(i) * fade : 0)) *
-      gain;
+      (a.readInt16LE(i) * (b ? 1 - fade : 1) + (b ? b.readInt16LE(i) * fade : 0)) * gain;
     out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sample))), i);
   }
   return out;
@@ -193,7 +175,7 @@ type MixerOptions = {
   next: (from: Track) => Promise<Prepared | null>;
   onSegment: (track: Track, startFrame: number, offset: number) => void;
   bitrate: number;
-  onDiagnostic?: (reason: "crossfade-unavailable") => void;
+  onDiagnostic?: (reason: 'crossfade-unavailable') => void;
 };
 export class Mixer extends Readable {
   mainFrames: Buffer[] = [];
@@ -241,8 +223,7 @@ export class Mixer extends Readable {
         if (p) this.bufferNext();
       })
       .catch(() => {
-        if (generation === this.preparationGeneration)
-          this.endedPreparation = true;
+        if (generation === this.preparationGeneration) this.endedPreparation = true;
       })
       .finally(() => {
         this.preparing = null;
@@ -263,10 +244,7 @@ export class Mixer extends Readable {
       buffered = this.nextFrames;
     // Keep the original bounded reservoir after fade readiness. Short tails may
     // start fading as soon as enough frames are ready without losing jitter cover.
-    const frames = Math.min(
-      600,
-      Math.max(1, Math.round(this.options.crossfade() * 50)),
-    );
+    const frames = Math.min(600, Math.max(1, Math.round(this.options.crossfade() * 50)));
     let ready!: () => void;
     this.nextReady = new Promise<void>((resolve) => {
       ready = resolve;
@@ -292,15 +270,13 @@ export class Mixer extends Readable {
         }
       } catch (cause) {
         if (owned()) {
-          const error = cause instanceof Error
-            ? cause
-            : new Error("Audio decoding stopped.");
+          const error = cause instanceof Error ? cause : new Error('Audio decoding stopped.');
           prepared.decoder.stop();
           if (this.main === prepared) this.mainReadError = error;
           else {
             this.nextFailed = true;
             this.nextReadError = error;
-            this.options.onDiagnostic?.("crossfade-unavailable");
+            this.options.onDiagnostic?.('crossfade-unavailable');
           }
         }
       }
@@ -341,12 +317,22 @@ export class Mixer extends Readable {
   }
   takePrefetched(track: Track): BufferedTrack | undefined {
     const prepared = this.nextPrepared;
-    if (this.disposed || this.fadeFrame || this.nextRead || this.nextFailed ||
-      !this.nextFrames.length || !prepared || prepared.decoder.disposed || prepared.decoder.error ||
-      prepared.track.entryId !== track.entryId || prepared.track.id !== track.id ||
-      (prepared.track.source ?? "youtube") !== (track.source ?? "youtube") ||
-      (track.source === "soundcloud" && prepared.track.url !== track.url) ||
-      (prepared.track.offset ?? 0) !== (track.offset ?? 0)) return;
+    if (
+      this.disposed ||
+      this.fadeFrame ||
+      this.nextRead ||
+      this.nextFailed ||
+      !this.nextFrames.length ||
+      !prepared ||
+      prepared.decoder.disposed ||
+      prepared.decoder.error ||
+      prepared.track.entryId !== track.entryId ||
+      prepared.track.id !== track.id ||
+      (prepared.track.source ?? 'youtube') !== (track.source ?? 'youtube') ||
+      (track.source === 'soundcloud' && prepared.track.url !== track.url) ||
+      (prepared.track.offset ?? 0) !== (track.offset ?? 0)
+    )
+      return;
     const frames = this.nextFrames;
     this.nextPrepared = null;
     this.nextFrames = [];
@@ -379,8 +365,7 @@ export class Mixer extends Readable {
   }
   async produce(): Promise<Buffer | null> {
     if (this.disposed) return null;
-    const remaining =
-      this.main.track.duration - this.offset - this.trackFrame / 50;
+    const remaining = this.main.track.duration - this.offset - this.trackFrame / 50;
     const fadeSeconds = this.fadeSeconds();
     if (remaining < fadeSeconds + 20 && !this.main.track.live) this.prepare();
     let a = await this.readMainFrame();
@@ -447,81 +432,76 @@ export function encodeOpus(mixer: Mixer, bitrate: number) {
   const process = spawn(
     processEnvFfmpeg(),
     [
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-nostdin",
-      "-probesize",
-      "32",
-      "-analyzeduration",
-      "0",
-      "-f",
-      "s16le",
-      "-ar",
-      "48000",
-      "-ac",
-      "2",
-      "-i",
-      "pipe:0",
-      "-c:a",
-      "libopus",
-      "-b:a",
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-nostdin',
+      '-probesize',
+      '32',
+      '-analyzeduration',
+      '0',
+      '-f',
+      's16le',
+      '-ar',
+      '48000',
+      '-ac',
+      '2',
+      '-i',
+      'pipe:0',
+      '-c:a',
+      'libopus',
+      '-b:a',
       String(bitrate),
-      "-application",
-      "audio",
-      "-compression_level",
-      "10",
-      "-vbr",
-      "on",
-      "-frame_duration",
-      "20",
-      "-page_duration",
-      "20000",
-      "-flush_packets",
-      "1",
-      "-f",
-      "opus",
-      "pipe:1",
+      '-application',
+      'audio',
+      '-compression_level',
+      '10',
+      '-vbr',
+      'on',
+      '-frame_duration',
+      '20',
+      '-page_duration',
+      '20000',
+      '-flush_packets',
+      '1',
+      '-f',
+      'opus',
+      'pipe:1',
     ],
-    { stdio: ["pipe", "pipe", "pipe"] },
+    { stdio: ['pipe', 'pipe', 'pipe'] },
   );
   const stream = new prism.opus.OggDemuxer();
-  let stderrReason = "unknown";
-  process.stderr.on("data", (chunk) => {
+  let stderrReason = 'unknown';
+  process.stderr.on('data', (chunk) => {
     stderrReason = ffmpegReason(chunk);
   });
-  process.on("error", () =>
-    stream.destroy(new Error("Audio encoding could not start.")),
-  );
+  process.on('error', () => stream.destroy(new Error('Audio encoding could not start.')));
   // stdout can end before the exit status arrives. Only a successful exit is EOF.
-  process.on("close", (code) => {
+  process.on('close', (code) => {
     if (!stream.destroyed) {
       if (code === 0) stream.end();
-      else
-        stream.destroy(
-          new Error("Audio encoding stopped (" + stderrReason + ")."),
-        );
+      else stream.destroy(new Error('Audio encoding stopped (' + stderrReason + ').'));
     }
   });
-  process.stdin.on("error", () => {});
-  process.stdout.on("error", (error) => stream.destroy(error));
-  mixer.on("error", (error) => stream.destroy(error));
-  mixer.once("close", () => {
+  process.stdin.on('error', () => {});
+  process.stdout.on('error', (error) => stream.destroy(error));
+  mixer.on('error', (error) => stream.destroy(error));
+  mixer.once('close', () => {
     if (!mixer.readableEnded) stream.destroy();
   });
   mixer.pipe(process.stdin);
   process.stdout.pipe(stream, { end: false });
-  stream.once("close", () => {
+  stream.once('close', () => {
     mixer.unpipe(process.stdin);
     mixer.destroy();
     process.stdin.destroy();
     process.stdout.destroy();
-    process.kill("SIGKILL");
+    process.kill('SIGKILL');
   });
   return { stream, process };
 }
 function processEnvFfmpeg() {
-  return process.env.FFMPEG_PATH ?? "ffmpeg";
+  return process.env.FFMPEG_PATH ?? 'ffmpeg';
 }
 export interface Sink {
   diagnostics?(): { missedFrames: number; maxConsecutiveMissedFrames: number };
@@ -558,22 +538,21 @@ export class DiscordSink implements Sink {
         maxMissedFrames: Math.ceil((DECODER_TIMEOUT_MS + 1000) / FRAME_MS),
       },
     });
-    this.player.on("stateChange", (before, after) => {
-      if (after.status === AudioPlayerStatus.Playing && this.wantedPause)
-        this.player.pause(true);
+    this.player.on('stateChange', (before, after) => {
+      if (after.status === AudioPlayerStatus.Playing && this.wantedPause) this.player.pause(true);
       if (
         after.status === AudioPlayerStatus.Idle &&
         before.status !== AudioPlayerStatus.Idle &&
-        "resource" in before
+        'resource' in before
       ) {
         const id = (before.resource.metadata as { id: string }).id;
         if (!this.stopping) {
           if (this.sourceEnded) this.onIdle?.(id);
-          else this.onError?.(new Error("stream-stall"), id);
+          else this.onError?.(new Error('stream-stall'), id);
         }
       }
     });
-    this.player.on("error", (error) =>
+    this.player.on('error', (error) =>
       this.onError?.(error, (error.resource.metadata as { id: string }).id),
     );
   }
@@ -588,7 +567,7 @@ export class DiscordSink implements Sink {
     this.sourceEnded = false;
     this.lastDuration = 0;
     this.lastAdvance = performance.now();
-    stream.once("end", () => {
+    stream.once('end', () => {
       if (this.resource?.metadata.id === id) this.sourceEnded = true;
     });
     this.resource = createAudioResource(stream, {
@@ -602,8 +581,7 @@ export class DiscordSink implements Sink {
     resource.read = () => {
       const packet = read();
       if (packet) {
-        if (this.lastMissing && !this.wantedPause)
-          this.onUnderrun?.(this.lastMissing * FRAME_MS);
+        if (this.lastMissing && !this.wantedPause) this.onUnderrun?.(this.lastMissing * FRAME_MS);
         this.lastMissing = 0;
       } else if (!this.sourceEnded && !this.wantedPause) {
         this.missedFrames++;
@@ -653,8 +631,7 @@ export class DiscordSink implements Sink {
       !this.wantedPause &&
       (this.player.state.status === AudioPlayerStatus.Buffering ||
         this.player.state.status === AudioPlayerStatus.AutoPaused ||
-        (this.player.state.status === AudioPlayerStatus.Playing &&
-          !this.advancing()))
+        (this.player.state.status === AudioPlayerStatus.Playing && !this.advancing()))
     );
   }
 }

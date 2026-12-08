@@ -1,22 +1,22 @@
-export type StartupPhase = "extractor-wait" | "extractor-run" | "source-ready" | "decoder-ready";
+export type StartupPhase = 'extractor-wait' | 'extractor-run' | 'source-ready' | 'decoder-ready';
 export type AudioReason =
-  | "buffer-start"
-  | "buffer-end"
+  | 'buffer-start'
+  | 'buffer-end'
   | StartupPhase
-  | "decoder-failure"
-  | "encoder-failure"
-  | "stream-stall"
-  | "stream-error"
-  | "recovery"
-  | "recovery-exhausted"
-  | "crossfade-unavailable"
-  | "voice-disconnected"
-  | "voice-error"
-  | "voice-reconnected"
-  | "voice-underrun"
-  | "event-loop-stall";
+  | 'decoder-failure'
+  | 'encoder-failure'
+  | 'stream-stall'
+  | 'stream-error'
+  | 'recovery'
+  | 'recovery-exhausted'
+  | 'crossfade-unavailable'
+  | 'voice-disconnected'
+  | 'voice-error'
+  | 'voice-reconnected'
+  | 'voice-underrun'
+  | 'event-loop-stall';
 /** Timing reasons that may explain audible speed changes in Discord. */
-const TIMING_REASONS: ReadonlySet<AudioReason> = new Set(["voice-underrun", "event-loop-stall"]);
+const TIMING_REASONS: ReadonlySet<AudioReason> = new Set(['voice-underrun', 'event-loop-stall']);
 /** Log at most one timing line per interval so a stalled host cannot flood the log. */
 export const TIMING_LOG_INTERVAL_MS = 10_000;
 /** Only fixed reason codes and durations. Never provider stderr, URLs or IDs. */
@@ -49,17 +49,17 @@ export class AudioDiagnostics {
     this.timingLoggedAt = now;
     const suppressed = this.timingSuppressed;
     this.timingSuppressed = 0;
-    this.log("core-audio-timing " + JSON.stringify({ reason, durationMs, suppressed }));
+    this.log('core-audio-timing ' + JSON.stringify({ reason, durationMs, suppressed }));
   }
   buffer(active: boolean) {
     if (active && this.bufferSince === null) {
       this.bufferSince = performance.now();
       this.interruptions++;
-      this.note("buffer-start");
+      this.note('buffer-start');
     } else if (!active && this.bufferSince !== null) {
       const elapsed = performance.now() - this.bufferSince;
       this.maxInterruptionMs = Math.max(this.maxInterruptionMs, elapsed);
-      this.note("buffer-end", elapsed);
+      this.note('buffer-end', elapsed);
       this.bufferSince = null;
     }
   }

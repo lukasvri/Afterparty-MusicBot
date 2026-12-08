@@ -21,7 +21,10 @@ export type RoomVideo = RadioContentProof & {
 export type RoomCommandReceipt = { id: string; version: number };
 export const ROOM_COMMAND_RECEIPT_LIMIT = 32;
 export function validRoomCommandId(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
+  return (
+    typeof value === 'string' &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
+  );
 }
 export type RoomTimeline = {
   code: string;
@@ -36,7 +39,7 @@ export type RoomTimeline = {
   isHost: boolean;
   expiresAt: number;
   playbackKey?: string;
-  syncSource: "live";
+  syncSource: 'live';
   syncEpoch: string;
   syncValidForMs: number;
   startsAt?: number;
@@ -57,46 +60,51 @@ export const ROOM_LEASE_MS = 5000;
 export const ROOM_QUEUE_LIMIT = 50;
 /** Pending guest requests reserve the same room capacity as queued tracks. */
 export function roomQueueCapacity(queueLength: number, pendingLength = 0): number {
-  if (!Number.isSafeInteger(queueLength) || queueLength < 0 ||
-      !Number.isSafeInteger(pendingLength) || pendingLength < 0) return 0;
+  if (
+    !Number.isSafeInteger(queueLength) ||
+    queueLength < 0 ||
+    !Number.isSafeInteger(pendingLength) ||
+    pendingLength < 0
+  )
+    return 0;
   return Math.max(0, ROOM_QUEUE_LIMIT - queueLength - pendingLength);
 }
 // Clients project the timestamped timeline locally between these snapshots.
 // Control changes and buffering transitions are still sent immediately.
 export const LIVE_SNAPSHOT_INTERVAL_MS = 1000;
 export function readRoomTimeline(value: unknown): RoomTimeline | null {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== 'object') return null;
   const r = value as RoomTimeline;
   const video = (v: RoomVideo | null) =>
     v === null ||
     Boolean(
       v &&
       /^[\w-]{11}$/.test(v.id) &&
-      typeof v.title === "string" &&
-      typeof v.artist === "string" &&
-      typeof v.image === "string" &&
+      typeof v.title === 'string' &&
+      typeof v.artist === 'string' &&
+      typeof v.image === 'string' &&
       Number.isFinite(v.duration) &&
       v.duration >= 0 &&
-      (v.music === undefined || typeof v.music === "boolean") &&
-      typeof v.live === "boolean",
+      (v.music === undefined || typeof v.music === 'boolean') &&
+      typeof v.live === 'boolean',
     );
   if (
     !/^[A-Z0-9]{8}$/.test(r.code) ||
-    r.code === "DISCORD1" ||
-    typeof r.name !== "string" ||
+    r.code === 'DISCORD1' ||
+    typeof r.name !== 'string' ||
     !Number.isInteger(r.version) ||
     r.version < 1 ||
     !Number.isFinite(r.serverTime) ||
     !Number.isFinite(r.position) ||
     r.position < 0 ||
-    typeof r.playing !== "boolean" ||
-    (r.radio !== undefined && typeof r.radio !== "boolean") ||
+    typeof r.playing !== 'boolean' ||
+    (r.radio !== undefined && typeof r.radio !== 'boolean') ||
     !video(r.current) ||
     !Array.isArray(r.queue) ||
     r.queue.length > ROOM_QUEUE_LIMIT ||
     !r.queue.every((v) => v && video(v)) ||
-    r.syncSource !== "live" ||
-    typeof r.syncEpoch !== "string" ||
+    r.syncSource !== 'live' ||
+    typeof r.syncEpoch !== 'string' ||
     !r.syncEpoch ||
     r.syncEpoch.length > 160 ||
     !Number.isFinite(r.syncValidForMs) ||
@@ -105,10 +113,12 @@ export function readRoomTimeline(value: unknown): RoomTimeline | null {
     !Number.isFinite(r.expiresAt) ||
     !Number.isInteger(r.viewers) ||
     r.viewers < 0 ||
-    typeof r.isHost !== "boolean" ||
+    typeof r.isHost !== 'boolean' ||
     (r.startsAt !== undefined && !Number.isFinite(r.startsAt)) ||
-    (r.commandReceipt !== undefined && (!r.commandReceipt ||
-      !validRoomCommandId(r.commandReceipt.id) || r.commandReceipt.version !== r.version))
+    (r.commandReceipt !== undefined &&
+      (!r.commandReceipt ||
+        !validRoomCommandId(r.commandReceipt.id) ||
+        r.commandReceipt.version !== r.version))
   )
     return null;
   return r;
@@ -118,8 +128,5 @@ export function elapsedPlayingMs(
   startsAt: number | undefined,
   elapsedMs: number,
 ) {
-  return Math.max(
-    0,
-    serverTime + elapsedMs - Math.max(serverTime, startsAt ?? serverTime),
-  );
+  return Math.max(0, serverTime + elapsedMs - Math.max(serverTime, startsAt ?? serverTime));
 }

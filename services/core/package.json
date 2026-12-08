@@ -11,6 +11,8 @@
     "guess:check": "node src/guess-check.ts",
     "guess:pack": "node src/guess-pack.ts",
     "check": "tsc --noEmit",
+    "format": "prettier --write \"{src,tests,benchmarks}/**/*.ts\"",
+    "format:check": "prettier --check \"{src,tests,benchmarks}/**/*.ts\"",
     "test": "node --test --test-concurrency=1 --test-timeout=30000 tests/*.test.ts"
   },
   "dependencies": {
@@ -22,7 +24,8 @@
   "devDependencies": {
     "typescript": "6.0.3",
     "@types/node": "24.19.2",
-    "@types/ws": "8.18.2"
+    "@types/ws": "8.18.2",
+    "prettier": "3.9.10"
   },
   "license": "MIT",
   "overrides": {

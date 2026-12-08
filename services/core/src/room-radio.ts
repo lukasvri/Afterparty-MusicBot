@@ -1,11 +1,8 @@
-import {
-  createRadioRanker,
-  RADIO_HISTORY_LIMIT,
-} from "./radio.ts";
-import type { RoomVideo } from "./protocol.ts";
-import { RADIO_CONTENT_VERSION } from "./protocol.ts";
-import { selectRadio, type RadioDiagnostic } from "./radio-pipeline.ts";
-import { verifyRadioContent, type RadioContentVerifier } from "./youtube-content.ts";
+import { createRadioRanker, RADIO_HISTORY_LIMIT } from './radio.ts';
+import type { RoomVideo } from './protocol.ts';
+import { RADIO_CONTENT_VERSION } from './protocol.ts';
+import { selectRadio, type RadioDiagnostic } from './radio-pipeline.ts';
+import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
 
 export type RoomRadioState = {
   current: RoomVideo | null;
@@ -34,25 +31,31 @@ function* playableEntries(state: RoomRadioState): Generator<RoomVideo> {
   let ranker: ReturnType<typeof createRadioRanker> | undefined;
   let seedId: string | undefined;
   for (const [index, video] of state.queue.entries()) {
-    if (!video.radio) { yield video; continue; }
-    if (state.radio === false || !video.embeddable || video.radioContentChecked !== RADIO_CONTENT_VERSION) continue;
+    if (!video.radio) {
+      yield video;
+      continue;
+    }
+    if (
+      state.radio === false ||
+      !video.embeddable ||
+      video.radioContentChecked !== RADIO_CONTENT_VERSION
+    )
+      continue;
     if (!ranker) {
       const seed = roomRadioSeed(state);
       if (!seed) continue;
       seedId = seed.id;
       const recent = [
-        ...(state.radioHistory ?? []), ...(state.history ?? []),
-        ...(state.radioExcludedSongs ?? []), ...(state.current ? [state.current] : []),
+        ...(state.radioHistory ?? []),
+        ...(state.history ?? []),
+        ...(state.radioExcludedSongs ?? []),
+        ...(state.current ? [state.current] : []),
         ...state.queue.filter((track) => !track.radio),
       ];
-      ranker = createRadioRanker(
-        { ...seed, entryId: seed.id }, recent, state.radioExcluded ?? [],
-      );
+      ranker = createRadioRanker({ ...seed, entryId: seed.id }, recent, state.radioExcluded ?? []);
     }
-    const valid = ranker.rank(
-      [{ ...video, entryId: video.id }],
-      video.radioRelatedTo === seedId,
-    ).length > 0;
+    const valid =
+      ranker.rank([{ ...video, entryId: video.id }], video.radioRelatedTo === seedId).length > 0;
     if (valid) yield video;
     if (valid && index < state.queue.length - 1) ranker.remember(video);
   }
@@ -66,32 +69,55 @@ export function hasPlayableRoomQueue(state: RoomRadioState) {
 export async function roomRecommendation(
   state: RoomRadioState,
   search: (query: string) => Promise<RoomVideo[]>,
-  diagnose: (result: RoomRadioDiagnostic) => void = result => console.info("room-radio", JSON.stringify(result)),
+  diagnose: (result: RoomRadioDiagnostic) => void = (result) =>
+    console.info('room-radio', JSON.stringify(result)),
   verifyContent: RadioContentVerifier = verifyRadioContent,
 ): Promise<RoomVideo | null> {
   const seed = roomRadioSeed(state);
-  if (state.radio === false || !seed || seed.live || seed.music === false || hasPlayableRoomQueue(state)) return null;
+  if (
+    state.radio === false ||
+    !seed ||
+    seed.live ||
+    seed.music === false ||
+    hasPlayableRoomQueue(state)
+  )
+    return null;
   const result = await selectRadio({
     verifyContent,
-    seed: { ...seed, entryId: seed.id, source: "youtube" },
-    recent: [...(state.radioHistory ?? []), ...(state.history ?? []),
-      ...(state.radioExcludedSongs ?? []), ...(state.current ? [state.current] : [])],
+    seed: { ...seed, entryId: seed.id, source: 'youtube' },
+    recent: [
+      ...(state.radioHistory ?? []),
+      ...(state.history ?? []),
+      ...(state.radioExcludedSongs ?? []),
+      ...(state.current ? [state.current] : []),
+    ],
     excluded: state.radioExcluded ?? [],
     requireEmbeddable: true,
-    search: async query => (await search(query)).map(video => ({ ...video, entryId: video.id, source: "youtube" })),
+    search: async (query) =>
+      (await search(query)).map((video) => ({ ...video, entryId: video.id, source: 'youtube' })),
     diagnose,
   });
   if (result.error) throw result.error;
   const next = result.track;
-  return next ? {
-    id: next.id, title: next.title, artist: next.artist, genres: next.genres,
-    music: next.music, ...(next.aiGenerated === true ? { aiGenerated: true } : {}), radioRelatedTo: seed.id, radioContentChecked: RADIO_CONTENT_VERSION, image: next.image,
-    duration: next.duration, live: next.live, embeddable: next.embeddable,
-  } : null;
+  return next
+    ? {
+        id: next.id,
+        title: next.title,
+        artist: next.artist,
+        genres: next.genres,
+        music: next.music,
+        ...(next.aiGenerated === true ? { aiGenerated: true } : {}),
+        radioRelatedTo: seed.id,
+        radioContentChecked: RADIO_CONTENT_VERSION,
+        image: next.image,
+        duration: next.duration,
+        live: next.live,
+        embeddable: next.embeddable,
+      }
+    : null;
 }
 export function roomRadioHistory(state: RoomRadioState) {
-  return [
-    ...(state.radioHistory ?? []),
-    ...(state.current ? [state.current] : []),
-  ].slice(-RADIO_HISTORY_LIMIT);
+  return [...(state.radioHistory ?? []), ...(state.current ? [state.current] : [])].slice(
+    -RADIO_HISTORY_LIMIT,
+  );
 }

@@ -1,68 +1,114 @@
-import type {YouTubeResponses, ExtractedMedia} from "./external-types.ts";
-import { metadataGenres, metadataMusic, radioArtist, radioTitle, sameRadioRecording, RADIO_HISTORY_LIMIT, type RadioTrack } from "./radio.ts";
-import { ExtractorFormatError, runJson, type ExtractorProfile, type ExtractorTiming } from "./extractor.ts";
-export { runJson } from "./extractor.ts";
-import { randomUUID } from "node:crypto";
-import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from "./spotify.ts";
-import { normalizePlaylistUrl } from "./playlist-url.ts";
-import { metadataAiGenerated } from "./music-content.ts";
-import { verifyRadioContent } from "./youtube-content.ts";
-import { rankMusicSearch, MUSIC_SEARCH_CACHE_MS, EMPTY_MUSIC_SEARCH_CACHE_MS, MANUAL_MUSIC_SEARCH_CACHE_PREFIX } from "./music-search.ts";
-import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from "./deezer.ts";
-import { resolveSoundcloud, soundcloudUrl } from "./soundcloud.ts";
-import { Recommendations } from "./recommendations.ts";
+import type { YouTubeResponses, ExtractedMedia } from './external-types.ts';
 import {
-  scoreMatch,
-  normalized,
-  mapLimited,
-  type CatalogSong,
-} from "./matching.ts";
-export { normalized, scoreMatch } from "./matching.ts";
-import { selectRadio } from "./radio-pipeline.ts";
-import { favoriteRecording } from "./recommendation-ranking.ts";
-import { Store } from "./store.ts";
-import { UserError, publicTrack, type Track } from "./types.ts";
+  metadataGenres,
+  metadataMusic,
+  radioArtist,
+  radioTitle,
+  sameRadioRecording,
+  RADIO_HISTORY_LIMIT,
+  type RadioTrack,
+} from './radio.ts';
 import {
-  ProviderWork, CORE_SEARCH_DEADLINE_MS, CORE_SEARCH_RESULTS_MS,
-  CORE_SEARCH_FIRST_PAGE_SIZE, CORE_SEARCH_TAIL_MS, CORE_SEARCH_RETRY_MS,
-} from "./provider-work.ts";
+  ExtractorFormatError,
+  runJson,
+  type ExtractorProfile,
+  type ExtractorTiming,
+} from './extractor.ts';
+export { runJson } from './extractor.ts';
+import { randomUUID } from 'node:crypto';
+import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from './spotify.ts';
+import { normalizePlaylistUrl } from './playlist-url.ts';
+import { metadataAiGenerated } from './music-content.ts';
+import { verifyRadioContent } from './youtube-content.ts';
+import {
+  rankMusicSearch,
+  MUSIC_SEARCH_CACHE_MS,
+  EMPTY_MUSIC_SEARCH_CACHE_MS,
+  MANUAL_MUSIC_SEARCH_CACHE_PREFIX,
+} from './music-search.ts';
+import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deezer.ts';
+import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
+import { Recommendations } from './recommendations.ts';
+import { scoreMatch, normalized, mapLimited, type CatalogSong } from './matching.ts';
+export { normalized, scoreMatch } from './matching.ts';
+import { selectRadio } from './radio-pipeline.ts';
+import { favoriteRecording } from './recommendation-ranking.ts';
+import { Store } from './store.ts';
+import { UserError, publicTrack, type Track } from './types.ts';
+import {
+  ProviderWork,
+  CORE_SEARCH_DEADLINE_MS,
+  CORE_SEARCH_RESULTS_MS,
+  CORE_SEARCH_FIRST_PAGE_SIZE,
+  CORE_SEARCH_TAIL_MS,
+  CORE_SEARCH_RETRY_MS,
+} from './provider-work.ts';
 function extractedCatalogArtist(media: ExtractedMedia) {
-  const original = media.artist ?? media.uploader ?? "YouTube";
+  const original = media.artist ?? media.uploader ?? 'YouTube';
   const artists = media.artists;
   const unchanged = { artist: original };
-  if (!Array.isArray(artists) || !artists.length || artists.length > 16 ||
-    !artists.every(artist => typeof artist === "string" && Boolean(artist.trim()) && artist.length <= 200)) return unchanged;
-  const uploader = (media.uploader ?? "").replace(/(?:\s*-\s*Topic|VEVO)$/i, "").trim();
+  if (
+    !Array.isArray(artists) ||
+    !artists.length ||
+    artists.length > 16 ||
+    !artists.every(
+      (artist) => typeof artist === 'string' && Boolean(artist.trim()) && artist.length <= 200,
+    )
+  )
+    return unchanged;
+  const uploader = (media.uploader ?? '').replace(/(?:\s*-\s*Topic|VEVO)$/i, '').trim();
   // A list distinguishes collaborators from a comma inside one artist name.
   // Do not guess a lead from list order: require the named uploader to agree.
-  const artist = artists.length === 1 ? artists[0].trim()
-    : artists.find(artist => normalized(artist) === normalized(uploader))?.trim();
+  const artist =
+    artists.length === 1
+      ? artists[0].trim()
+      : artists.find((artist) => normalized(artist) === normalized(uploader))?.trim();
   if (!artist) return unchanged;
   // Retain a private exact alias for older persisted combined credits. A
   // contradictory/free-form artist string is never evidence for this alias.
-  return { artist, ...(normalized(original) !== normalized(artist) &&
-    normalized(original) === normalized(artists.join(", ")) ? { artistCredit: original } : {}) };
+  return {
+    artist,
+    ...(normalized(original) !== normalized(artist) &&
+    normalized(original) === normalized(artists.join(', '))
+      ? { artistCredit: original }
+      : {}),
+  };
 }
 function cachedArtistCredit(song: CatalogSong, track: Track, cached: Track) {
   const evidence = cached.catalog;
-  if (typeof evidence?.artistCredit !== "string" || !evidence.artistCredit.trim() ||
-    normalized(evidence.artist) !== normalized(song.artist) || cached.id !== track.id ||
-    (cached.source ?? "youtube") !== (track.source ?? "youtube") ||
-    !Number.isFinite(cached.duration) || cached.duration <= 0 ||
-    !Number.isFinite(track.duration) || track.duration <= 0) return;
-  const observedArtist = radioArtist(track) || track.artist.replace(/(?:\s*-\s*Topic|VEVO)$/i, "").trim();
+  if (
+    typeof evidence?.artistCredit !== 'string' ||
+    !evidence.artistCredit.trim() ||
+    normalized(evidence.artist) !== normalized(song.artist) ||
+    cached.id !== track.id ||
+    (cached.source ?? 'youtube') !== (track.source ?? 'youtube') ||
+    !Number.isFinite(cached.duration) ||
+    cached.duration <= 0 ||
+    !Number.isFinite(track.duration) ||
+    track.duration <= 0
+  )
+    return;
+  const observedArtist =
+    radioArtist(track) || track.artist.replace(/(?:\s*-\s*Topic|VEVO)$/i, '').trim();
   if (normalized(observedArtist) !== normalized(song.artist)) return;
   // API metadata has no private catalog. Compare its actual title/version and
   // duration with the verified cached recording before restoring that proof.
-  const observed = { ...track, catalog: { artist: evidence.artist, title: radioTitle(track), duration: track.duration } };
+  const observed = {
+    ...track,
+    catalog: { artist: evidence.artist, title: radioTitle(track), duration: track.duration },
+  };
   return sameRadioRecording(cached, observed) ? evidence.artistCredit : undefined;
 }
 function matchedCatalog(song: CatalogSong, track: Track, cached?: Track): CatalogSong {
   const catalog = { ...song };
   delete catalog.artistCredit;
   const evidence = track.catalog;
-  if (typeof evidence?.artistCredit === "string" && evidence.artistCredit.trim() &&
-    normalized(evidence.artist) === normalized(song.artist)) catalog.artistCredit = evidence.artistCredit;
+  if (
+    typeof evidence?.artistCredit === 'string' &&
+    evidence.artistCredit.trim() &&
+    normalized(evidence.artist) === normalized(song.artist)
+  )
+    catalog.artistCredit = evidence.artistCredit;
   else if (cached) {
     const credit = cachedArtistCredit(song, track, cached);
     if (credit) catalog.artistCredit = credit;
@@ -74,84 +120,139 @@ export function youtubeId(query: string) {
   try {
     const u = new URL(query);
     if (
-      [
-        "www.youtube.com",
-        "youtube.com",
-        "music.youtube.com",
-        "m.youtube.com",
-      ].includes(u.hostname)
+      ['www.youtube.com', 'youtube.com', 'music.youtube.com', 'm.youtube.com'].includes(u.hostname)
     ) {
       const id =
-        u.searchParams.get("v") ??
-        u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})/)?.[1];
+        u.searchParams.get('v') ?? u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{11})/)?.[1];
       return id && /^[\w-]{11}$/.test(id) ? id : null;
     }
-    if (u.hostname === "youtu.be" && /^\/[\w-]{11}$/.test(u.pathname))
-      return u.pathname.slice(1);
-  } catch { /* Malformed URLs are not supported video identifiers. */ }
+    if (u.hostname === 'youtu.be' && /^\/[\w-]{11}$/.test(u.pathname)) return u.pathname.slice(1);
+  } catch {
+    /* Malformed URLs are not supported video identifiers. */
+  }
   return null;
 }
 function validSearchTrack(value: unknown): value is Track {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const t = value as Track;
-  return typeof t.id === "string" && /^[\w-]{11}$/.test(t.id) && typeof t.title === "string" && typeof t.artist === "string" &&
-    typeof t.image === "string" && Number.isFinite(t.duration) && t.duration >= 0 && typeof t.live === "boolean" && typeof t.embeddable === "boolean" &&
-    (t.aiGenerated === undefined || typeof t.aiGenerated === "boolean") &&
-    (t.genres === undefined || Array.isArray(t.genres) && t.genres.every(genre => typeof genre === "string")) &&
-    (t.catalog === undefined || Boolean(t.catalog) && typeof t.catalog === "object" && typeof t.catalog.title === "string" && typeof t.catalog.artist === "string" && Number.isFinite(t.catalog.duration));
+  return (
+    typeof t.id === 'string' &&
+    /^[\w-]{11}$/.test(t.id) &&
+    typeof t.title === 'string' &&
+    typeof t.artist === 'string' &&
+    typeof t.image === 'string' &&
+    Number.isFinite(t.duration) &&
+    t.duration >= 0 &&
+    typeof t.live === 'boolean' &&
+    typeof t.embeddable === 'boolean' &&
+    (t.aiGenerated === undefined || typeof t.aiGenerated === 'boolean') &&
+    (t.genres === undefined ||
+      (Array.isArray(t.genres) && t.genres.every((genre) => typeof genre === 'string'))) &&
+    (t.catalog === undefined ||
+      (Boolean(t.catalog) &&
+        typeof t.catalog === 'object' &&
+        typeof t.catalog.title === 'string' &&
+        typeof t.catalog.artist === 'string' &&
+        Number.isFinite(t.catalog.duration)))
+  );
 }
-const copySearchTrack = (t: Track): Track => ({ ...t, entryId: randomUUID(),
-  ...(t.genres ? { genres: [...t.genres] } : {}), ...(t.catalog ? { catalog: { ...t.catalog } } : {}) });
-export type PlaylistImportResult = { videos: Track[]; total?: number; skipped: number; limited: boolean };
+const copySearchTrack = (t: Track): Track => ({
+  ...t,
+  entryId: randomUUID(),
+  ...(t.genres ? { genres: [...t.genres] } : {}),
+  ...(t.catalog ? { catalog: { ...t.catalog } } : {}),
+});
+export type PlaylistImportResult = {
+  videos: Track[];
+  total?: number;
+  skipped: number;
+  limited: boolean;
+};
 type SearchResult = { tracks: Track[]; complete: boolean };
 type SearchHydrationProgress = { verified?: (count: number) => void; failed(): void };
 const MAX_SEARCH_JOBS = 64;
 type StreamSource = { url: string; headers: string; duration: number | undefined };
 type RetainedStreamSource = { at: number; source: StreamSource; forStartup?: true };
-export type PlaybackSourceMode = "standard" | "startup" | "seek" | "skip";
+export type PlaybackSourceMode = 'standard' | 'startup' | 'seek' | 'skip';
 const STREAM_SOURCE_TTL_MS = 5 * 60_000;
 const FAST_YOUTUBE_SOURCE_MS = 4_000;
 const DIRECT_START_LOOKUP_MS = 6_000;
 const DIRECT_START_SOURCE_MS = 15_000;
-const YOUTUBE_HLS_FORMAT = "bestaudio[protocol*=m3u8]";
-const YOUTUBE_STREAM_FORMAT = YOUTUBE_HLS_FORMAT + "/bestaudio/best";
-const VIDEO_EXTRACT_ARGS = ["--no-playlist", "--dump-single-json", "--skip-download", "--js-runtimes", "node"];
-const streamSourceTtl = (entry: RetainedStreamSource) => entry.forStartup ? DIRECT_START_SOURCE_MS : STREAM_SOURCE_TTL_MS;
+const YOUTUBE_HLS_FORMAT = 'bestaudio[protocol*=m3u8]';
+const YOUTUBE_STREAM_FORMAT = YOUTUBE_HLS_FORMAT + '/bestaudio/best';
+const VIDEO_EXTRACT_ARGS = [
+  '--no-playlist',
+  '--dump-single-json',
+  '--skip-download',
+  '--js-runtimes',
+  'node',
+];
+const streamSourceTtl = (entry: RetainedStreamSource) =>
+  entry.forStartup ? DIRECT_START_SOURCE_MS : STREAM_SOURCE_TTL_MS;
 function streamSourceKey(track: Track) {
-  return JSON.stringify([track.source ?? "youtube", track.id, track.entryId,
-    track.source === "soundcloud" ? track.url : null]);
+  return JSON.stringify([
+    track.source ?? 'youtube',
+    track.id,
+    track.entryId,
+    track.source === 'soundcloud' ? track.url : null,
+  ]);
 }
 function isPreview(media: ExtractedMedia) {
-  return media.is_preview || (media.full_duration && Number(media.duration) < media.full_duration - 2);
+  return (
+    media.is_preview || (media.full_duration && Number(media.duration) < media.full_duration - 2)
+  );
 }
 function isStreamUrl(url: unknown): url is string {
-  return typeof url === "string" && /^https?:\/\//.test(url);
+  return typeof url === 'string' && /^https?:\/\//.test(url);
 }
 function extractedYouTubeTrack(id: string, video: ExtractedMedia): Track {
   const duration = Number(video.duration) || 0;
   return {
-    id, genres: metadataGenres(video.description, video.tags), music: metadataMusic(undefined, video.categories),
-    title: video.title ?? "YouTube", artist: video.artist ?? video.uploader ?? "YouTube",
-    aiGenerated: metadataAiGenerated(video.title, [video.artist, video.uploader].filter(Boolean).join(" "), video.description, video.tags),
-    image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, duration,
-    live: video.is_live === true, embeddable: video.playable_in_embed === true,
-    source: "youtube", entryId: randomUUID(),
-    ...(video.artist && video.track ? { catalog: { ...extractedCatalogArtist(video), title: video.track, duration } } : {}),
+    id,
+    genres: metadataGenres(video.description, video.tags),
+    music: metadataMusic(undefined, video.categories),
+    title: video.title ?? 'YouTube',
+    artist: video.artist ?? video.uploader ?? 'YouTube',
+    aiGenerated: metadataAiGenerated(
+      video.title,
+      [video.artist, video.uploader].filter(Boolean).join(' '),
+      video.description,
+      video.tags,
+    ),
+    image: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    duration,
+    live: video.is_live === true,
+    embeddable: video.playable_in_embed === true,
+    source: 'youtube',
+    entryId: randomUUID(),
+    ...(video.artist && video.track
+      ? { catalog: { ...extractedCatalogArtist(video), title: video.track, duration } }
+      : {}),
   };
 }
 function extractedStreamSource(data: ExtractedMedia, duration: number): StreamSource {
-  if (isPreview(data)) throw new UserError("The source only offers a preview.");
-  if (!isStreamUrl(data.url)) throw new UserError("The media source has no audio stream.", 502);
+  if (isPreview(data)) throw new UserError('The source only offers a preview.');
+  if (!isStreamUrl(data.url)) throw new UserError('The media source has no audio stream.', 502);
   const headers = Object.entries(data.http_headers ?? {})
-    .filter(([k, v]) => typeof v === "string" && !/[\r\n]/.test(k + v))
+    .filter(([k, v]) => typeof v === 'string' && !/[\r\n]/.test(k + v))
     .map(([k, v]) => `${k}: ${v}\r\n`)
-    .join("");
-  return { url: data.url, headers, duration: Number.isFinite(data.duration) ? Number(data.duration) : duration };
+    .join('');
+  return {
+    url: data.url,
+    headers,
+    duration: Number.isFinite(data.duration) ? Number(data.duration) : duration,
+  };
 }
-const importObject = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+const importObject = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 const unavailablePlaylistEntry = (entry: Record<string, unknown>) =>
-  entry.is_unavailable === true || entry.availability !== undefined && !["public", "unlisted"].includes(String(entry.availability)) ||
-  typeof entry.title === "string" && /^\[?(?:deleted|private|unavailable) video\]?$/i.test(entry.title.trim());
+  entry.is_unavailable === true ||
+  (entry.availability !== undefined &&
+    !['public', 'unlisted'].includes(String(entry.availability))) ||
+  (typeof entry.title === 'string' &&
+    /^\[?(?:deleted|private|unavailable) video\]?$/i.test(entry.title.trim()));
 
 export class Providers {
   verifyRadioContent = verifyRadioContent;
@@ -162,7 +263,7 @@ export class Providers {
   spotifyCatalog: SpotifyCatalog;
   private readonly deezerMetadata: boolean;
   recommendations: Recommendations;
-  recommendationStatus = "artist";
+  recommendationStatus = 'artist';
   private searches = new Map<string, ProviderWork<SearchResult>>();
   private searchContinuations = new Map<string, { at: number; ids: string[] }>();
   private videoLookups = new Map<string, ProviderWork<Track | undefined>>();
@@ -171,30 +272,34 @@ export class Providers {
   private readonly fastYouTubeStartup: boolean;
   constructor(store: Store, env: NodeJS.ProcessEnv = process.env) {
     this.store = store;
-    this.key = env.YOUTUBE_API_KEY ?? "";
-    this.spotifyId = env.SPOTIFY_CLIENT_ID ?? "";
-    this.spotifySecret = env.SPOTIFY_CLIENT_SECRET ?? "";
-    this.deezerMetadata = env.DEEZER_METADATA === "1";
-    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP === "1";
-    this.spotifyCatalog = new SpotifyCatalog(
-      this.spotifyId,
-      this.spotifySecret,
-    );
-    this.recommendations = new Recommendations(store, env.LASTFM_API_KEY ?? "");
+    this.key = env.YOUTUBE_API_KEY ?? '';
+    this.spotifyId = env.SPOTIFY_CLIENT_ID ?? '';
+    this.spotifySecret = env.SPOTIFY_CLIENT_SECRET ?? '';
+    this.deezerMetadata = env.DEEZER_METADATA === '1';
+    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP === '1';
+    this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
+    this.recommendations = new Recommendations(store, env.LASTFM_API_KEY ?? '');
   }
-  async youtube<K extends keyof YouTubeResponses>(path: K, params: Record<string, string>, signal?: AbortSignal) {
+  async youtube<K extends keyof YouTubeResponses>(
+    path: K,
+    params: Record<string, string>,
+    signal?: AbortSignal,
+  ) {
     signal?.throwIfAborted();
-    const url = new URL("https://www.googleapis.com/youtube/v3/" + path);
-    for (const [k, v] of Object.entries({ ...params, key: this.key }))
-      url.searchParams.set(k, v);
-    const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(12000) });
+    const url = new URL('https://www.googleapis.com/youtube/v3/' + path);
+    for (const [k, v] of Object.entries({ ...params, key: this.key })) url.searchParams.set(k, v);
+    const response = await fetch(url, {
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(12000)])
+        : AbortSignal.timeout(12000),
+    });
     signal?.throwIfAborted();
     if (!response.ok)
       throw new UserError(
-        "YouTube search is temporarily unavailable.",
+        'YouTube search is temporarily unavailable.',
         response.status === 403 || response.status === 429 ? 429 : 502,
       );
-    const value = await response.json() as YouTubeResponses[K];
+    const value = (await response.json()) as YouTubeResponses[K];
     signal?.throwIfAborted();
     return value;
   }
@@ -202,35 +307,58 @@ export class Providers {
     args: string[],
     signal?: AbortSignal,
     priority = false,
-    profile: ExtractorProfile = "media",
+    profile: ExtractorProfile = 'media',
     onTiming?: (timing: ExtractorTiming) => void,
   ) {
-    return runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? "yt-dlp", args, signal, priority, profile, onTiming);
+    return runJson<ExtractedMedia>(
+      process.env.YTDLP_PATH ?? 'yt-dlp',
+      args,
+      signal,
+      priority,
+      profile,
+      onTiming,
+    );
   }
-  async video(ids: string[], skipUnavailable = false, signal?: AbortSignal, partial = false, progress?: SearchHydrationProgress): Promise<Track[]> {
+  async video(
+    ids: string[],
+    skipUnavailable = false,
+    signal?: AbortSignal,
+    partial = false,
+    progress?: SearchHydrationProgress,
+  ): Promise<Track[]> {
     const controller = new AbortController();
     try {
-      return await this.videoResults(ids, skipUnavailable,
-        signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, partial, progress);
-    } finally { controller.abort(new UserError("The request was cancelled.", 499)); }
+      return await this.videoResults(
+        ids,
+        skipUnavailable,
+        signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        partial,
+        progress,
+      );
+    } finally {
+      controller.abort(new UserError('The request was cancelled.', 499));
+    }
   }
-  private async videoResults(ids: string[], skipUnavailable: boolean, signal: AbortSignal, partial: boolean, progress?: SearchHydrationProgress): Promise<Track[]> {
+  private async videoResults(
+    ids: string[],
+    skipUnavailable: boolean,
+    signal: AbortSignal,
+    partial: boolean,
+    progress?: SearchHydrationProgress,
+  ): Promise<Track[]> {
     if (!partial) signal.throwIfAborted();
     if (!ids.length) return [];
-    if (ids.some((id) => !/^[\w-]{11}$/.test(id)))
-      throw new UserError("Invalid video ID.");
+    if (ids.some((id) => !/^[\w-]{11}$/.test(id))) throw new UserError('Invalid video ID.');
     const found = new Map<string, Track>(),
       missing: string[] = [];
     for (const id of ids) {
-      const cached = this.store.get<{ at: number; track: Track } | null>(
-        "metadata:v6:" + id,
-        null,
-      );
-      if (cached && Date.now() - cached.at < 86400000)
-        found.set(id, cached.track);
+      const cached = this.store.get<{ at: number; track: Track } | null>('metadata:v6:' + id, null);
+      if (cached && Date.now() - cached.at < 86400000) found.set(id, cached.track);
       else if (!missing.includes(id)) missing.push(id);
     }
-    let verified = progress?.verified ? [...found.values()].filter(track => track.embeddable).length : 0;
+    let verified = progress?.verified
+      ? [...found.values()].filter((track) => track.embeddable).length
+      : 0;
     for (let index = 0; index < missing.length; index += 50) {
       const batch = missing.slice(index, index + 50);
       if (signal.aborted && partial) break;
@@ -243,21 +371,31 @@ export class Providers {
         const lookup = owned.get(id);
         if (!lookup) return;
         owned.delete(id);
-        lookup.signal.removeEventListener("abort", abandoned.get(id)!);
+        lookup.signal.removeEventListener('abort', abandoned.get(id)!);
         abandoned.delete(id);
-        if (value instanceof Error) lookup.reject(value); else lookup.resolve(value);
+        if (value instanceof Error) lookup.reject(value);
+        else lookup.resolve(value);
       };
       for (const id of batch) {
         // Another caller or earlier batch may have populated this cache while
         // we waited. Reserve only this <=50-ID batch, never a whole playlist.
         if (index > 0) {
-          const cached = this.store.get<{ at: number; track: Track } | null>("metadata:v6:" + id, null);
-          if (cached && Date.now() - cached.at < 86400000) { found.set(id, cached.track); continue; }
+          const cached = this.store.get<{ at: number; track: Track } | null>(
+            'metadata:v6:' + id,
+            null,
+          );
+          if (cached && Date.now() - cached.at < 86400000) {
+            found.set(id, cached.track);
+            continue;
+          }
         }
         let lookup = this.videoLookups.get(id);
         if (!lookup) {
           if (this.videoLookups.size >= 128) {
-            pending.push([id, Promise.reject(new UserError("The music source is busy. Try again shortly.", 503))]);
+            pending.push([
+              id,
+              Promise.reject(new UserError('The music source is busy. Try again shortly.', 503)),
+            ]);
             continue;
           }
           // Search/import subscribers own their deadlines. Metadata queued
@@ -267,66 +405,103 @@ export class Providers {
           });
           owned.set(id, shared);
           const abandon = () => {
-            owned.delete(id); abandoned.delete(id);
+            owned.delete(id);
+            abandoned.delete(id);
             if (!owned.size) batchController.abort(shared.signal.reason);
           };
           abandoned.set(id, abandon);
-          shared.signal.addEventListener("abort", abandon, { once: true });
-          this.videoLookups.set(id, shared); lookup = shared;
+          shared.signal.addEventListener('abort', abandon, { once: true });
+          this.videoLookups.set(id, shared);
+          lookup = shared;
         }
         pending.push([id, lookup.wait(signal)]);
       }
-      if (owned.size) void this.hydrateVideoBatch([...owned.keys()], complete, batchController.signal, id => owned.get(id)?.signal).catch(error => {
-        for (const id of owned.keys()) complete(id, error instanceof Error ? error : new Error(String(error)));
-      });
-      await Promise.all(pending.map(async ([id, lookup]) => {
-        try {
-          const track = await lookup;
-          if (track) {
-            found.set(id, track);
-            if (track.embeddable) progress?.verified?.(++verified);
+      if (owned.size)
+        void this.hydrateVideoBatch(
+          [...owned.keys()],
+          complete,
+          batchController.signal,
+          (id) => owned.get(id)?.signal,
+        ).catch((error) => {
+          for (const id of owned.keys())
+            complete(id, error instanceof Error ? error : new Error(String(error)));
+        });
+      await Promise.all(
+        pending.map(async ([id, lookup]) => {
+          try {
+            const track = await lookup;
+            if (track) {
+              found.set(id, track);
+              if (track.embeddable) progress?.verified?.(++verified);
+            }
+          } catch (error) {
+            if ((signal.aborted && !partial) || !skipUnavailable) throw error;
+            progress?.failed();
           }
-        }
-        catch (error) {
-          if (signal.aborted && !partial || !skipUnavailable) throw error;
-          progress?.failed();
-        }
-      }));
+        }),
+      );
     }
     if (!partial) signal.throwIfAborted();
     return ids
       .map((id) => found.get(id))
       .filter((t): t is Track => Boolean(t))
-      .map((t) => ({ ...t, entryId: randomUUID(),
-        ...(t.genres ? { genres: [...t.genres] } : {}), ...(t.catalog ? { catalog: { ...t.catalog } } : {}) }));
+      .map((t) => ({
+        ...t,
+        entryId: randomUUID(),
+        ...(t.genres ? { genres: [...t.genres] } : {}),
+        ...(t.catalog ? { catalog: { ...t.catalog } } : {}),
+      }));
   }
   /** A shared batch contains raw per-ID outcomes; caller strictness stays outside. */
-  private async hydrateVideoBatch(batch: string[], complete: (id: string, value: Track | Error | undefined) => void, signal: AbortSignal, active: (id: string) => AbortSignal | undefined): Promise<void> {
+  private async hydrateVideoBatch(
+    batch: string[],
+    complete: (id: string, value: Track | Error | undefined) => void,
+    signal: AbortSignal,
+    active: (id: string) => AbortSignal | undefined,
+  ): Promise<void> {
     const found = new Map<string, Track>();
     const remember = (track: Track) => {
       signal.throwIfAborted();
       if (!active(track.id)) return;
-      this.store.set("metadata:v6:" + track.id, { at: Date.now(), track });
+      this.store.set('metadata:v6:' + track.id, { at: Date.now(), track });
       found.set(track.id, track);
     };
     try {
-      const data = await this.youtube("videos", {
-        id: batch.join(","), part: "snippet,contentDetails,status",
-      }, signal);
+      const data = await this.youtube(
+        'videos',
+        {
+          id: batch.join(','),
+          part: 'snippet,contentDetails,status',
+        },
+        signal,
+      );
       signal.throwIfAborted();
       for (const v of data.items ?? []) {
         if (!active(v.id)) continue;
-        const parts = String(v.contentDetails.duration).match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
+        const parts = String(v.contentDetails.duration).match(
+          /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/,
+        );
         remember({
           id: v.id,
           genres: metadataGenres(v.snippet.description, v.snippet.tags),
           music: metadataMusic(v.snippet.categoryId),
-          title: decode(v.snippet.title), artist: decode(v.snippet.channelTitle),
-          aiGenerated: metadataAiGenerated(decode(v.snippet.title), decode(v.snippet.channelTitle), v.snippet.description, v.snippet.tags, v.status.containsSyntheticMedia),
+          title: decode(v.snippet.title),
+          artist: decode(v.snippet.channelTitle),
+          aiGenerated: metadataAiGenerated(
+            decode(v.snippet.title),
+            decode(v.snippet.channelTitle),
+            v.snippet.description,
+            v.snippet.tags,
+            v.status.containsSyntheticMedia,
+          ),
           image: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
-          duration: parts ? Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60 + Number(parts[3] ?? 0) : 0,
-          live: v.snippet.liveBroadcastContent === "live", embeddable: v.status.embeddable !== false,
-          entryId: randomUUID(), source: "youtube",
+          duration: parts
+            ? Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60 + Number(parts[3] ?? 0)
+            : 0,
+          live: v.snippet.liveBroadcastContent === 'live',
+          embeddable: v.status.embeddable !== false,
+          entryId: randomUUID(),
+          source: 'youtube',
         });
       }
       for (const id of batch) complete(id, found.get(id));
@@ -338,13 +513,23 @@ export class Providers {
         if (!item || item.aborted) return;
         const itemSignal = AbortSignal.any([signal, item]);
         try {
-          const url = "https://www.youtube.com/watch?v=" + id;
+          const url = 'https://www.youtube.com/watch?v=' + id;
           let v: ExtractedMedia;
           try {
             // Metadata still comes from full video/player responses. Avoid
             // resolving audio formats until playback actually needs a stream.
-            v = await this.extract([...VIDEO_EXTRACT_ARGS, "--extractor-args", "youtube:player_skip=js;skip=hls,dash",
-              "--no-ignore-no-formats-error", url], itemSignal, false, "metadata");
+            v = await this.extract(
+              [
+                ...VIDEO_EXTRACT_ARGS,
+                '--extractor-args',
+                'youtube:player_skip=js;skip=hls,dash',
+                '--no-ignore-no-formats-error',
+                url,
+              ],
+              itemSignal,
+              false,
+              'metadata',
+            );
           } catch (error) {
             // Some playable videos have only JS-dependent formats. Preserve
             // their full fallback without retrying private/network/deadline errors.
@@ -354,40 +539,64 @@ export class Providers {
           }
           remember(extractedYouTubeTrack(id, v));
           complete(id, found.get(id));
-        } catch (error) { complete(id, error instanceof Error ? error : new Error(String(error))); }
+        } catch (error) {
+          complete(id, error instanceof Error ? error : new Error(String(error)));
+        }
       });
     }
   }
-  async search(query: string, count = 30, musicOnly = false, signal?: AbortSignal): Promise<Track[]> {
+  async search(
+    query: string,
+    count = 30,
+    musicOnly = false,
+    signal?: AbortSignal,
+  ): Promise<Track[]> {
     return (await this.searchResult(query, count, musicOnly, signal)).tracks;
   }
-  async searchResult(query: string, count = 30, musicOnly = false, signal?: AbortSignal): Promise<SearchResult> {
+  async searchResult(
+    query: string,
+    count = 30,
+    musicOnly = false,
+    signal?: AbortSignal,
+  ): Promise<SearchResult> {
     signal?.throwIfAborted();
     query = query.trim();
-    if (!query || query.length > 2000 || !Number.isInteger(count) || count < 1 || count > 50 || typeof musicOnly !== "boolean")
-      throw new UserError("Invalid music search.");
+    if (
+      !query ||
+      query.length > 2000 ||
+      !Number.isInteger(count) ||
+      count < 1 ||
+      count > 50 ||
+      typeof musicOnly !== 'boolean'
+    )
+      throw new UserError('Invalid music search.');
     const key =
-        (musicOnly ? "search:v7:" : MANUAL_MUSIC_SEARCH_CACHE_PREFIX) +
-        JSON.stringify([
-          query.trim().normalize("NFKC").toLowerCase(),
-          count,
-          musicOnly,
-        ]),
-      cached = this.store.get<{ at: number; tracks: Track[] } | null>(
-        key,
-        null,
-      );
+        (musicOnly ? 'search:v7:' : MANUAL_MUSIC_SEARCH_CACHE_PREFIX) +
+        JSON.stringify([query.trim().normalize('NFKC').toLowerCase(), count, musicOnly]),
+      cached = this.store.get<{ at: number; tracks: Track[] } | null>(key, null);
     const now = Date.now();
-    if (cached && Number.isFinite(cached.at) && cached.at <= now && Array.isArray(cached.tracks) &&
-      now - cached.at < (cached.tracks.length ? MUSIC_SEARCH_CACHE_MS : EMPTY_MUSIC_SEARCH_CACHE_MS) &&
-      (cached.tracks.length > 0 || !musicOnly) && cached.tracks.length <= count && cached.tracks.every(validSearchTrack) &&
-      new Set(cached.tracks.map(track => track.id)).size === cached.tracks.length)
+    if (
+      cached &&
+      Number.isFinite(cached.at) &&
+      cached.at <= now &&
+      Array.isArray(cached.tracks) &&
+      now - cached.at <
+        (cached.tracks.length ? MUSIC_SEARCH_CACHE_MS : EMPTY_MUSIC_SEARCH_CACHE_MS) &&
+      (cached.tracks.length > 0 || !musicOnly) &&
+      cached.tracks.length <= count &&
+      cached.tracks.every(validSearchTrack) &&
+      new Set(cached.tracks.map((track) => track.id)).size === cached.tracks.length
+    )
       return { tracks: cached.tracks.map(copySearchTrack), complete: true };
     let lookup = this.searches.get(key);
     if (!lookup) {
-      if (this.searches.size >= MAX_SEARCH_JOBS) throw new UserError("The music source is busy. Try again shortly.", 503);
+      if (this.searches.size >= MAX_SEARCH_JOBS)
+        throw new UserError('The music source is busy. Try again shortly.', 503);
       const retained = this.searchContinuations.get(key);
-      const continuation = retained && retained.at <= now && now - retained.at < CORE_SEARCH_RETRY_MS ? retained : undefined;
+      const continuation =
+        retained && retained.at <= now && now - retained.at < CORE_SEARCH_RETRY_MS
+          ? retained
+          : undefined;
       if (!continuation) this.searchContinuations.delete(key);
       const shared = new ProviderWork<SearchResult>(CORE_SEARCH_DEADLINE_MS, () => {
         if (this.searches.get(key) === shared) this.searches.delete(key);
@@ -395,7 +604,7 @@ export class Providers {
       lookup = shared;
       // Coalesce bursts and bound the number of distinct provider lookups in flight.
       this.searches.set(key, lookup);
-      shared.run(async signal => {
+      shared.run(async (signal) => {
         const hydration = new AbortController();
         // One soft cutoff from search start, not a new budget for each ID.
         const timer = setTimeout(() => hydration.abort(), CORE_SEARCH_RESULTS_MS);
@@ -406,14 +615,23 @@ export class Providers {
             tail = setTimeout(() => hydration.abort(), CORE_SEARCH_TAIL_MS);
         };
         try {
-          const ids = continuation?.ids ?? await this.discoverSearchIds(query, count, musicOnly, signal);
+          const ids =
+            continuation?.ids ?? (await this.discoverSearchIds(query, count, musicOnly, signal));
           const partial = !musicOnly;
           const verified = await this.video(
-            ids, true, partial ? AbortSignal.any([signal, hydration.signal]) : signal, partial,
-            partial ? {
-              verified: !continuation && count > CORE_SEARCH_FIRST_PAGE_SIZE ? onVerified : undefined,
-              failed: () => { metadataFailed = true; },
-            } : undefined,
+            ids,
+            true,
+            partial ? AbortSignal.any([signal, hydration.signal]) : signal,
+            partial,
+            partial
+              ? {
+                  verified:
+                    !continuation && count > CORE_SEARCH_FIRST_PAGE_SIZE ? onVerified : undefined,
+                  failed: () => {
+                    metadataFailed = true;
+                  },
+                }
+              : undefined,
           );
           signal.throwIfAborted();
           const complete = !partial || (!hydration.signal.aborted && !metadataFailed);
@@ -421,7 +639,7 @@ export class Providers {
           if (complete) {
             this.searchContinuations.delete(key);
             // Only empty discovery proves a negative cache entry is safe.
-            if (tracks.length || !ids.length && partial)
+            if (tracks.length || (!ids.length && partial))
               this.store.set(key, { at: Date.now(), tracks });
           } else if (!continuation && ids.length) {
             // Preserve the candidate order across a retry. Provider rankings can change
@@ -431,9 +649,12 @@ export class Providers {
               this.searchContinuations.delete(this.searchContinuations.keys().next().value!);
           }
           if (!complete && hydration.signal.aborted && ids.length && !tracks.length)
-            throw new UserError("The music source took too long. Try again shortly.", 504);
+            throw new UserError('The music source took too long. Try again shortly.', 504);
           return { tracks, complete };
-        } finally { clearTimeout(timer); clearTimeout(tail); }
+        } finally {
+          clearTimeout(timer);
+          clearTimeout(tail);
+        }
       });
     }
     const result = await lookup.wait(signal);
@@ -447,155 +668,291 @@ export class Providers {
   ): Promise<string[]> {
     let ids: string[];
     try {
-      const data = await this.youtube("search", {
-        q: query,
-        type: "video",
-        maxResults: String(count),
-        videoEmbeddable: "true",
-        part: "snippet",
-        safeSearch: "moderate",
-        ...(musicOnly ? { videoCategoryId: "10" } : {}),
-      }, signal);
+      const data = await this.youtube(
+        'search',
+        {
+          q: query,
+          type: 'video',
+          maxResults: String(count),
+          videoEmbeddable: 'true',
+          part: 'snippet',
+          safeSearch: 'moderate',
+          ...(musicOnly ? { videoCategoryId: '10' } : {}),
+        },
+        signal,
+      );
       signal.throwIfAborted();
       ids = data.items.map((i) => i.id.videoId);
     } catch {
       signal.throwIfAborted();
-      const data = await this.extract([
-        "--flat-playlist",
-        "--dump-single-json",
-        "--skip-download",
-        `ytsearch${count}:${query}`,
-      ], signal);
+      const data = await this.extract(
+        ['--flat-playlist', '--dump-single-json', '--skip-download', `ytsearch${count}:${query}`],
+        signal,
+      );
       signal.throwIfAborted();
       ids = (data.entries ?? [])
         .map((t) => t?.id)
-        .filter((id): id is string => typeof id === "string" && /^[\w-]{11}$/.test(id));
+        .filter((id): id is string => typeof id === 'string' && /^[\w-]{11}$/.test(id));
     }
-    return [...new Set(ids.filter((id): id is string => typeof id === "string" && /^[\w-]{11}$/.test(id)))].slice(0, count);
+    return [
+      ...new Set(
+        ids.filter((id): id is string => typeof id === 'string' && /^[\w-]{11}$/.test(id)),
+      ),
+    ].slice(0, count);
   }
   /** Metadata-only import. Its 500-entry budget is independent of ordinary queue settings. */
   async importPlaylist(input: string, signal: AbortSignal): Promise<PlaylistImportResult> {
     signal.throwIfAborted();
     let ref = normalizePlaylistUrl(input);
-    if (new URL(ref.url).hostname === "spotify.link") {
+    if (new URL(ref.url).hostname === 'spotify.link') {
       const expanded = await expandSpotifyLink(ref.url, fetch, signal);
       signal.throwIfAborted();
       ref = normalizePlaylistUrl(expanded);
-      if (ref.source !== "spotify" || new URL(ref.url).hostname !== "open.spotify.com") throw new UserError("Invalid Spotify playlist URL.");
+      if (ref.source !== 'spotify' || new URL(ref.url).hostname !== 'open.spotify.com')
+        throw new UserError('Invalid Spotify playlist URL.');
     }
-    if (ref.source === "spotify") {
+    if (ref.source === 'spotify') {
       const spotify = spotifyRef(ref.url);
-      if (!spotify || !["playlist", "album"].includes(spotify.kind)) throw new UserError("Invalid Spotify playlist URL.");
-      const source = await this.spotifyCatalog.loadWithSummary(spotify.kind, spotify.id, 500, signal);
+      if (!spotify || !['playlist', 'album'].includes(spotify.kind))
+        throw new UserError('Invalid Spotify playlist URL.');
+      const source = await this.spotifyCatalog.loadWithSummary(
+        spotify.kind,
+        spotify.id,
+        500,
+        signal,
+      );
       signal.throwIfAborted();
-      const items = source.items.slice(0, 500), results = new Array<Track | undefined>(items.length);
+      const items = source.items.slice(0, 500),
+        results = new Array<Track | undefined>(items.length);
       let next = 0;
       // Await all raw work before returning, even if a dependency ignores cancellation.
-      await Promise.all(Array.from({ length: Math.min(3, items.length) }, async () => {
-        while (!signal.aborted && next < items.length) {
-          const index = next++;
-          try {
-            signal.throwIfAborted();
-            const found = await this.matchSong(items[index]);
-            signal.throwIfAborted();
-            if (validSearchTrack(found) && found.embeddable && (found.source === undefined || found.source === "youtube")) results[index] = copySearchTrack(found);
-          } catch { if (signal.aborted) return; }
-        }
-      }));
+      await Promise.all(
+        Array.from({ length: Math.min(3, items.length) }, async () => {
+          while (!signal.aborted && next < items.length) {
+            const index = next++;
+            try {
+              signal.throwIfAborted();
+              const found = await this.matchSong(items[index]);
+              signal.throwIfAborted();
+              if (
+                validSearchTrack(found) &&
+                found.embeddable &&
+                (found.source === undefined || found.source === 'youtube')
+              )
+                results[index] = copySearchTrack(found);
+            } catch {
+              if (signal.aborted) return;
+            }
+          }
+        }),
+      );
       signal.throwIfAborted();
-      const seen = new Set<string>(), videos = results.filter((track): track is Track => {
-        if (!track || seen.has(track.id)) return false;
-        seen.add(track.id); return true;
-      });
-      return { videos, ...(source.total !== undefined ? { total: source.total } : {}),
-        skipped: source.skipped + items.length - videos.length, limited: source.limited || source.items.length > 500 };
+      const seen = new Set<string>(),
+        videos = results.filter((track): track is Track => {
+          if (!track || seen.has(track.id)) return false;
+          seen.add(track.id);
+          return true;
+        });
+      return {
+        videos,
+        ...(source.total !== undefined ? { total: source.total } : {}),
+        skipped: source.skipped + items.length - videos.length,
+        limited: source.limited || source.items.length > 500,
+      };
     }
-    const ids: string[] = [], seen = new Set<string>();
-    let skipped = 0, total: number | undefined, limited = false;
+    const ids: string[] = [],
+      seen = new Set<string>();
+    let skipped = 0,
+      total: number | undefined,
+      limited = false;
     const remember = (value: unknown, unavailable = false) => {
-      if (unavailable || typeof value !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(value) || seen.has(value)) { skipped++; return; }
-      seen.add(value); ids.push(value);
+      if (
+        unavailable ||
+        typeof value !== 'string' ||
+        !/^[A-Za-z0-9_-]{11}$/.test(value) ||
+        seen.has(value)
+      ) {
+        skipped++;
+        return;
+      }
+      seen.add(value);
+      ids.push(value);
     };
     try {
-      if (!this.key) throw new UserError("YouTube API access is not configured.");
-      const playlistId = new URL(ref.url).searchParams.get("list")!, visited = new Set<string>();
-      let page = "", entries = 0;
+      if (!this.key) throw new UserError('YouTube API access is not configured.');
+      const playlistId = new URL(ref.url).searchParams.get('list')!,
+        visited = new Set<string>();
+      let page = '',
+        entries = 0;
       do {
         signal.throwIfAborted();
         visited.add(page);
-        const data = importObject(await this.youtube("playlistItems", { playlistId, part: "contentDetails,snippet,status", maxResults: "50", ...(page ? { pageToken: page } : {}) }, signal));
+        const data = importObject(
+          await this.youtube(
+            'playlistItems',
+            {
+              playlistId,
+              part: 'contentDetails,snippet,status',
+              maxResults: '50',
+              ...(page ? { pageToken: page } : {}),
+            },
+            signal,
+          ),
+        );
         signal.throwIfAborted();
-        if (!data || !Array.isArray(data.items) || data.items.length > 50) throw new UserError("Invalid YouTube playlist response.");
+        if (!data || !Array.isArray(data.items) || data.items.length > 50)
+          throw new UserError('Invalid YouTube playlist response.');
         const count = importObject(data.pageInfo)?.totalResults;
-        if (total === undefined && typeof count === "number" && Number.isSafeInteger(count) && count >= 0) total = count;
+        if (
+          total === undefined &&
+          typeof count === 'number' &&
+          Number.isSafeInteger(count) &&
+          count >= 0
+        )
+          total = count;
         for (const raw of data.items) {
-          const item = importObject(raw), snippet = importObject(item?.snippet), status = importObject(item?.status);
+          const item = importObject(raw),
+            snippet = importObject(item?.snippet),
+            status = importObject(item?.status);
           entries++;
-          remember(importObject(item?.contentDetails)?.videoId, !item || status?.privacyStatus === "private" || Boolean(snippet && unavailablePlaylistEntry(snippet)));
+          remember(
+            importObject(item?.contentDetails)?.videoId,
+            !item ||
+              status?.privacyStatus === 'private' ||
+              Boolean(snippet && unavailablePlaylistEntry(snippet)),
+          );
         }
-        if (data.nextPageToken !== undefined && (typeof data.nextPageToken !== "string" || data.nextPageToken.length > 512 || /[\p{Cc}\p{Cf}]/u.test(data.nextPageToken))) throw new UserError("Invalid YouTube playlist page.");
-        page = typeof data.nextPageToken === "string" ? data.nextPageToken : "";
-        if (page && (entries >= 500 || visited.has(page) || visited.size >= 10)) { limited = true; break; }
+        if (
+          data.nextPageToken !== undefined &&
+          (typeof data.nextPageToken !== 'string' ||
+            data.nextPageToken.length > 512 ||
+            /[\p{Cc}\p{Cf}]/u.test(data.nextPageToken))
+        )
+          throw new UserError('Invalid YouTube playlist page.');
+        page = typeof data.nextPageToken === 'string' ? data.nextPageToken : '';
+        if (page && (entries >= 500 || visited.has(page) || visited.size >= 10)) {
+          limited = true;
+          break;
+        }
       } while (page);
       limited ||= total !== undefined && total > entries;
     } catch {
       signal.throwIfAborted();
-      ids.length = 0; seen.clear(); skipped = 0; total = undefined;
-      const raw = await this.extract(["--flat-playlist", "--dump-single-json", "--skip-download", "--ignore-config", "--no-cache-dir", "--js-runtimes", "node", "--playlist-end", "501", "--", ref.url], signal);
+      ids.length = 0;
+      seen.clear();
+      skipped = 0;
+      total = undefined;
+      const raw = await this.extract(
+        [
+          '--flat-playlist',
+          '--dump-single-json',
+          '--skip-download',
+          '--ignore-config',
+          '--no-cache-dir',
+          '--js-runtimes',
+          'node',
+          '--playlist-end',
+          '501',
+          '--',
+          ref.url,
+        ],
+        signal,
+      );
       signal.throwIfAborted();
       const data = importObject(raw);
-      if (!data || !Array.isArray(data.entries)) throw new UserError("The playlist is unavailable.", 502);
+      if (!data || !Array.isArray(data.entries))
+        throw new UserError('The playlist is unavailable.', 502);
       const count = data.playlist_count;
-      if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) total = count;
-      limited = data.entries.length > 500 || total !== undefined && total > Math.min(data.entries.length, 500);
+      if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0) total = count;
+      limited =
+        data.entries.length > 500 ||
+        (total !== undefined && total > Math.min(data.entries.length, 500));
       for (const raw of data.entries.slice(0, 500)) {
-        const entry = importObject(raw); remember(entry?.id, !entry || unavailablePlaylistEntry(entry));
+        const entry = importObject(raw);
+        remember(entry?.id, !entry || unavailablePlaylistEntry(entry));
       }
     }
     const found = new Map<string, Track>();
     for (let index = 0; index < ids.length; index += 50) {
       signal.throwIfAborted();
-      const batch = ids.slice(index, index + 50), requested = new Set(batch);
+      const batch = ids.slice(index, index + 50),
+        requested = new Set(batch);
       const tracks = await this.video(batch, true, signal);
       signal.throwIfAborted();
-      for (const track of tracks) if (validSearchTrack(track) && requested.has(track.id) && track.embeddable &&
-        (track.source === undefined || track.source === "youtube") && !found.has(track.id)) found.set(track.id, copySearchTrack(track));
+      for (const track of tracks)
+        if (
+          validSearchTrack(track) &&
+          requested.has(track.id) &&
+          track.embeddable &&
+          (track.source === undefined || track.source === 'youtube') &&
+          !found.has(track.id)
+        )
+          found.set(track.id, copySearchTrack(track));
     }
-    const videos = ids.map(id => found.get(id)).filter((track): track is Track => Boolean(track));
-    return { videos, ...(total !== undefined ? { total } : {}), skipped: skipped + ids.length - videos.length, limited };
+    const videos = ids.map((id) => found.get(id)).filter((track): track is Track => Boolean(track));
+    return {
+      videos,
+      ...(total !== undefined ? { total } : {}),
+      skipped: skipped + ids.length - videos.length,
+      limited,
+    };
   }
   private async prepareDirectStart(id: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (this.key || this.fastYouTubeStartup || this.videoLookups.has(id)) return;
-    const cached = this.store.get<{ at: number } | null>("metadata:v6:" + id, null);
+    const cached = this.store.get<{ at: number } | null>('metadata:v6:' + id, null);
     if (cached && Date.now() - cached.at < 86400000) return;
 
     const deadline = AbortSignal.timeout(DIRECT_START_LOOKUP_MS);
     try {
       const request = signal ? AbortSignal.any([deadline, signal]) : deadline;
-      const data = await this.extract([...VIDEO_EXTRACT_ARGS, "-f", YOUTUBE_STREAM_FORMAT,
-        "https://www.youtube.com/watch?v=" + id], request, true);
+      const data = await this.extract(
+        [
+          ...VIDEO_EXTRACT_ARGS,
+          '-f',
+          YOUTUBE_STREAM_FORMAT,
+          'https://www.youtube.com/watch?v=' + id,
+        ],
+        request,
+        true,
+      );
       signal?.throwIfAborted();
-      if (deadline.aborted || data.id !== id || data.is_live !== false || data.playable_in_embed !== true ||
-          !Number.isFinite(data.duration) || Number(data.duration) <= 0 || typeof data.title !== "string" || !data.title.trim() ||
-          (data.availability !== undefined && !["public", "unlisted"].includes(data.availability)) ||
-          isPreview(data) || !isStreamUrl(data.url)) return;
+      if (
+        deadline.aborted ||
+        data.id !== id ||
+        data.is_live !== false ||
+        data.playable_in_embed !== true ||
+        !Number.isFinite(data.duration) ||
+        Number(data.duration) <= 0 ||
+        typeof data.title !== 'string' ||
+        !data.title.trim() ||
+        (data.availability !== undefined && !['public', 'unlisted'].includes(data.availability)) ||
+        isPreview(data) ||
+        !isStreamUrl(data.url)
+      )
+        return;
       const track = extractedYouTubeTrack(id, data);
       const source = extractedStreamSource(data, track.duration);
       const at = Date.now();
-      return { track, prime: () => this.retainStreamSource(streamSourceKey(track), { at, source, forStartup: true }) };
+      return {
+        track,
+        prime: () =>
+          this.retainStreamSource(streamSourceKey(track), { at, source, forStartup: true }),
+      };
     } catch (error) {
       signal?.throwIfAborted();
-      if (deadline.aborted || error instanceof UserError && error.status === 502) return;
+      if (deadline.aborted || (error instanceof UserError && error.status === 502)) return;
       throw error;
     }
   }
-  async resolve(query: string, offerStartupSource?: (prime: () => void) => void, signal?: AbortSignal): Promise<Track[]> {
+  async resolve(
+    query: string,
+    offerStartupSource?: (prime: () => void) => void,
+    signal?: AbortSignal,
+  ): Promise<Track[]> {
     query = query.trim();
-    if (!query || query.length > 2000)
-      throw new UserError("Enter a search or a valid music link.");
-    if (/^https:\/\/spotify\.link\//i.test(query))
-      query = await expandSpotifyLink(query);
+    if (!query || query.length > 2000) throw new UserError('Enter a search or a valid music link.');
+    if (/^https:\/\/spotify\.link\//i.test(query)) query = await expandSpotifyLink(query);
     const id = youtubeId(query);
     if (id) {
       if (offerStartupSource) {
@@ -609,38 +966,29 @@ export class Providers {
     }
     try {
       const url = new URL(query);
-      const playlist = url.searchParams.get("list");
+      const playlist = url.searchParams.get('list');
       if (
-        ["youtube.com", "www.youtube.com", "music.youtube.com"].includes(
-          url.hostname,
-        ) &&
+        ['youtube.com', 'www.youtube.com', 'music.youtube.com'].includes(url.hostname) &&
         playlist &&
         /^[\w-]{10,100}$/.test(playlist)
       ) {
         const ids: string[] = [];
-        let page = "";
+        let page = '';
         do {
-          const data = await this.youtube("playlistItems", {
+          const data = await this.youtube('playlistItems', {
             playlistId: playlist,
-            part: "contentDetails",
-            maxResults: "50",
+            part: 'contentDetails',
+            maxResults: '50',
             ...(page ? { pageToken: page } : {}),
           });
           ids.push(...data.items.map((i) => i.contentDetails.videoId));
-          page = data.nextPageToken ?? "";
+          page = data.nextPageToken ?? '';
         } while (page && ids.length < this.store.settings().playlistLimit);
         const tracks: Track[] = [];
-        for (
-          let i = 0;
-          i < Math.min(ids.length, this.store.settings().playlistLimit);
-          i += 50
-        )
+        for (let i = 0; i < Math.min(ids.length, this.store.settings().playlistLimit); i += 50)
           tracks.push(
             ...(await this.video(
-              ids.slice(
-                i,
-                Math.min(i + 50, this.store.settings().playlistLimit),
-              ),
+              ids.slice(i, Math.min(i + 50, this.store.settings().playlistLimit)),
             )),
           );
         return tracks;
@@ -653,32 +1001,35 @@ export class Providers {
       const items = await this.spotify(spotify.kind, spotify.id);
       return mapLimited(items, 3, (item) => this.matchSong(item));
     }
-    const deezer = deezerRef(query), deezerSharing = deezerShareUrl(query);
+    const deezer = deezerRef(query),
+      deezerSharing = deezerShareUrl(query);
     if (deezer || deezerSharing) {
-      if (!this.deezerMetadata) throw new UserError("Deezer link matching is not enabled for this installation.");
-      const ref = deezer ?? await expandDeezerLink(deezerSharing!);
+      if (!this.deezerMetadata)
+        throw new UserError('Deezer link matching is not enabled for this installation.');
+      const ref = deezer ?? (await expandDeezerLink(deezerSharing!));
       const items = await loadDeezer(ref, Math.min(500, this.store.settings().playlistLimit));
       return mapLimited(items, 3, (item) => this.matchSong(item));
     }
     if (soundcloudUrl(query) || /^sc(?:search)?:/i.test(query))
-      return resolveSoundcloud(
-        query,
-        this.store.settings().playlistLimit,
-        (args) => runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? "yt-dlp", args),
+      return resolveSoundcloud(query, this.store.settings().playlistLimit, (args) =>
+        runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? 'yt-dlp', args),
       );
     if (/^https?:\/\//.test(query))
-      throw new UserError(this.deezerMetadata ? "Use a YouTube, Spotify, Deezer or SoundCloud link." : "Use a YouTube, Spotify or SoundCloud link.");
-    const audio = /\b(live|video|konsert|concert)\b/i.test(query)
-      ? query
-      : query + " audio";
+      throw new UserError(
+        this.deezerMetadata
+          ? 'Use a YouTube, Spotify, Deezer or SoundCloud link.'
+          : 'Use a YouTube, Spotify or SoundCloud link.',
+      );
+    const audio = /\b(live|video|konsert|concert)\b/i.test(query) ? query : query + ' audio';
     const found = await this.search(audio, 5);
-    if (!found[0]) throw new UserError("No results. Try another search.");
+    if (!found[0]) throw new UserError('No results. Try another search.');
     return [found[0]];
   }
   private retainedStreamSource(track: Track, key: string, now: number) {
     if (track.live) return;
     const retained = this.streamSources.get(key);
-    if (retained && now >= retained.at && now - retained.at < streamSourceTtl(retained)) return retained;
+    if (retained && now >= retained.at && now - retained.at < streamSourceTtl(retained))
+      return retained;
   }
   hasReusableStreamSource(track: Track) {
     const retained = this.retainedStreamSource(track, streamSourceKey(track), Date.now());
@@ -692,17 +1043,20 @@ export class Providers {
   async stream(
     track: Track,
     signal: AbortSignal,
-    mode: PlaybackSourceMode = "standard",
+    mode: PlaybackSourceMode = 'standard',
     onTiming?: (timing: ExtractorTiming) => void,
   ): Promise<StreamSource> {
-    if (signal.aborted) throw new UserError("The request was cancelled.");
+    if (signal.aborted) throw new UserError('The request was cancelled.');
     const key = streamSourceKey(track);
     const now = Date.now();
     for (const [entry, retained] of this.streamSources)
       if (now < retained.at || now - retained.at >= streamSourceTtl(retained))
         this.streamSources.delete(entry);
     const retained = this.retainedStreamSource(track, key, now);
-    if (retained && (retained.forStartup ? mode === "startup" : mode === "seek" || mode === "skip")) {
+    if (
+      retained &&
+      (retained.forStartup ? mode === 'startup' : mode === 'seek' || mode === 'skip')
+    ) {
       this.streamSources.delete(key);
       this.retainStreamSource(key, { at: retained.at, source: retained.source });
       return { ...retained.source };
@@ -711,39 +1065,75 @@ export class Providers {
     // as a fallback when its replacement fails validation or extraction.
     this.streamSources.delete(key);
     const target =
-      track.source === "soundcloud"
-        ? track.url
-        : `https://www.youtube.com/watch?v=${track.id}`;
+      track.source === 'soundcloud' ? track.url : `https://www.youtube.com/watch?v=${track.id}`;
     let data: ExtractedMedia | undefined;
     let timing: ExtractorTiming | undefined;
-    const recordTiming = onTiming ? (measurement: ExtractorTiming) => { timing = measurement; } : undefined;
-    if (this.fastYouTubeStartup && (mode === "startup" || mode === "skip") && track.source !== "soundcloud" &&
-        !track.live && Number.isFinite(track.duration) && track.duration > 0) {
+    const recordTiming = onTiming
+      ? (measurement: ExtractorTiming) => {
+          timing = measurement;
+        }
+      : undefined;
+    if (
+      this.fastYouTubeStartup &&
+      (mode === 'startup' || mode === 'skip') &&
+      track.source !== 'soundcloud' &&
+      !track.live &&
+      Number.isFinite(track.duration) &&
+      track.duration > 0
+    ) {
       const deadline = AbortSignal.timeout(FAST_YOUTUBE_SOURCE_MS);
       try {
-        const candidate = await this.extract([
-          ...VIDEO_EXTRACT_ARGS, "--extractor-args", "youtube:player_client=visionos",
-          "-f", YOUTUBE_HLS_FORMAT, target!,
-        ], AbortSignal.any([signal, deadline]), true, "media", recordTiming);
-        if (!deadline.aborted && candidate.id === track.id && candidate.is_live === false &&
-            Number.isFinite(candidate.duration) && Number(candidate.duration) > 0 &&
-            (candidate.protocol === "m3u8" || candidate.protocol === "m3u8_native") &&
-            !isPreview(candidate) && isStreamUrl(candidate.url)) data = candidate;
+        const candidate = await this.extract(
+          [
+            ...VIDEO_EXTRACT_ARGS,
+            '--extractor-args',
+            'youtube:player_client=visionos',
+            '-f',
+            YOUTUBE_HLS_FORMAT,
+            target!,
+          ],
+          AbortSignal.any([signal, deadline]),
+          true,
+          'media',
+          recordTiming,
+        );
+        if (
+          !deadline.aborted &&
+          candidate.id === track.id &&
+          candidate.is_live === false &&
+          Number.isFinite(candidate.duration) &&
+          Number(candidate.duration) > 0 &&
+          (candidate.protocol === 'm3u8' || candidate.protocol === 'm3u8_native') &&
+          !isPreview(candidate) &&
+          isStreamUrl(candidate.url)
+        )
+          data = candidate;
       } catch (error) {
         // Capacity errors and user cancellation must not enqueue a second request.
-        if (signal.aborted || (!deadline.aborted && !(error instanceof UserError && error.status === 502)))
+        if (
+          signal.aborted ||
+          (!deadline.aborted && !(error instanceof UserError && error.status === 502))
+        )
           throw error;
       }
     }
-    if (signal.aborted) throw new UserError("The request was cancelled.");
+    if (signal.aborted) throw new UserError('The request was cancelled.');
     if (!data) {
       timing = undefined;
-      data = await this.extract([
-        ...VIDEO_EXTRACT_ARGS, "-f", track.source === "soundcloud" ? "bestaudio/best" : YOUTUBE_STREAM_FORMAT,
-        target!,
-      ], signal, true, "media", recordTiming);
+      data = await this.extract(
+        [
+          ...VIDEO_EXTRACT_ARGS,
+          '-f',
+          track.source === 'soundcloud' ? 'bestaudio/best' : YOUTUBE_STREAM_FORMAT,
+          target!,
+        ],
+        signal,
+        true,
+        'media',
+        recordTiming,
+      );
     }
-    if (signal.aborted) throw new UserError("The request was cancelled.");
+    if (signal.aborted) throw new UserError('The request was cancelled.');
     const source = extractedStreamSource(data, track.duration);
     if (!track.live && !data.is_live)
       this.retainStreamSource(key, { at: Date.now(), source: { ...source } });
@@ -760,21 +1150,17 @@ export class Providers {
       }
     }
     const key =
-      "match:v2:" +
-      JSON.stringify([
-        song.id ?? song.isrc ?? "",
-        song.artist,
-        song.title,
-        song.duration,
-      ]);
-    const cached = this.store.get<{ at: number; track: Track } | null>(
-      key,
-      null,
-    );
+      'match:v2:' +
+      JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
+    const cached = this.store.get<{ at: number; track: Track } | null>(key, null);
     if (cached && Date.now() - cached.at < 7 * 86400000) {
       const fresh = (await this.video([cached.track.id]))[0];
       if (fresh && scoreMatch(song, fresh) >= 0.85)
-        return { ...fresh, catalog: matchedCatalog(song, fresh, cached.track), entryId: randomUUID() };
+        return {
+          ...fresh,
+          catalog: matchedCatalog(song, fresh, cached.track),
+          entryId: randomUUID(),
+        };
     }
     let candidates: Track[] = [];
     if (song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc))
@@ -784,11 +1170,7 @@ export class Providers {
       .filter((t) => t.score >= 0.85)
       .sort((a, b) => b.score - a.score);
     if (!ranked.length) {
-      candidates = await this.search(
-        `${song.artist} ${song.title} official audio`,
-        12,
-        true,
-      );
+      candidates = await this.search(`${song.artist} ${song.title} official audio`, 12, true);
       ranked = candidates
         .map((track) => ({ track, score: scoreMatch(song, track) }))
         .filter((t) => t.score >= 0.85)
@@ -798,72 +1180,99 @@ export class Providers {
       throw new UserError(
         `Could not find a reliable audio match for ${song.artist} - ${song.title}.`,
       );
-    const track = { ...ranked[0].track, catalog: matchedCatalog(song, ranked[0].track), entryId: randomUUID() };
+    const track = {
+      ...ranked[0].track,
+      catalog: matchedCatalog(song, ranked[0].track),
+      entryId: randomUUID(),
+    };
     this.store.set(key, { at: Date.now(), track });
     return track;
   }
   rememberRadioTrack(track: Track) {
-    const history = this.store.get<RadioTrack[]>("radio-history", []);
-    this.store.set("radio-history", [
-      ...history.filter((item) => item.id !== track.id),
-      { ...publicTrack(track)!, ...(track.catalog ? { catalog: track.catalog } : {}) },
-    ].slice(-RADIO_HISTORY_LIMIT));
+    const history = this.store.get<RadioTrack[]>('radio-history', []);
+    this.store.set(
+      'radio-history',
+      [
+        ...history.filter((item) => item.id !== track.id),
+        { ...publicTrack(track)!, ...(track.catalog ? { catalog: track.catalog } : {}) },
+      ].slice(-RADIO_HISTORY_LIMIT),
+    );
   }
   radioHistory(): RadioTrack[] {
-    const skipped = this.store.get<{ track: RadioTrack; at: number }[]>("radio-skipped-tracks", []);
+    const skipped = this.store.get<{ track: RadioTrack; at: number }[]>('radio-skipped-tracks', []);
     const recorded = this.store.history(RADIO_HISTORY_LIMIT).reverse();
-    const canonical = this.store.get<RadioTrack[]>("radio-history", []);
+    const canonical = this.store.get<RadioTrack[]>('radio-history', []);
     const identities = new Map(canonical.map((track) => [track.id, track]));
     const recordedIds = new Set(recorded.map((item) => item.video.id));
     return [
       ...canonical.filter((track) => !recordedIds.has(track.id)).map((track) => ({ track, at: 0 })),
-      ...recorded.map((item) => ({ track: identities.get(item.video.id) ?? item.video, at: item.at })),
+      ...recorded.map((item) => ({
+        track: identities.get(item.video.id) ?? item.video,
+        at: item.at,
+      })),
       ...skipped.filter((item) => Date.now() - item.at < 7 * 86400000),
-    ].sort((a, b) => a.at - b.at).map((item) => item.track);
+    ]
+      .sort((a, b) => a.at - b.at)
+      .map((item) => item.track);
   }
   async radio(seed: Track, excluded: string[], current: RadioTrack[] = []) {
     if (seed.live || seed.music === false) return null;
     const recent = [...this.radioHistory(), ...current];
-    const skipped = this.store.get<Record<string, number>>("radio-skips", {});
-    const banned = [...excluded, ...Object.entries(skipped)
-      .filter(([, at]) => Date.now() - at < 7 * 86400000).map(([id]) => id)];
-    const soundcloud = seed.source === "soundcloud" && !seed.concert;
+    const skipped = this.store.get<Record<string, number>>('radio-skips', {});
+    const banned = [
+      ...excluded,
+      ...Object.entries(skipped)
+        .filter(([, at]) => Date.now() - at < 7 * 86400000)
+        .map(([id]) => id),
+    ];
+    const soundcloud = seed.source === 'soundcloud' && !seed.concert;
     const result = await selectRadio({
       verifyContent: this.verifyRadioContent,
-      seed, recent, excluded: banned, requireEmbeddable: Boolean(seed.concert),
-      search: query => soundcloud
-        ? resolveSoundcloud(`sc:${query}`, 5,
-          args => runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? "yt-dlp", args), 5)
-        : this.search(query, 20, true),
-      ...(this.recommendations.enabled ? {
-        similar: (original: Track, alreadyKnown: (song: CatalogSong) => boolean) => this.recommendations.similar(original, alreadyKnown),
-        topTracks: (original: Track) => this.recommendations.topTracks(original),
-        match: (song: CatalogSong) => this.matchSong(song),
-      } : {}),
-      favoriteRecordings: this.store.favorites().flatMap(favorite => {
+      seed,
+      recent,
+      excluded: banned,
+      requireEmbeddable: Boolean(seed.concert),
+      search: (query) =>
+        soundcloud
+          ? resolveSoundcloud(
+              `sc:${query}`,
+              5,
+              (args) => runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? 'yt-dlp', args),
+              5,
+            )
+          : this.search(query, 20, true),
+      ...(this.recommendations.enabled
+        ? {
+            similar: (original: Track, alreadyKnown: (song: CatalogSong) => boolean) =>
+              this.recommendations.similar(original, alreadyKnown),
+            topTracks: (original: Track) => this.recommendations.topTracks(original),
+            match: (song: CatalogSong) => this.matchSong(song),
+          }
+        : {}),
+      favoriteRecordings: this.store.favorites().flatMap((favorite) => {
         const recording = favoriteRecording(favorite.query);
         return recording ? [recording] : [];
       }),
-      diagnose: diagnostic => console.info("core-radio", JSON.stringify(diagnostic)),
+      diagnose: (diagnostic) => console.info('core-radio', JSON.stringify(diagnostic)),
     });
-    this.recommendationStatus = result.source === "catalog" || result.source === "artist-catalog"
-      ? "lastfm" : soundcloud ? "soundcloud" : "artist";
+    this.recommendationStatus =
+      result.source === 'catalog' || result.source === 'artist-catalog'
+        ? 'lastfm'
+        : soundcloud
+          ? 'soundcloud'
+          : 'artist';
     if (result.error) throw result.error;
     return result.track;
   }
   async spotify(kind: string, id: string): Promise<CatalogSong[]> {
-    return this.spotifyCatalog.load(
-      kind,
-      id,
-      this.store.settings().playlistLimit,
-    );
+    return this.spotifyCatalog.load(kind, id, this.store.settings().playlistLimit);
   }
 }
 function decode(value: string) {
   return value
     .replace(/&#39;/g, "'")
     .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
 }

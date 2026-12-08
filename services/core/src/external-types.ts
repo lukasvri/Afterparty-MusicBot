@@ -1,14 +1,21 @@
 /** Responses consumed at the provider boundary, independent of SDKs. */
 export type YouTubeVideo = {
   id: string;
-  snippet: {title: string; channelTitle: string; description?: string; tags?: string[]; categoryId?: string; liveBroadcastContent?: string};
-  contentDetails: {duration: string};
-  status: {embeddable?: boolean; containsSyntheticMedia?: boolean};
+  snippet: {
+    title: string;
+    channelTitle: string;
+    description?: string;
+    tags?: string[];
+    categoryId?: string;
+    liveBroadcastContent?: string;
+  };
+  contentDetails: { duration: string };
+  status: { embeddable?: boolean; containsSyntheticMedia?: boolean };
 };
 export type YouTubeResponses = {
-  videos: {items: YouTubeVideo[]};
-  search: {items: {id: {videoId: string}}[]};
-  playlistItems: {items: {contentDetails: {videoId: string}}[]; nextPageToken?: string};
+  videos: { items: YouTubeVideo[] };
+  search: { items: { id: { videoId: string } }[] };
+  playlistItems: { items: { contentDetails: { videoId: string } }[]; nextPageToken?: string };
 };
 export type ExtractedMedia = {
   id?: string | number;
@@ -29,7 +36,7 @@ export type ExtractedMedia = {
   protocol?: string;
   http_headers?: Record<string, string>;
   thumbnail?: string;
-  thumbnails?: {url: string}[];
+  thumbnails?: { url: string }[];
   availability?: string;
   is_preview?: boolean;
   entries?: (ExtractedMedia | null)[];

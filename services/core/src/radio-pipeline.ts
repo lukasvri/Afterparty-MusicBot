@@ -1,28 +1,54 @@
-import type { CatalogSong } from "./matching.ts";
-import { normalized, scoreMatch } from "./matching.ts";
-import type { PublicTrack, Track } from "./types.ts";
-import { metadataAiGenerated } from "./music-content.ts";
-import { verifyRadioContent, type RadioContentVerifier } from "./youtube-content.ts";
-import { matchesStationRecording, radioStation, stationSong } from "./radio-stations.ts";
-import { copyRadioDescriptor, createRecommendationRanking, type FavoriteRecording } from "./recommendation-ranking.ts";
+import type { CatalogSong } from './matching.ts';
+import { normalized, scoreMatch } from './matching.ts';
+import type { PublicTrack, Track } from './types.ts';
+import { metadataAiGenerated } from './music-content.ts';
+import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
+import { matchesStationRecording, radioStation, stationSong } from './radio-stations.ts';
 import {
-  createRadioRanker, isRadioMusic, isRadioTitle, radioArtist, radioGenre, radioDiscoveryGenre,
-  radioQuery, radioRelated, radioStyleCompatible, radioTitle,
-  sameRadioRecording, sameRadioSong, specificRadioGenre,
-} from "./radio.ts";
+  copyRadioDescriptor,
+  createRecommendationRanking,
+  type FavoriteRecording,
+} from './recommendation-ranking.ts';
+import {
+  createRadioRanker,
+  isRadioMusic,
+  isRadioTitle,
+  radioArtist,
+  radioGenre,
+  radioDiscoveryGenre,
+  radioQuery,
+  radioRelated,
+  radioStyleCompatible,
+  radioTitle,
+  sameRadioRecording,
+  sameRadioSong,
+  specificRadioGenre,
+} from './radio.ts';
 
-export const RADIO_LIMITS = Object.freeze({ contentChecks: 4, metadata: 12, descriptors: 15, similarMatches: 3,
-  catalogMatches: 4, curatedMatches: 3, curatedResults: 12, searchResults: 20, discoverySearches: 2, candidates: 60, videoResults: 12 });
-export type RadioSource = "catalog" | "artist-catalog" | "curated" | "genre" | "artist";
-type Stage = "metadata" | "catalog" | "artist-catalog" | "curated" | "genre" | "artist";
-type StageResult = "unavailable" | "skipped" | "selected" | "empty" | "filtered" | "failed";
-type Rejection = "content" | "visibility" | "style" | "relationship" | "excluded" | "recording" | "catalog-match";
+export const RADIO_LIMITS = Object.freeze({
+  contentChecks: 4,
+  metadata: 12,
+  descriptors: 15,
+  similarMatches: 3,
+  catalogMatches: 4,
+  curatedMatches: 3,
+  curatedResults: 12,
+  searchResults: 20,
+  discoverySearches: 2,
+  candidates: 60,
+  videoResults: 12,
+});
+export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
+type Stage = 'metadata' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
+type StageResult = 'unavailable' | 'skipped' | 'selected' | 'empty' | 'filtered' | 'failed';
+type Rejection =
+  'content' | 'visibility' | 'style' | 'relationship' | 'excluded' | 'recording' | 'catalog-match';
 export type RadioDiagnostic = {
   version: 2;
-  outcome: "selected" | "empty" | "filtered" | "provider-error" | "insufficient-metadata";
+  outcome: 'selected' | 'empty' | 'filtered' | 'provider-error' | 'insufficient-metadata';
   seedGenre: string | null;
   artistKnown: boolean;
-  metadata: "unchanged" | "refined" | "unavailable";
+  metadata: 'unchanged' | 'refined' | 'unavailable';
   searches: number;
   failedSearches: number;
   contentChecks: number;
@@ -52,30 +78,73 @@ export type RadioInput = {
   diagnose?: (diagnostic: RadioDiagnostic) => void;
   verifyContent?: RadioContentVerifier;
 };
-export type RadioSelection = { track: Track | null; source: RadioSource | null;
-  diagnostic: RadioDiagnostic; error?: unknown };
+export type RadioSelection = {
+  track: Track | null;
+  source: RadioSource | null;
+  diagnostic: RadioDiagnostic;
+  error?: unknown;
+};
 
 /** Platform-neutral discovery and policy. No state writes, clocks or provider credentials. */
 export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
   const original = input.seed;
   let seed = original;
-  const artist = radioArtist(original), station = radioStation(original);
+  const artist = radioArtist(original),
+    station = radioStation(original);
   const diagnostic: RadioDiagnostic = {
-    version: 2, outcome: "empty", seedGenre: radioGenre(seed), artistKnown: Boolean(artist),
-    musicVideo: "skipped", videoSearches: 0, videoCandidates: 0,
-    metadata: "unchanged", searches: 0, failedSearches: 0, contentChecks: 0, contentUnavailable: 0, candidates: 0, catalogMatches: 0, curatedSearches: 0, failedCatalogMatches: 0, source: null,
-    stages: { metadata: "skipped", catalog: input.similar && input.match ? "skipped" : "unavailable",
-      "artist-catalog": input.topTracks && input.match ? "skipped" : "unavailable", curated: station ? "skipped" : "unavailable", genre: "skipped", artist: "skipped" },
-    rejected: { content: 0, visibility: 0, style: 0, relationship: 0, excluded: 0, recording: 0, "catalog-match": 0 },
+    version: 2,
+    outcome: 'empty',
+    seedGenre: radioGenre(seed),
+    artistKnown: Boolean(artist),
+    musicVideo: 'skipped',
+    videoSearches: 0,
+    videoCandidates: 0,
+    metadata: 'unchanged',
+    searches: 0,
+    failedSearches: 0,
+    contentChecks: 0,
+    contentUnavailable: 0,
+    candidates: 0,
+    catalogMatches: 0,
+    curatedSearches: 0,
+    failedCatalogMatches: 0,
+    source: null,
+    stages: {
+      metadata: 'skipped',
+      catalog: input.similar && input.match ? 'skipped' : 'unavailable',
+      'artist-catalog': input.topTracks && input.match ? 'skipped' : 'unavailable',
+      curated: station ? 'skipped' : 'unavailable',
+      genre: 'skipped',
+      artist: 'skipped',
+    },
+    rejected: {
+      content: 0,
+      visibility: 0,
+      style: 0,
+      relationship: 0,
+      excluded: 0,
+      recording: 0,
+      'catalog-match': 0,
+    },
   };
-  const finish = (track: Track | null, source: RadioSource | null, error?: unknown): RadioSelection => {
+  const finish = (
+    track: Track | null,
+    source: RadioSource | null,
+    error?: unknown,
+  ): RadioSelection => {
     diagnostic.source = source;
-    if (track) diagnostic.outcome = "selected";
+    if (track) diagnostic.outcome = 'selected';
     input.diagnose?.(diagnostic);
     return { track, source, diagnostic, ...(error === undefined ? {} : { error }) };
   };
-  if (original.live || original.music === false || original.aiGenerated === true || metadataAiGenerated(original.title, original.artist) === true || (!artist && !specificRadioGenre(seed))) {
-    diagnostic.outcome = "insufficient-metadata";
+  if (
+    original.live ||
+    original.music === false ||
+    original.aiGenerated === true ||
+    metadataAiGenerated(original.title, original.artist) === true ||
+    (!artist && !specificRadioGenre(seed))
+  ) {
+    diagnostic.outcome = 'insufficient-metadata';
     return finish(null, null);
   }
 
@@ -83,38 +152,68 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
   // object and catalog remain intact; later discovery still uses its identity.
   if (!specificRadioGenre(seed) && artist) {
     try {
-      const candidates = (await input.search(`${artist} "${radioTitle(seed).replace(/"/g, "")}"`)).slice(0, RADIO_LIMITS.metadata);
-      const tagged = candidates.find(track => isRadioMusic(track) && track.embeddable &&
-        specificRadioGenre(track) && radioStyleCompatible(seed, track) && sameRadioRecording(seed, track));
+      const candidates = (
+        await input.search(`${artist} "${radioTitle(seed).replace(/"/g, '')}"`)
+      ).slice(0, RADIO_LIMITS.metadata);
+      const tagged = candidates.find(
+        (track) =>
+          isRadioMusic(track) &&
+          track.embeddable &&
+          specificRadioGenre(track) &&
+          radioStyleCompatible(seed, track) &&
+          sameRadioRecording(seed, track),
+      );
       if (tagged) {
         seed = { ...original, title: tagged.title, genres: tagged.genres };
-        diagnostic.metadata = "refined";
+        diagnostic.metadata = 'refined';
         diagnostic.seedGenre = radioGenre(seed);
-        diagnostic.stages.metadata = "selected";
-      } else diagnostic.stages.metadata = candidates.length ? "filtered" : "empty";
+        diagnostic.stages.metadata = 'selected';
+      } else diagnostic.stages.metadata = candidates.length ? 'filtered' : 'empty';
     } catch {
-      diagnostic.metadata = "unavailable";
-      diagnostic.stages.metadata = "failed";
+      diagnostic.metadata = 'unavailable';
+      diagnostic.stages.metadata = 'failed';
     }
   }
 
-  const ids = new Set([original.id, ...input.excluded, ...input.recent.map(track => track.id)]);
+  const ids = new Set([original.id, ...input.excluded, ...input.recent.map((track) => track.id)]);
   const ranker = createRadioRanker(seed, input.recent, input.excluded);
-  const preferences = createRecommendationRanking(seed, input.recent, input.favorites, input.favoriteRecordings);
+  const preferences = createRecommendationRanking(
+    seed,
+    input.recent,
+    input.favorites,
+    input.favoriteRecordings,
+  );
   const known = [original, ...input.recent];
-  const knownStationSongs = new Set(station?.songs.filter(song => known.some(track => matchesStationRecording(song, track))) ?? []);
+  const knownStationSongs = new Set(
+    station?.songs.filter((song) => known.some((track) => matchesStationRecording(song, track))) ??
+      [],
+  );
   const repeatedStationSong = (track: Track) => {
     const song = station && stationSong(station, track);
     return song !== undefined && knownStationSongs.has(song);
   };
-  const pool: { track: Track; source: RadioSource; related: boolean; themeMatch: boolean; index: number }[] = [];
+  const pool: {
+    track: Track;
+    source: RadioSource;
+    related: boolean;
+    themeMatch: boolean;
+    index: number;
+  }[] = [];
   let lastError: unknown;
   let successfulDiscovery = 0;
-  const queries: { source: "genre" | "artist"; query: string }[] = [
-    { source: radioDiscoveryGenre(seed) ? "genre" as const : "artist" as const, query: radioQuery(seed) },
-    ...(artist ? [{ source: "artist" as const, query: `${artist} music audio` }] : []),
-  ].filter(query => !station || query.source === "genre").slice(0, RADIO_LIMITS.discoverySearches);
-  const reject = (reason: Rejection) => { diagnostic.rejected[reason]++; return false; };
+  const queries: { source: 'genre' | 'artist'; query: string }[] = [
+    {
+      source: radioDiscoveryGenre(seed) ? ('genre' as const) : ('artist' as const),
+      query: radioQuery(seed),
+    },
+    ...(artist ? [{ source: 'artist' as const, query: `${artist} music audio` }] : []),
+  ]
+    .filter((query) => !station || query.source === 'genre')
+    .slice(0, RADIO_LIMITS.discoverySearches);
+  const reject = (reason: Rejection) => {
+    diagnostic.rejected[reason]++;
+    return false;
+  };
   const admit = (value: Track, source: RadioSource, related = false) => {
     if (diagnostic.candidates >= RADIO_LIMITS.candidates) return false;
     diagnostic.candidates++;
@@ -122,52 +221,87 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     // Provider/search metadata is not a relationship token. Only this pass can
     // supply catalog proof after matching a named recording to the original seed.
     delete track.radioRelatedTo;
-    if (!isRadioMusic(track) || track.concert) return reject("content");
-    if (input.requireEmbeddable && ((track.source ?? "youtube") !== "youtube" || !track.embeddable)) return reject("visibility");
-    if (!radioStyleCompatible(seed, track)) return reject("style");
+    if (!isRadioMusic(track) || track.concert) return reject('content');
+    if (input.requireEmbeddable && ((track.source ?? 'youtube') !== 'youtube' || !track.embeddable))
+      return reject('visibility');
+    if (!radioStyleCompatible(seed, track)) return reject('style');
     const member = station ? stationSong(station, track) : undefined;
-    if (member && knownStationSongs.has(member)) return reject("recording");
+    if (member && knownStationSongs.has(member)) return reject('recording');
     // A recognized recording must not fall back to arbitrary videos by its artist.
-    if (station && !related && !member && !(specificRadioGenre(seed) && radioGenre(track) === specificRadioGenre(seed))) return reject("relationship");
-    if (!radioRelated(seed, track, related || Boolean(member))) return reject("relationship");
-    if (ids.has(track.id)) return reject("excluded");
-    if (!ranker.rank([track], related || Boolean(member)).length) return reject("recording");
-    pool.push({ track, source, related: related || Boolean(member), themeMatch: Boolean(member), index: pool.length });
+    if (
+      station &&
+      !related &&
+      !member &&
+      !(specificRadioGenre(seed) && radioGenre(track) === specificRadioGenre(seed))
+    )
+      return reject('relationship');
+    if (!radioRelated(seed, track, related || Boolean(member))) return reject('relationship');
+    if (ids.has(track.id)) return reject('excluded');
+    if (!ranker.rank([track], related || Boolean(member)).length) return reject('recording');
+    pool.push({
+      track,
+      source,
+      related: related || Boolean(member),
+      themeMatch: Boolean(member),
+      index: pool.length,
+    });
     return true;
   };
 
   const descriptors = new Set<string>();
   const knownDescriptor = (song: CatalogSong) => {
-    const recording: Track = { ...original, id: "catalog", title: song.title, artist: `${song.artist} - Topic`, catalog: song };
-    return known.some(track => sameRadioSong(track, recording));
+    const recording: Track = {
+      ...original,
+      id: 'catalog',
+      title: song.title,
+      artist: `${song.artist} - Topic`,
+      catalog: song,
+    };
+    return known.some((track) => sameRadioSong(track, recording));
   };
-  const discoverCatalog = async (source: "catalog" | "artist-catalog", limit: number) => {
-    const discover = source === "catalog" ? input.similar : input.topTracks;
+  const discoverCatalog = async (source: 'catalog' | 'artist-catalog', limit: number) => {
+    const discover = source === 'catalog' ? input.similar : input.topTracks;
     if (!discover || !input.match || !artist) return;
     let songs: CatalogSong[];
     try {
-      songs = (await discover(original, knownDescriptor)).slice(0, RADIO_LIMITS.descriptors)
-        .map(copyRadioDescriptor).filter((song): song is CatalogSong => song !== null);
+      songs = (await discover(original, knownDescriptor))
+        .slice(0, RADIO_LIMITS.descriptors)
+        .map(copyRadioDescriptor)
+        .filter((song): song is CatalogSong => song !== null);
     } catch (error) {
       lastError = error;
-      diagnostic.stages[source] = "failed";
+      diagnostic.stages[source] = 'failed';
       return;
     }
     const localDescriptors = new Set<string>();
-    const descriptorKey = (song: CatalogSong) => JSON.stringify([normalized(song.artist), normalized(song.title)]);
-    const eligible = songs.filter(song => {
-      if (!song || typeof song.title !== "string" || typeof song.artist !== "string" ||
-        !song.title.trim() || !song.artist.trim() || !isRadioTitle(song.title)) return false;
-      if (source === "artist-catalog" && normalized(song.artist) !== normalized(artist)) return false;
+    const descriptorKey = (song: CatalogSong) =>
+      JSON.stringify([normalized(song.artist), normalized(song.title)]);
+    const eligible = songs.filter((song) => {
+      if (
+        !song ||
+        typeof song.title !== 'string' ||
+        typeof song.artist !== 'string' ||
+        !song.title.trim() ||
+        !song.artist.trim() ||
+        !isRadioTitle(song.title)
+      )
+        return false;
+      if (source === 'artist-catalog' && normalized(song.artist) !== normalized(artist))
+        return false;
       const key = descriptorKey(song);
       if (descriptors.has(key) || localDescriptors.has(key) || knownDescriptor(song)) return false;
       localDescriptors.add(key);
       return true;
     });
     const before = pool.length;
-    const attemptsBefore = diagnostic.catalogMatches, failuresBefore = diagnostic.failedCatalogMatches;
+    const attemptsBefore = diagnostic.catalogMatches,
+      failuresBefore = diagnostic.failedCatalogMatches;
     for (const song of preferences.descriptors(eligible)) {
-      if (diagnostic.catalogMatches >= limit || diagnostic.catalogMatches >= RADIO_LIMITS.catalogMatches) break;
+      if (
+        diagnostic.catalogMatches >= limit ||
+        diagnostic.catalogMatches >= RADIO_LIMITS.catalogMatches
+      )
+        break;
       diagnostic.catalogMatches++;
       descriptors.add(descriptorKey(song));
       try {
@@ -175,56 +309,116 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
         successfulDiscovery++;
         const raw = { ...matched };
         delete raw.catalog;
-        const expected = { ...raw, title: song.title, artist: `${song.artist} - Topic`, catalog: song };
+        const expected = {
+          ...raw,
+          title: song.title,
+          artist: `${song.artist} - Topic`,
+          catalog: song,
+        };
         if (scoreMatch(song, raw) < 0.85 || !sameRadioRecording(expected, raw)) {
-          reject("catalog-match");
+          reject('catalog-match');
           continue;
         }
-        admit(matched, source, source === "catalog");
+        admit(matched, source, source === 'catalog');
       } catch (error) {
         lastError = error;
         diagnostic.failedCatalogMatches++;
-        reject("catalog-match");
+        reject('catalog-match');
       }
     }
     const attempts = diagnostic.catalogMatches - attemptsBefore;
-    diagnostic.stages[source] = pool.length > before ? "selected" : attempts > 0 &&
-      diagnostic.failedCatalogMatches - failuresBefore === attempts ? "failed" : songs.length ? "filtered" : "empty";
+    diagnostic.stages[source] =
+      pool.length > before
+        ? 'selected'
+        : attempts > 0 && diagnostic.failedCatalogMatches - failuresBefore === attempts
+          ? 'failed'
+          : songs.length
+            ? 'filtered'
+            : 'empty';
   };
-  await discoverCatalog("catalog", RADIO_LIMITS.similarMatches);
+  await discoverCatalog('catalog', RADIO_LIMITS.similarMatches);
   if (station) {
     const before = pool.length;
-    let attempts = 0, failures = 0, foundAny = false;
-    const eligible = station.songs.filter(song => !known.some(track => matchesStationRecording(song, track) || sameRadioSong(track, {
-      ...original, title: song.title, artist: song.artist + ' - Topic', catalog: song,
-    })));
+    let attempts = 0,
+      failures = 0,
+      foundAny = false;
+    const eligible = station.songs.filter(
+      (song) =>
+        !known.some(
+          (track) =>
+            matchesStationRecording(song, track) ||
+            sameRadioSong(track, {
+              ...original,
+              title: song.title,
+              artist: song.artist + ' - Topic',
+              catalog: song,
+            }),
+        ),
+    );
     for (const song of preferences.descriptors(eligible)) {
-      if (attempts >= RADIO_LIMITS.curatedMatches || diagnostic.catalogMatches >= RADIO_LIMITS.catalogMatches) break;
-      attempts++; diagnostic.catalogMatches++; diagnostic.curatedSearches++;
+      if (
+        attempts >= RADIO_LIMITS.curatedMatches ||
+        diagnostic.catalogMatches >= RADIO_LIMITS.catalogMatches
+      )
+        break;
+      attempts++;
+      diagnostic.catalogMatches++;
+      diagnostic.curatedSearches++;
       descriptors.add(JSON.stringify([normalized(song.artist), normalized(song.title)]));
       try {
-        const found = (await input.search(`${song.artist} "${song.title.replace(/"/g, "")}" official audio`)).slice(0, RADIO_LIMITS.curatedResults);
-        successfulDiscovery++; foundAny ||= found.length > 0;
+        const found = (
+          await input.search(`${song.artist} "${song.title.replace(/"/g, '')}" official audio`)
+        ).slice(0, RADIO_LIMITS.curatedResults);
+        successfulDiscovery++;
+        foundAny ||= found.length > 0;
         for (const candidate of found) {
-          if (!isRadioMusic(candidate)) { reject("content"); continue; }
-          if (!matchesStationRecording(song, candidate)) { reject("catalog-match"); continue; }
-          if (admit(candidate, "curated", true)) break;
+          if (!isRadioMusic(candidate)) {
+            reject('content');
+            continue;
+          }
+          if (!matchesStationRecording(song, candidate)) {
+            reject('catalog-match');
+            continue;
+          }
+          if (admit(candidate, 'curated', true)) break;
         }
-      } catch (error) { lastError = error; failures++; diagnostic.failedCatalogMatches++; }
+      } catch (error) {
+        lastError = error;
+        failures++;
+        diagnostic.failedCatalogMatches++;
+      }
     }
-    diagnostic.stages.curated = pool.length > before ? "selected" : failures === attempts && attempts > 0 ? "failed" : foundAny ? "filtered" : "empty";
+    diagnostic.stages.curated =
+      pool.length > before
+        ? 'selected'
+        : failures === attempts && attempts > 0
+          ? 'failed'
+          : foundAny
+            ? 'filtered'
+            : 'empty';
   }
-  if (!pool.length) await discoverCatalog("artist-catalog", RADIO_LIMITS.catalogMatches);
+  if (!pool.length) await discoverCatalog('artist-catalog', RADIO_LIMITS.catalogMatches);
 
   // Both bounded discovery pools participate. An early same-artist catalog or
   // genre hit cannot hide a later, equally supported and more diverse song.
-  const stagePriority: Record<StageResult, number> = { unavailable: 0, skipped: 0, failed: 1, empty: 2, filtered: 3, selected: 4 };
-  const discoveries = await Promise.all(queries.map(async ({ source, query }) => {
-    diagnostic.searches++;
-    try {
-      return { source, found: (await input.search(query)).slice(0, RADIO_LIMITS.searchResults) };
-    } catch (error) { return { source, error }; }
-  }));
+  const stagePriority: Record<StageResult, number> = {
+    unavailable: 0,
+    skipped: 0,
+    failed: 1,
+    empty: 2,
+    filtered: 3,
+    selected: 4,
+  };
+  const discoveries = await Promise.all(
+    queries.map(async ({ source, query }) => {
+      diagnostic.searches++;
+      try {
+        return { source, found: (await input.search(query)).slice(0, RADIO_LIMITS.searchResults) };
+      } catch (error) {
+        return { source, error };
+      }
+    }),
+  );
   // Fetch only the two existing bounded pools concurrently. Admit their results
   // in query order, so provider completion timing cannot change tie-breaking.
   // Core coalesces overlapping cold video IDs before hydration.
@@ -235,13 +429,14 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       successfulDiscovery++;
       const before = pool.length;
       for (const candidate of found) admit(candidate, source);
-      status = pool.length > before ? "selected" : found.length ? "filtered" : "empty";
+      status = pool.length > before ? 'selected' : found.length ? 'filtered' : 'empty';
     } else {
       lastError = discovery.error;
       diagnostic.failedSearches++;
-      status = "failed";
+      status = 'failed';
     }
-    if (stagePriority[status] > stagePriority[diagnostic.stages[source]]) diagnostic.stages[source] = status;
+    if (stagePriority[status] > stagePriority[diagnostic.stages[source]])
+      diagnostic.stages[source] = status;
   }
 
   pool.sort(preferences.compare);
@@ -252,15 +447,25 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     if (diagnostic.contentChecks >= RADIO_LIMITS.contentChecks) return false;
     diagnostic.contentChecks++;
     let disclosure: Awaited<ReturnType<RadioContentVerifier>> = 'unknown';
-    try { disclosure = await (input.verifyContent ?? verifyRadioContent)(track); } catch { /* unavailable is not approval */ }
+    try {
+      disclosure = await (input.verifyContent ?? verifyRadioContent)(track);
+    } catch {
+      /* unavailable is not approval */
+    }
     const allowed = disclosure === 'not-observed';
-    if (!allowed) { reject('content'); if (disclosure === 'unknown') diagnostic.contentUnavailable++; }
+    if (!allowed) {
+      reject('content');
+      if (disclosure === 'unknown') diagnostic.contentUnavailable++;
+    }
     checks.set(key, allowed);
     return allowed;
   };
-  let chosen: typeof pool[number] | undefined;
+  let chosen: (typeof pool)[number] | undefined;
   for (const candidate of pool) {
-    if (await contentAllowed(candidate.track)) { chosen = candidate; break; }
+    if (await contentAllowed(candidate.track)) {
+      chosen = candidate;
+      break;
+    }
     if (diagnostic.contentChecks >= RADIO_LIMITS.contentChecks) break;
   }
   if (chosen) {
@@ -268,43 +473,63 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     // must never buy a different song a better genre/diversity/favorite rank.
     const selected = chosen.track;
     const artist = radioArtist(selected);
-    const title = radioTitle(selected).replace(/\s+official(?: music)? (?:audio|video)\s*$/i, "").trim();
-    const musicVideo = (track: Track) => (track.source ?? "youtube") === "youtube" &&
+    const title = radioTitle(selected)
+      .replace(/\s+official(?: music)? (?:audio|video)\s*$/i, '')
+      .trim();
+    const musicVideo = (track: Track) =>
+      (track.source ?? 'youtube') === 'youtube' &&
       /\bofficial(?: music)? video\b/i.test(track.title) &&
       !/\b(?:official audio|lyric(?:s)? video|visualizer)\b/i.test(track.title);
     const eligibleVideo = (value: Track) => {
-      if (!artist || (selected.source ?? "youtube") !== "youtube") return null;
+      if (!artist || (selected.source ?? 'youtube') !== 'youtube') return null;
       const raw = { ...value };
       // A title is a format hint, not proof of authenticity. Catalog labels
       // supplied with a search result cannot establish its recording identity.
       delete raw.catalog;
       delete raw.radioRelatedTo;
-      if (!musicVideo(raw) || !isRadioMusic(raw) || raw.concert || repeatedStationSong(raw) ||
-        (input.requireEmbeddable && !raw.embeddable) || ids.has(raw.id) ||
+      if (
+        !musicVideo(raw) ||
+        !isRadioMusic(raw) ||
+        raw.concert ||
+        repeatedStationSong(raw) ||
+        (input.requireEmbeddable && !raw.embeddable) ||
+        ids.has(raw.id) ||
         !sameRadioRecording(selected, raw) ||
-        !radioStyleCompatible(selected, raw) || !radioStyleCompatible(seed, raw) ||
-        !ranker.rank([raw], chosen.related).length) return null;
+        !radioStyleCompatible(selected, raw) ||
+        !radioStyleCompatible(seed, raw) ||
+        !ranker.rank([raw], chosen.related).length
+      )
+        return null;
       return raw;
     };
-    let video = pool.map(item => eligibleVideo(item.track)).find(track => track !== null);
-    if (!video && (selected.source ?? "youtube") === "youtube" && artist) {
+    let video = pool.map((item) => eligibleVideo(item.track)).find((track) => track !== null);
+    if (!video && (selected.source ?? 'youtube') === 'youtube' && artist) {
       diagnostic.videoSearches++;
       try {
-        const found = (await input.search(`${artist} "${title.replace(/"/g, "")}" official music video`))
-          .slice(0, RADIO_LIMITS.videoResults);
+        const found = (
+          await input.search(`${artist} "${title.replace(/"/g, '')}" official music video`)
+        ).slice(0, RADIO_LIMITS.videoResults);
         diagnostic.videoCandidates = found.length;
-        video = found.map(eligibleVideo).find(track => track !== null);
-        diagnostic.musicVideo = video ? "selected" : found.length ? "filtered" : "empty";
+        video = found.map(eligibleVideo).find((track) => track !== null);
+        diagnostic.musicVideo = video ? 'selected' : found.length ? 'filtered' : 'empty';
       } catch {
         // An optional format lookup cannot invalidate an eligible audio match.
-        diagnostic.musicVideo = "failed";
+        diagnostic.musicVideo = 'failed';
       }
-    } else if (video) diagnostic.musicVideo = "selected";
+    } else if (video) diagnostic.musicVideo = 'selected';
     // A preferred video is another upload and needs its own disclosure check.
-    if (video && !await contentAllowed(video)) { video = undefined; diagnostic.musicVideo = 'filtered'; }
+    if (video && !(await contentAllowed(video))) {
+      video = undefined;
+      diagnostic.musicVideo = 'filtered';
+    }
     return finish({ ...(video ?? selected), radioRelatedTo: original.id }, chosen.source);
   }
-  diagnostic.outcome = !successfulDiscovery && lastError ? "provider-error" : diagnostic.candidates ||
-    diagnostic.rejected["catalog-match"] > diagnostic.failedCatalogMatches ? "filtered" : "empty";
-  return finish(null, null, diagnostic.outcome === "provider-error" ? lastError : undefined);
+  diagnostic.outcome =
+    !successfulDiscovery && lastError
+      ? 'provider-error'
+      : diagnostic.candidates ||
+          diagnostic.rejected['catalog-match'] > diagnostic.failedCatalogMatches
+        ? 'filtered'
+        : 'empty';
+  return finish(null, null, diagnostic.outcome === 'provider-error' ? lastError : undefined);
 }
