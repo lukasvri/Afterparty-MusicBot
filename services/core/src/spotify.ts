@@ -62,7 +62,7 @@ function catalog(t: SpotifySong | null | undefined): CatalogSong | null {
     id: t.id,
     isrc: t.external_ids?.isrc,
     title: t.name,
-    artist: t.artists.map((a) => a.name).join(' '),
+    artist: t.artists.map((a) => a.name).join(', '),
     duration: Number(t.duration_ms) / 1000,
   };
 }
@@ -228,7 +228,7 @@ export class SpotifyCatalog {
         .map((t) => ({
           id: t.uri?.split(':').at(-1),
           title: t.title ?? t.name ?? '',
-          artist: t.subtitle ?? t.artists?.map((a) => a.name).join(' ') ?? '',
+          artist: t.subtitle ?? t.artists?.map((a) => a.name).join(', ') ?? '',
           duration: Number(t.duration ?? t.duration_ms ?? 0) / 1000,
         }))
         .filter((t: CatalogSong) => t.title && t.artist);

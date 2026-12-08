@@ -9,7 +9,7 @@
 
 ## Spotify-matching
 
-Spotify-katalogen leverer metadata og ISRC der tilgangen tillèt det. ISRC blir brukt som første søk, men eit søketreff blir ikkje rekna som bevist identisk innspeling. Kandidaten må også bestå kontroll av artist, tittel, lengd og kjende versjonsord. Deretter blir eit strengt tekstsøk brukt som reserve. Usikre treff gir ei forklarande feilmelding, ikkje ein tilfeldig song.
+Spotify-katalogen leverer metadata og ISRC der tilgangen tillèt det. ISRC blir brukt som første søk, men eit søketreff blir ikkje rekna som bevist identisk innspeling. Kandidaten må også bestå kontroll av artist, tittel, lengd og kjende versjonsord. Deretter blir eit strengt tekstsøk brukt som reserve. Usikre treff gir ei forklarande feilmelding, ikkje ein tilfeldig song. Utgåvemerke som «Remastered 2011», «Single Version», «Mono» og «From "film"», og medverkande i «(feat. …)» eller «(with …)», blir ikkje kravde i videotittelen. Versjonsord som Live, Remix og Radio Edit må framleis stemme. Når Spotify oppgir fleire artistar, må hovudartisten finnast i treffet.
 
 Godkjende treff blir lagra i sju dagar, med ny metadatakontroll før gjenbruk. Opptil tre songar blir matcha samtidig, men rekkjefølgja frå spelelista blir bevart. API-listene blir paginerte opp til den eksisterande køgrensa. Lokale Spotify-filer og podkastar blir ikkje behandla som songar. Den tidlegare offentlege embed-reserven er bevart dersom appen ikkje får lese ei offentleg liste gjennom API-et; denne kan ha færre metadata enn API-et. Private lister krev tilgang som denne boten ikkje har.
 
