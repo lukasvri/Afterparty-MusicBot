@@ -267,7 +267,7 @@ test('409 refreshes current room without replaying the command and retains actio
       : json(room('ROOM0001', ++reads)),
   );
   await f.client.join('ROOM0001');
-  assert.equal(await f.client.control('next'), false);
+  assert.equal(await f.client.action('radio', { enabled: true }), false);
   assert.equal(f.calls.filter((call) => call.init.method === 'POST').length, 1);
   assert.equal(f.state.room?.version, 2);
   assert.equal(f.state.error, 'The queue changed.');
@@ -1989,6 +1989,90 @@ test('transport refreshes and retries one queue-only revision conflict without r
     assert.equal(f.state.connection, 'connected');
   } finally {
     f.client.destroy();
+  }
+});
+
+test('skip retries once when only the queue changed under it', async () => {
+  let reads = 0;
+  const sent: { action: string; version: number }[] = [];
+  const f = fixture(async (_path, init) => {
+    if (init.method !== 'POST')
+      return json({ ...room('ROOM0001', ++reads), playing: true, playbackKey: 'track-a' });
+    sent.push(JSON.parse(String(init.body)));
+    if (sent.length === 1) return json({ error: 'The room changed.' }, 409);
+    return json({ room: { ...room('ROOM0001', 3), playing: true, playbackKey: 'track-b' } });
+  });
+  try {
+    await f.client.join('ROOM0001');
+    assert.equal(await f.client.control('next'), true);
+    assert.deepEqual(sent, [
+      { action: 'next', version: 1 },
+      { action: 'next', version: 2 },
+    ]);
+    assert.equal(f.state.room?.playbackKey, 'track-b');
+    assert.equal(f.state.error, '');
+  } finally {
+    f.client.destroy();
+  }
+});
+
+for (const [action, change] of [
+  ['next', { playbackKey: 'track-b' }],
+  ['skip-vote', { playbackKey: 'track-b' }],
+  ['pause', { playing: false }],
+] as const)
+  test(`a concurrent identical ${action} counts as done without a second command`, async () => {
+    let reads = 0,
+      posts = 0;
+    const f = fixture(async (_path, init) => {
+      if (init.method === 'POST') {
+        posts++;
+        return json({ error: 'The room changed.' }, 409);
+      }
+      return json({
+        ...room('ROOM0001', ++reads),
+        playing: true,
+        playbackKey: 'track-a',
+        ...(reads > 1 ? change : {}),
+      });
+    });
+    try {
+      await f.client.join('ROOM0001');
+      assert.equal(await f.client.action(action), true);
+      assert.equal(posts, 1, 'the same intent is never applied twice');
+      assert.equal(f.state.error, '');
+      assert.equal(f.state.busy, false);
+    } finally {
+      f.client.destroy();
+    }
+  });
+
+test('a guest skip vote retries over a queue change but not over a lost track', async () => {
+  for (const changeTrack of [false, true]) {
+    let reads = 0;
+    const sent: string[] = [];
+    const f = fixture(async (_path, init) => {
+      if (init.method !== 'POST')
+        return json({
+          ...room('ROOM0001', ++reads, false),
+          playing: true,
+          playbackKey: 'track-a',
+          current: {
+            ...room().current!,
+            id: changeTrack && reads > 1 ? 'another0001' : 'current0001',
+          },
+        });
+      sent.push(JSON.parse(String(init.body)).action);
+      if (sent.length === 1) return json({ error: 'The room changed.' }, 409);
+      return json({ room: { ...room('ROOM0001', 3, false), playing: true } });
+    });
+    try {
+      await f.client.join('ROOM0001');
+      assert.equal(await f.client.action('skip-vote'), !changeTrack);
+      assert.equal(sent.length, changeTrack ? 1 : 2);
+    } finally {
+      f.client.destroy();
+    }
   }
 });
 

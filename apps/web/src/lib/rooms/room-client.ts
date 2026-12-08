@@ -102,6 +102,43 @@ type Session = {
   };
 };
 
+const RETRYABLE_ACTIONS = new Set<RoomAction>(['play', 'pause', 'seek', 'next', 'skip-vote']);
+
+/** What a rejected (409) playback command should do once the room is re-read.
+ * 'done' means a concurrent command already reached the same result, such as
+ * two hosts pressing skip at once. 'retry' means only unrelated state changed,
+ * such as a guest adding a song, so the same intent can be sent once more. */
+export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
+  const sameTimeline =
+    fresh.version > before.version &&
+    fresh.code === before.code &&
+    fresh.syncSource === before.syncSource &&
+    fresh.syncEpoch === before.syncEpoch;
+  if (!sameTimeline) return 'fail';
+  const sameTrack =
+    fresh.current?.id === before.current?.id && fresh.playbackKey === before.playbackKey;
+  if (
+    (action === 'next' || action === 'skip-vote') &&
+    before.playbackKey &&
+    fresh.playbackKey !== before.playbackKey
+  )
+    return 'done';
+  if (
+    (action === 'pause' || action === 'play') &&
+    sameTrack &&
+    fresh.playing === (action === 'play')
+  )
+    return 'done';
+  if (!sameTrack || (action !== 'skip-vote' && !fresh.isHost)) return 'fail';
+  // Skipping still applies after someone else paused or seeked the same track.
+  if (action === 'next' || action === 'skip-vote') return 'retry';
+  return fresh.startsAt === before.startsAt &&
+    fresh.buffering === before.buffering &&
+    !transportChanged(before, fresh)
+    ? 'retry'
+    : 'fail';
+}
+
 /** Browser rooms only. The existing website owns authorization, persistence and progression. */
 export function createRoomClient(options: RoomClientOptions = {}) {
   const request = options.request ?? browserRequest;
@@ -586,27 +623,19 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         } catch (error) {
           if (!current(target) || clockDiscontinuity()) return false;
           const conflict = (error as { status?: number })?.status === 409;
-          if (conflict && attempt === 0 && ['play', 'pause', 'seek'].includes(action)) {
+          if (conflict && attempt === 0 && RETRYABLE_ACTIONS.has(action)) {
             // Only a rejected command can be retried, never an uncertain receipt.
             // Refresh under the mutation lock and keep all server revision checks.
             await read(target, false, true);
             if (!current(target) || state.connection !== 'connected') return false;
             const fresh = state.room;
-            if (
-              current(target) &&
-              state.connection === 'connected' &&
-              fresh?.isHost &&
-              fresh.version > before.version &&
-              fresh.code === before.code &&
-              fresh.current?.id === before.current?.id &&
-              fresh.playbackKey === before.playbackKey &&
-              fresh.syncSource === before.syncSource &&
-              fresh.syncEpoch === before.syncEpoch &&
-              fresh.startsAt === before.startsAt &&
-              fresh.buffering === before.buffering &&
-              !transportChanged(before, fresh)
-            )
-              continue;
+            if (fresh && conflictOutcome(action, before, fresh) === 'done') {
+              // Another host already did exactly this. Report success instead of
+              // an error, and never apply a second skip or pause.
+              onAccepted?.(fresh);
+              return true;
+            }
+            if (fresh && conflictOutcome(action, before, fresh) === 'retry') continue;
           } else refreshAfterConflict = conflict;
           publish({ error: message(error) });
           return false;
