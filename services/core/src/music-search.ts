@@ -22,6 +22,9 @@ const formats = [
   /\bslowed\b/,
   /\bsped up\b/,
   /\bnightcore\b/,
+  // Fan edits that change the sound, and long loops of a single song.
+  /\b(?:8d|bass boosted|reverb|mashup|tiktok version)\b/,
+  /\b(?:\d+|one|ten) hours?\b|\bloop(?:ed)?\b/,
   /\btutorial\b/,
   /\breactions?\b/,
   /\binterviews?\b/,
