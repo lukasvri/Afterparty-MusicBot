@@ -1,7 +1,7 @@
 import { createRadioRanker, RADIO_HISTORY_LIMIT } from './radio.ts';
 import type { RoomVideo } from './protocol.ts';
 import { RADIO_CONTENT_VERSION } from './protocol.ts';
-import { selectRadio, type RadioDiagnostic } from './radio-pipeline.ts';
+import { selectRadio, type RadioCatalog, type RadioDiagnostic } from './radio-pipeline.ts';
 import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
 
 export type RoomRadioState = {
@@ -72,6 +72,8 @@ export async function roomRecommendation(
   diagnose: (result: RoomRadioDiagnostic) => void = (result) =>
     console.info('room-radio', JSON.stringify(result)),
   verifyContent: RadioContentVerifier = verifyRadioContent,
+  // Without related-song data, discovery only knows the seed's artist and genre.
+  catalog: RadioCatalog = {},
 ): Promise<RoomVideo | null> {
   const seed = roomRadioSeed(state);
   if (
@@ -83,6 +85,7 @@ export async function roomRecommendation(
   )
     return null;
   const result = await selectRadio({
+    ...catalog,
     verifyContent,
     seed: { ...seed, entryId: seed.id, source: 'youtube' },
     recent: [
