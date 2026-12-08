@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { browserArguments, changedPaths } from '../scripts/browser-ci.ts';
+import { browserArguments, changedPaths, shardArguments } from '../scripts/browser-ci.ts';
 
 const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const command = scripts['test:browser'] as string;
@@ -114,4 +114,12 @@ test('renaming a game file into a playback path cannot hide its game change', (t
   assert(paths?.includes(before));
   assert(paths?.includes(after));
   assert.deepEqual(browserArguments(command, 'pull_request', paths), full);
+});
+
+test('CI shards map to Node test sharding and reject malformed values', () => {
+  assert.deepEqual(shardArguments(undefined), []);
+  assert.deepEqual(shardArguments(''), []);
+  assert.deepEqual(shardArguments('2/3'), ['--test-shard=2/3']);
+  for (const value of ['0/3', '4/3', '1/0', '1', 'a/b', '1/3 '])
+    assert.throws(() => shardArguments(value), /BROWSER_SHARD/);
 });

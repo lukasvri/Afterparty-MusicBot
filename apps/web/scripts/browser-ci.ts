@@ -46,6 +46,17 @@ export function browserArguments(command: string, event: string, paths: string[]
   return ['--test', ...args.filter((arg) => !independent || arg !== extendedPack)];
 }
 
+/** CI splits the browser files across parallel jobs with Node's built-in sharding. */
+export function shardArguments(value: string | undefined): string[] {
+  if (!value) return [];
+  const match = /^(\d+)\/(\d+)$/.exec(value);
+  const index = Number(match?.[1]),
+    total = Number(match?.[2]);
+  if (!match || total < 1 || index < 1 || index > total)
+    throw new Error('BROWSER_SHARD must look like 1/3.');
+  return ['--test-shard=' + index + '/' + total];
+}
+
 export function changedPaths(base: string, head: string, repo = repository): string[] | null {
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha))) return null;
   const diff = spawnSync('git', ['diff', '--no-renames', '--name-only', '-z', base, head], {
@@ -68,7 +79,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       ? 'Browser scope: full suite, including the eight-round pack.'
       : 'Browser scope: playback and presentation; only the unrelated eight-round pack is omitted.',
   );
-  const result = spawnSync(process.execPath, args, { cwd: web, stdio: 'inherit' });
+  const shard = shardArguments(process.env.BROWSER_SHARD);
+  if (shard.length) console.log('Browser shard: ' + process.env.BROWSER_SHARD + '.');
+  const result = spawnSync(process.execPath, [...shard, ...args], {
+    cwd: web,
+    stdio: 'inherit',
+  });
   if (result.error) throw result.error;
   process.exit(result.status ?? 1);
 }
