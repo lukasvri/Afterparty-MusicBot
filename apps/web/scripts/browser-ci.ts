@@ -46,6 +46,37 @@ export function browserArguments(command: string, event: string, paths: string[]
   return ['--test', ...args.filter((arg) => !independent || arg !== extendedPack)];
 }
 
+/**
+ * CI runs the browser files in three parallel jobs. Node's index-based --test-shard
+ * put the slowest files together, so the groups are explicit and balanced by
+ * measured time. A file that is not listed runs in the last group, never nowhere.
+ */
+export const BROWSER_GROUPS: readonly (readonly string[])[] = [
+  ['tests/player.browser.ts'],
+  [
+    'tests/room-stream.browser.ts',
+    'tests/discord.browser.ts',
+    'tests/scenery.browser.ts',
+    'tests/directory.browser.ts',
+    'tests/audio-settings.browser.ts',
+  ],
+  [],
+];
+
+export function shardFiles(args: string[], value: string | undefined): string[] {
+  if (!value) return args;
+  const match = /^([1-3])\/3$/.exec(value);
+  if (!match) throw new Error('BROWSER_SHARD must be 1/3, 2/3 or 3/3.');
+  const index = Number(match[1]) - 1,
+    listed = new Set(BROWSER_GROUPS.flat());
+  return args.filter(
+    (arg) =>
+      !arg.endsWith('.browser.ts') ||
+      BROWSER_GROUPS[index].includes(arg) ||
+      (index === BROWSER_GROUPS.length - 1 && !listed.has(arg)),
+  );
+}
+
 export function changedPaths(base: string, head: string, repo = repository): string[] | null {
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha))) return null;
   const diff = spawnSync('git', ['diff', '--no-renames', '--name-only', '-z', base, head], {
@@ -68,7 +99,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       ? 'Browser scope: full suite, including the eight-round pack.'
       : 'Browser scope: playback and presentation; only the unrelated eight-round pack is omitted.',
   );
-  const result = spawnSync(process.execPath, args, { cwd: web, stdio: 'inherit' });
+  const files = shardFiles(args, process.env.BROWSER_SHARD);
+  if (process.env.BROWSER_SHARD)
+    console.log(
+      'Browser shard ' +
+        process.env.BROWSER_SHARD +
+        ': ' +
+        files.filter((f) => f.endsWith('.browser.ts')).join(', '),
+    );
+  const result = spawnSync(process.execPath, files, {
+    cwd: web,
+    stdio: 'inherit',
+  });
   if (result.error) throw result.error;
   process.exit(result.status ?? 1);
 }

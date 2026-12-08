@@ -9,7 +9,12 @@ separate owner-approved local operation.
 - `deployer` runs the Python failure, recovery and release-verification tests.
 - `core` builds the final Linux amd64 image through the Dockerfile's validation
   stage, reuses GitHub Actions build-cache layers, then probes that exact loaded
-  image. `website` runs lint, typechecks, application tests and the production build.
+  image. `website checks` runs lint, typechecks, application tests and the production
+  build. Browser journeys run in three parallel `browser n/3` jobs. The file groups in
+  `apps/web/scripts/browser-ci.ts` are balanced by measured time, and unlisted files
+  run in the last group. Shard 1 also measures startup; shard 2 runs the Core stack journey.
+  The required `website` job only passes when `website checks` and every shard pass,
+  so branch rules and the host's release check keep using the same job name.
 - PRs and `main` pushes run validation without packaging release archives. A
   known independent playback, presentation or documentation diff may omit only
   the extended eight-round quiz. Game, shared, dependency, workflow, unknown and

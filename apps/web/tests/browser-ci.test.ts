@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { browserArguments, changedPaths } from '../scripts/browser-ci.ts';
+import { browserArguments, changedPaths, shardFiles } from '../scripts/browser-ci.ts';
 
 const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const command = scripts['test:browser'] as string;
@@ -114,4 +114,30 @@ test('renaming a game file into a playback path cannot hide its game change', (t
   assert(paths?.includes(before));
   assert(paths?.includes(after));
   assert.deepEqual(browserArguments(command, 'pull_request', paths), full);
+});
+
+test('CI shards run every browser file exactly once and keep the test options', () => {
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const args = browserArguments(scripts['test:browser'], 'workflow_dispatch', null);
+  const files = args.filter((arg) => arg.endsWith('.browser.ts'));
+  const options = args.filter((arg) => !arg.endsWith('.browser.ts'));
+  const shards = ['1/3', '2/3', '3/3'].map((shard) => shardFiles(args, shard));
+  for (const shard of shards) {
+    assert.deepEqual(
+      shard.filter((arg) => !arg.endsWith('.browser.ts')),
+      options,
+    );
+    assert(shard.some((arg) => arg.endsWith('.browser.ts')));
+  }
+  assert.deepEqual(
+    shards.flatMap((shard) => shard.filter((arg) => arg.endsWith('.browser.ts'))).sort(),
+    [...files].sort(),
+  );
+  assert.deepEqual(shardFiles(['--test', 'tests/new.browser.ts'], '3/3'), [
+    '--test',
+    'tests/new.browser.ts',
+  ]);
+  assert.deepEqual(shardFiles(args, undefined), args);
+  for (const value of ['0/3', '4/3', '1/2', '1', 'a/b', '1/3 '])
+    assert.throws(() => shardFiles(args, value), /BROWSER_SHARD/);
 });

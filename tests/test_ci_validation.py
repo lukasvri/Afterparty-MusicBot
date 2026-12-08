@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ValidationLifecycle(unittest.TestCase):
-    def run_case(self, scenario):
+    def run_case(self, scenario, shard=None):
         workflow = (ROOT / '.github/workflows/core.yml').read_text()
         step = workflow.split('      - name: Check native release desktop and mobile journeys with synthetic data\n', 1)[1]
         block = step.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
@@ -49,6 +49,8 @@ class ValidationLifecycle(unittest.TestCase):
             for name in ['npm', 'node']:
                 (root / name).chmod(0o755)
             env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'CI_FIXTURE_ROOT':str(root),'CI_SCENARIO':scenario}
+            env.pop('BROWSER_SHARD',None)
+            if shard:env['BROWSER_SHARD']=shard
             start=time.monotonic()
             proc=subprocess.Popen(['bash','-e','-o','pipefail',str(root/'check.sh')],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,start_new_session=True)
             try:
@@ -78,6 +80,13 @@ class ValidationLifecycle(unittest.TestCase):
         status,_,out,calls=self.run_case('success')
         self.assertEqual(status,0,out)
         self.assertEqual(calls,['measure:startup','test:browser','test:stack'])
+
+    def test_shards_split_the_startup_and_stack_gates(self):
+        for shard,expected in [('1/3',['measure:startup','test:browser']),('2/3',['test:browser','test:stack']),('3/3',['test:browser'])]:
+            with self.subTest(shard=shard):
+                status,_,out,calls=self.run_case('success',shard)
+                self.assertEqual(status,0,out)
+                self.assertEqual(calls,expected)
 
     def test_preview_death_fails_promptly_even_with_zero_exit(self):
         status,elapsed,out,_=self.run_case('preview-exit')
