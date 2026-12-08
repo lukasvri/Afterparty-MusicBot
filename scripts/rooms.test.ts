@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import type { RoomState } from "../lib/types.ts";
 import { watchPage } from "../services/core/tests/youtube-watch-fixture.ts";
 import { ProviderWork } from "../services/core/src/provider-work.ts";
+import { ROOM_RESUME_LEAD_MS } from "../services/core/src/protocol.ts";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 
 function watchFixture(url: URL, ai = false) {
@@ -101,13 +102,13 @@ test('D1 fallback shares the future-start clock and duplicate-play behavior with
   try {
     await f.save('TESTROOM', { current: seed, queue: [], playing: false, position: 20, radio: false, playbackKey: 'same-track' });
     let state = (await mutate(f.request, 'TESTROOM', { action: 'play', version: 1 })).room;
-    assert.equal(state.playing, true); assert.equal(state.position, 20); assert.equal(state.startsAt, now + 1500);
+    assert.equal(state.playing, true); assert.equal(state.position, 20); assert.equal(state.startsAt, now + ROOM_RESUME_LEAD_MS);
     const startsAt = state.startsAt;
-    now += 1000;
+    now += ROOM_RESUME_LEAD_MS / 2;
     assert.equal((await publicRoom(f.request, f.roomRow(), false, false)).position, 20);
     state = (await mutate(f.request, 'TESTROOM', { action: 'play', version: state.version })).room;
     assert.equal(state.startsAt, startsAt); assert.equal(state.position, 20);
-    now += 1000;
+    now = startsAt! + 500;
     assert.equal((await publicRoom(f.request, f.roomRow(), false, false)).position, 20.5);
     state = (await mutate(f.request, 'TESTROOM', { action: 'seek', position: 50, version: state.version })).room;
     assert.equal(state.playing, true); assert.equal(state.position, 50); assert.equal(state.startsAt, now);

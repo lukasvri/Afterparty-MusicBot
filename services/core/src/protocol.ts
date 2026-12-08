@@ -55,7 +55,10 @@ export type RoomTimeline = {
 export function roomSeekPosition(position: number, duration: number): number {
   return Math.max(0, Math.min(Math.max(0, duration - 1), position));
 }
+/** Shared start barrier for a newly loaded video, which every device must fetch. */
 export const ROOM_START_LEAD_MS = 1500;
+/** Resuming the same, already buffered video only needs the update to reach devices. */
+export const ROOM_RESUME_LEAD_MS = 750;
 export const ROOM_LEASE_MS = 5000;
 export const ROOM_QUEUE_LIMIT = 50;
 /** Pending guest requests reserve the same room capacity as queued tracks. */
