@@ -9,6 +9,7 @@ import {
 import { UserError } from './types.ts';
 import type { DiscordBot } from './discord.ts';
 import { concertLink } from './concert-links.ts';
+import { numericSettingBounds } from './settings.ts';
 /** Afterparty's black/red identity, shared with the website theme. */
 export const brand = { red: 0xff263e, idle: 0x2b2b33, loading: 0x8a1c2a } as const;
 const BAR = 18;
@@ -21,13 +22,11 @@ export function progressBar(position: number, duration: number) {
 /** Upload noise that says nothing about the song itself. */
 const noise =
   /\s*[([](?:official\s*)?(?:music\s*)?(?:video|audio|visuali[sz]er|lyrics?(?:\s*video)?|hd|hq|4k|remastered(?:\s*\d{4})?)[)\]]/gi;
-/** Markdown-safe single line, bounded for embed fields. */
-export function plain(text: string, max = 80) {
-  const line = String(text ?? '')
-    .replace(noise, '')
-    .replace(/\[.*?\]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** Markdown-safe single line, bounded for embed fields. Song titles drop upload noise. */
+export function plain(text: string, max = 80, song = true) {
+  let line = String(text ?? '');
+  if (song) line = line.replace(noise, '').replace(/\[.*?\]/g, '');
+  line = line.replace(/\s+/g, ' ').trim();
   const short = line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
   return short.replace(/([\\*_`~|[\]])/g, '\\$1');
 }
@@ -104,7 +103,7 @@ export function playerEmbed(bot: DiscordBot) {
   embed.addFields(
     {
       name: 'Up next',
-      value: next ? plain(next.title, 60) : 'Nothing yet. Add with `/play`',
+      value: next ? plain(next.title, 60) || 'Untitled track' : 'Nothing yet. Add with `/play`',
       inline: true,
     },
     { name: 'Queue', value: queueSummary(queue), inline: true },
@@ -119,7 +118,8 @@ export function playerEmbed(bot: DiscordBot) {
 export function queueEmbed(bot: DiscordBot, page = 1, size = 10) {
   const e = bot.engine,
     queue: QueueEntry[] = e.queue ?? [],
-    pageSize = Math.max(1, Math.min(25, Math.floor(size) || 10)),
+    { min, max } = numericSettingBounds.defaultQueuePageSize,
+    pageSize = Math.max(min, Math.min(max, Math.floor(size) || 10)),
     pages = Math.max(1, Math.ceil(queue.length / pageSize)),
     current = Math.max(1, Math.min(pages, Math.floor(page) || 1));
   const embed = new EmbedBuilder().setColor(brand.red).setAuthor({ name: 'Afterparty · Queue' });
@@ -127,7 +127,7 @@ export function queueEmbed(bot: DiscordBot, page = 1, size = 10) {
   const lines = queue.slice((current - 1) * pageSize, current * pageSize).map((t, i) => {
     const n = (current - 1) * pageSize + i + 1;
     const time = t.live ? 'live' : Number.isFinite(t.duration) ? formatTime(t.duration!) : '';
-    return `\`${String(n).padStart(2, ' ')}\` **${plain(t.title, 55)}**${t.artist ? ` · ${plain(t.artist, 30)}` : ''}${time ? ` \`${time}\`` : ''}`;
+    return `\`${String(n).padStart(2, ' ')}\` **${plain(t.title, 55) || 'Untitled track'}**${t.artist ? ` · ${plain(t.artist, 30)}` : ''}${time ? ` \`${time}\`` : ''}`;
   });
   embed.setDescription(
     [

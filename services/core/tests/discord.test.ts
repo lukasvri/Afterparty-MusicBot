@@ -463,3 +463,19 @@ test('display titles drop upload noise but keep real version names', () => {
   assert.equal(plain('Song (Extended Mix)'), 'Song (Extended Mix)');
   assert.equal(plain('Song (Live at Tomorrowland 2024)'), 'Song (Live at Tomorrowland 2024)');
 });
+test('review fixes: empty cleaned titles, exact favorite names and the canonical page size', () => {
+  const t = playerFixture();
+  t.bot.engine.queue = Array.from({ length: 60 }, (_, i) => ({
+    title: i ? 'Track ' + (i + 1) : '[Only brackets]',
+    artist: 'A',
+    duration: 60,
+    live: false,
+  })) as never;
+  const fields = playerEmbed(t.bot as never).toJSON().fields!;
+  assert.equal(fields.find((f) => f.name === 'Up next')!.value, 'Untitled track');
+  const page = queueEmbed(t.bot as never, 2, 30).toJSON();
+  assert.match(page.description!, /`31` \*\*Track 31\*\*/);
+  assert.match(page.footer!.text, /Page 2 of 2/);
+  assert(page.description!.length < 4000);
+  assert.equal(plain('Evening [2025]', 90, false), 'Evening \\[2025\\]');
+});

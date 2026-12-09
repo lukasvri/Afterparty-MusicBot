@@ -583,7 +583,7 @@ export class DiscordBot {
             embeds: [
               listEmbed(
                 'Your favorites',
-                favorites.map((f) => plain(f.name, 90)),
+                favorites.map((f) => plain(f.name, 90, false)),
                 'No favorites yet. Press **Save** on the player to keep the current song.',
               ),
             ],
