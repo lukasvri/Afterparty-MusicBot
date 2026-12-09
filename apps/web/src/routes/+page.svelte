@@ -270,9 +270,7 @@
             </div>
             <div class="welcome-stage">
               <div class="stage-heading">
-                <span class="eyebrow">THE AFTERPARTY STAGE</span><span class="stage-note"
-                  >YOUR MUSIC. YOUR PEOPLE.</span
-                >
+                <span class="eyebrow">THE AFTERPARTY STAGE</span>
               </div>
               <div class="stage-visual">
                 {#if welcomeScene}{@render scenery('welcome')}{/if}
@@ -315,7 +313,7 @@
                 }}
               >
                 <h2>Already invited?</h2>
-                <p>Join to start the room’s YouTube video on this device.</p>
+                <p>Enter the code your friend shared to listen along.</p>
                 <label for="room-code">Room code</label><input
                   id="room-code"
                   bind:value={roomCode}
@@ -336,11 +334,11 @@
               </form>
             </div>
           </div>
-          <div class="welcome-foot">
-            <span>YOU CHOOSE WHO JOINS</span><span>SHARED IN REAL TIME</span><span
-              >NO ACCOUNT NEEDED</span
-            >
-          </div>
+          <ul class="welcome-foot" aria-label="Why Afterparty">
+            <li><Icon name="check" size={14} />You choose who joins</li>
+            <li><Icon name="check" size={14} />Shared in real time</li>
+            <li><Icon name="check" size={14} />No account needed</li>
+          </ul>
         </section>
       {:else if room}
         {#snippet roomPageActions()}
@@ -883,9 +881,27 @@
     min-height: 36px;
   }
   .welcome-foot {
-    gap: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
     margin: 28px 0 0;
-    font-size: clamp(10px, 0.45vw, 14px);
+    padding: 0;
+    list-style: none;
+  }
+  .welcome-foot li {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font-size: clamp(12px, 0.55vw, 16px);
+    font-weight: 600;
+    letter-spacing: normal;
+  }
+  .welcome-foot li :global(svg) {
+    color: var(--red);
   }
   @media (max-width: 1100px) {
     .welcome-hero {
@@ -919,9 +935,20 @@
       grid-template-columns: 1fr;
       gap: 24px;
     }
+    .welcome {
+      padding-top: 0;
+    }
+    /* The header already carries the logo; phones get straight to the rooms. */
+    .welcome-copy .eyebrow,
     .welcome-wordmark {
-      font-size: clamp(56px, 15vw, 82px);
-      margin: 12px 0;
+      display: none;
+    }
+    .welcome .intro {
+      font-size: 16px;
+      margin: 0;
+    }
+    .welcome-shortcuts {
+      margin-top: 6px;
     }
     .welcome-copy {
       grid-column: 1;
@@ -943,8 +970,10 @@
       padding: var(--panel-space);
     }
     .welcome-foot {
-      gap: 12px 18px;
-      line-height: 1.6;
+      gap: 8px;
+    }
+    .welcome-foot li {
+      padding: 6px 12px;
     }
   }
   .next-track {
@@ -997,11 +1026,6 @@
     aspect-ratio: 16 / 9;
     display: grid;
     place-items: center;
-  }
-  .stage-note {
-    font-size: 9px;
-    letter-spacing: 1px;
-    color: var(--muted);
   }
   .now-playing {
     min-width: 0;
