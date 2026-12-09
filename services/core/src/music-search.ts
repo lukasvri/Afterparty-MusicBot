@@ -10,6 +10,7 @@ type SearchRecording = {
   artist: string;
   embeddable: boolean;
   live: boolean;
+  duration?: number;
   music?: boolean;
   aiGenerated?: boolean;
 };
@@ -48,7 +49,10 @@ function channelName(value: string) {
 const compact = (value: string) => normalized(value).replace(/ /g, '');
 const spokenIntent = /\b(?:tutorial|reaction|interview|podcast)\b/;
 const syntheticIntent = /\b(?:ai|suno|udio|synthetic)\b/;
-const concertIntent = /\b(?:tomorrowland|ultra|edc|creamfields|rai|festival|concert|set)\b/;
+// Festival, club-stream and live-set words: the person wants a whole performance.
+const concertIntent =
+  /\b(?:tomorrowland|ultra|edc|creamfields|rai|festival|concert|set|mainstage|main stage|b2b|boiler room|cercle|coachella|lollapalooza|awakenings|defqon|untold|parookaville|sphere|burning man|ushuaia|essential mix|mixmag|afterlife|konsert)\b/;
+const SET_SECONDS = 20 * 60;
 
 /** Rank the existing bounded result pool, without changing the provider query or making lookups. */
 export function rankMusicSearch<T extends SearchRecording>(
@@ -65,7 +69,8 @@ export function rankMusicSearch<T extends SearchRecording>(
       ? /\blive(?:$|\s+(?:at|from|in|on|version|performance|session|set|lounge)\b)/.test(wanted)
       : format.test(wanted),
   );
-  if (concertIntent.test(wanted)) {
+  const concert = concertIntent.test(wanted);
+  if (concert) {
     requestedFormats[0] = true;
     requestedFormats[formats.length - 1] = true;
   }
@@ -136,13 +141,28 @@ export function rankMusicSearch<T extends SearchRecording>(
       );
       // A matching title/artist matters before format preferences. Keep explicit
       // remix/live/cover searches available and provider order for equal evidence.
-      return [{ track, index, coverage, exact, unwantedFormats, requested, unsuitable, official }];
+      // A performance search wants the full set, not a short clip from it.
+      const fullSet = Number(concert && (track.duration ?? 0) >= SET_SECONDS);
+      return [
+        {
+          track,
+          index,
+          coverage,
+          exact,
+          unwantedFormats,
+          requested,
+          unsuitable,
+          fullSet,
+          official,
+        },
+      ];
     })
     .sort(
       (a, b) =>
         b.coverage - a.coverage ||
         b.exact - a.exact ||
         a.unsuitable - b.unsuitable ||
+        b.fullSet - a.fullSet ||
         b.requested - a.requested ||
         a.unwantedFormats - b.unwantedFormats ||
         b.official - a.official ||

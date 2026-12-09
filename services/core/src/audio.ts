@@ -13,7 +13,6 @@ import {
 import type { Track } from './types.ts';
 export const DECODER_TIMEOUT_MS = 6000;
 export const FRAME_MS = 20,
-  FRAME_SAMPLES = 960,
   FRAME_BYTES = 3840;
 /** Respect the voice channel ceiling without forcing every server down to 96 kbit/s. */
 export function audioBitrate(channel: number, requestedKbps: number) {

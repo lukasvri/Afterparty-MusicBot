@@ -220,7 +220,8 @@ test('malformed catalog envelopes are provider failures and are not negative cac
     await assert.rejects(recommendations.similar(seed), /invalid response/);
     assert.deepEqual(await recommendations.similar(seed), []);
     assert.deepEqual(await recommendations.similar(seed), []);
-    assert.equal(calls, 2, 'only the actual empty list is cached');
+    // The empty answer costs two searches (artist and title, then title alone).
+    assert.equal(calls, 3, 'only the actual empty list is cached');
   } finally {
     store.close();
   }

@@ -1,6 +1,5 @@
 /** Shared wire contract only. No runtime services or credentials. */
 export const BRIDGE_CHECKPOINT_MS = 60000;
-export type BridgeCheckpoint = { bridgeRevision: number; checkpointRevision: number };
 
 export function validBridgeCheckpoint(value: Record<string, unknown>): boolean {
   return (

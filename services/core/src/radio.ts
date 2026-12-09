@@ -1,3 +1,4 @@
+import { isRadioSet } from './concert-radio.ts';
 import type { PublicTrack, Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 
@@ -14,7 +15,13 @@ const officialArtist = /(?:\s*-\s*Topic|VEVO)$/i;
 const publisherArtist =
   /^(?:NCS|NoCopyrightSounds|YouTube|Various Artists|Trap Nation|MrSuicideSheep|Monstercat)$/i;
 export const RADIO_HISTORY_LIMIT = 100;
+const playableSet = (track: Track) =>
+  track.music !== false &&
+  track.aiGenerated !== true &&
+  (track.source ?? 'youtube') === 'youtube' &&
+  track.embeddable;
 export function canPlayRadioTrack(seed: Track, track: Track) {
+  if (isRadioSet(seed)) return isRadioSet(track) && playableSet(track);
   return (
     isRadioMusic(track) &&
     radioStyleCompatible(seed, track) &&
@@ -333,9 +340,14 @@ function songTitleIdentity(rawTitle: string) {
       : '')
   );
 }
+// Catalogs name the lead artist; uploads often credit every artist ("Kygo & Imagine Dragons").
+const leadArtist = (artist: string) =>
+  normalize(artist.split(/\s*(?:,|&|\+|\bx\b|\band\b|\bwith\b|\bvs\.?|\bfeat\.?|\bft\.?)\s+/i)[0]);
 function artistIdentity(track: RadioTrack) {
+  const artist = radioArtist(track);
   return {
-    artist: normalize(radioArtist(track)),
+    lead: leadArtist(artist),
+    artist: normalize(artist),
     credit:
       typeof track.catalog?.artistCredit === 'string' ? normalize(track.catalog.artistCredit) : '',
   };
@@ -346,6 +358,7 @@ function sameArtistIdentity(
 ) {
   return (
     a.artist === b.artist ||
+    Boolean(a.lead && a.lead === b.lead) ||
     Boolean(
       a.artist &&
       b.artist &&
@@ -463,6 +476,12 @@ export function createRadioRanker(seed: Track, recent: PublicTrack[], excluded: 
       recentTail = [...recentTail.slice(-4), track];
     },
     rank(candidates: Track[], relatedRecording = false) {
+      // Sets follow sets; only the server's concert radio grants that relation.
+      if (isRadioSet(seed))
+        return candidates.filter(
+          (track) =>
+            relatedRecording && isRadioSet(track) && playableSet(track) && !ids.has(track.id),
+        );
       // A server-granted related token can stand in for a seed with no named
       // artist or genre, such as a plain upload the catalog identified.
       if (!artist && !genre && !relatedRecording) return [];

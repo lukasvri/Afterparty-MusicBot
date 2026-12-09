@@ -117,7 +117,10 @@ cooldowns. Moderate drift must stay outside tolerance in the same direction for
 750 ms (precise) or 1500 ms (stable). One stale reading or alternating jitter no
 longer triggers a hard seek that discards healthy video buffering. Large drift
 retains its existing fast path after cooldown; explicit alignment and native
-transport are immediate. Pause behavior is unchanged. Evidence is retired on
+transport are immediate. Precise is the default for new devices. When each
+correction leaves the same small lag behind (a fixed iframe delay), the next
+correction waits twice as long, up to one minute, instead of seeking every few
+seconds; a different drift is corrected normally. Pause behavior is unchanged. Evidence is retired on
 buffering, local pause, source replacement, reload, mode changes and sample gaps.
 The current source does not inherit the previous source's correction cooldown.
 

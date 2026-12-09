@@ -1,3 +1,4 @@
+import { selectConcertRadio } from './concert-radio.ts';
 import type { YouTubeResponses, ExtractedMedia } from './external-types.ts';
 import {
   metadataGenres,
@@ -1146,6 +1147,15 @@ export class Providers {
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
       match: (song) => this.matchSong(song),
+      concert: (seed, recent, excluded) =>
+        selectConcertRadio({
+          seed,
+          recent,
+          excluded,
+          search: (query) => this.search(query, 10, false),
+          relatedPerformers: (names) => this.recommendations.relatedPerformers(names),
+          verifyContent: this.verifyRadioContent,
+        }),
     };
   }
   async matchSong(input: CatalogSong): Promise<Track> {
@@ -1200,6 +1210,8 @@ export class Providers {
     this.store.set(key, { at: Date.now(), track });
     return track;
   }
+  // Catalog songs without an acceptable upload, cleared when it grows large.
+  private readonly unplayableSongs = new Set<string>();
   rememberRadioTrack(track: Track) {
     const history = this.store.get<RadioTrack[]>('radio-history', []);
     this.store.set(
@@ -1254,6 +1266,10 @@ export class Providers {
             )
           : this.search(query, 20, true),
       ...this.radioCatalog(),
+      unplayableSongs:
+        this.unplayableSongs.size > 2000
+          ? (this.unplayableSongs.clear(), this.unplayableSongs)
+          : this.unplayableSongs,
       favoriteRecordings: this.store.favorites().flatMap((favorite) => {
         const recording = favoriteRecording(favorite.query);
         return recording ? [recording] : [];
@@ -1261,7 +1277,9 @@ export class Providers {
       diagnose: (diagnostic) => console.info('core-radio', JSON.stringify(diagnostic)),
     });
     this.recommendationStatus =
-      result.source === 'catalog' || result.source === 'artist-catalog'
+      result.source === 'catalog' ||
+      result.source === 'artist-catalog' ||
+      result.source === 'concert'
         ? 'deezer'
         : soundcloud
           ? 'soundcloud'

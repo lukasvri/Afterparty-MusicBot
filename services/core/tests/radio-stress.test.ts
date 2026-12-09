@@ -182,7 +182,8 @@ test('24 guild-scoped radio rounds survive corrupted caches, partial errors, ski
       if (url.pathname.endsWith('/top')) return deezerSongs([]);
       if (round % 5 === 0) throw Error('private-provider-token simulated catalog failure');
       return deezerSongs([
-        { title: 'Unsafe descriptor', artist: 'Forged Artist' },
+        // A fresh forgery each round: a failed song is remembered and not retried.
+        { title: `Unsafe descriptor ${round}`, artist: 'Forged Artist' },
         ...pair().map((value) => ({
           title: `Night ${round}`,
           artist: value.title.split(' - ')[0],

@@ -29,17 +29,17 @@ const results = [
   ),
 ];
 
-test('new devices favor stable playback and retain an explicit precise preference', async (t) => {
+test('new devices use precise sync and retain an explicit stable preference', async (t) => {
   const f = await fixture(t, 1920, { initial: true });
   try {
     const { page } = f;
     await page.getByText('Room settings', { exact: true }).click();
     const mode = page.getByRole('combobox', { name: 'Synchronization mode', exact: true });
-    assert.equal(await mode.inputValue(), 'stable');
-    await mode.selectOption('precise');
+    assert.equal(await mode.inputValue(), 'precise');
+    await mode.selectOption('stable');
     await page.reload();
     await page.getByText('Room settings', { exact: true }).click();
-    assert.equal(await mode.inputValue(), 'precise');
+    assert.equal(await mode.inputValue(), 'stable');
     assert.deepEqual(f.writes, [], 'device preferences never change the shared room');
     assert.deepEqual(f.external, [], 'opening settings does not load provider media');
     assert.deepEqual(f.errors, []);
