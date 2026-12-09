@@ -51,7 +51,10 @@ export function createPlaybackCorrection() {
   let repeated: {drift: number; streak: number} | null = null;
   const settle = () => { candidate = null; };
   return {
-    reset() { candidate = null; repeated = null; },
+    /** Retire transient drift evidence, for example while the player buffers after a seek. */
+    reset() { candidate = null; },
+    /** Also forget the repeated-lag backoff: a new source or an explicit user seek. */
+    forget() { candidate = null; repeated = null; },
     shouldCorrect(position: number, current: number, now: number, lastCorrection: number, force = false, mode: SyncMode = DEFAULT_SYNC_MODE) {
       if (!Number.isFinite(position) || !Number.isFinite(now) ||
           !shouldCorrect(position, current, now, lastCorrection, force, mode)) {

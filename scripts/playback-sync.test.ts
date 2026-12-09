@@ -223,3 +223,15 @@ test('a known held sample age preserves the actual remaining lease beyond the RT
  assert.equal(next.position,46.9);
  assert.equal(playbackTarget(next,1000,1101).playing,false);
 });
+test('seek-induced buffering keeps the repeated-lag backoff; a new source forgets it',()=>{
+ const correction=createPlaybackCorrection();
+ let at=-Infinity,seeks=0;
+ for(let now=0;now<=60000;now+=250){
+  const target=50+now/1000;
+  if(correction.shouldCorrect(target,target-.8,now,at)){seeks++;at=now;correction.reset();}
+ }
+ assert(seeks<=5,`buffering after each seek does not restart the backoff (${seeks})`);
+ correction.forget();
+ assert.equal(correction.shouldCorrect(200,199.2,70000,at),false);
+ assert.equal(correction.shouldCorrect(200.75,199.95,70750,at),true,'a new source is corrected without the old backoff');
+});

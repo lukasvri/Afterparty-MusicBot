@@ -453,10 +453,9 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
           input.unplayableSongs?.add(descriptorKey(song));
           continue;
         }
-        // Content, style and visibility do not change between picks; artist
-        // spacing and recent plays do, so those songs stay eligible.
-        const lasting = () =>
-          diagnostic.rejected.content + diagnostic.rejected.style + diagnostic.rejected.visibility;
+        // Only a content rejection is the same for every seed. Style, visibility,
+        // artist spacing and recent plays depend on the seed or the session.
+        const lasting = () => diagnostic.rejected.content;
         const before = lasting();
         if (!admit(matched, source, source === 'catalog') && lasting() > before)
           input.unplayableSongs?.add(descriptorKey(song));

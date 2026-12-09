@@ -115,3 +115,71 @@ test('song radio never follows a set, and sets only pass with the server relatio
   });
   assert.equal(none.track, null);
 });
+
+test('loops and albums are not sets, DJ names survive, and checks stay within budget', async () => {
+  assert.equal(
+    setPerformers(video('DJ SNAKE LIVE @ TOMORROWLAND 2026', 'Tomorrowland', 60))[0],
+    'DJ SNAKE',
+  );
+  assert.equal(setPerformers(video('Alesso DJ Set | EDC 2025', 'EDC', 60))[0], 'Alesso');
+  const seed = video('TIËSTO LIVE @ ULTRA 2025', 'Tiësto', 70);
+  let checks = 0;
+  const next = await selectConcertRadio({
+    seed,
+    recent: [],
+    excluded: [],
+    relatedPerformers: async () => ({ artist: 'Tiësto', related: ['A', 'B', 'C'] }),
+    search: async (query) => {
+      const name = query.replace(' live set', '');
+      return [
+        video(`${name} - The Business (1 hour loop)`, name, 60),
+        video(`${name} - Full Album (Official Audio)`, name, 50),
+        ...Array.from({ length: 5 }, (_, i) => video(`${name} LIVE @ EDC ${2020 + i}`, name, 60)),
+      ];
+    },
+    verifyContent: async () => {
+      checks++;
+      return 'unknown';
+    },
+  });
+  assert.equal(next, null);
+  assert.equal(checks, 4, 'an unavailable AI check cannot stall room controls');
+});
+
+test('a loop or album found first is skipped for the real set', async () => {
+  const next = await selectConcertRadio({
+    seed: video('TIËSTO LIVE @ ULTRA 2025', 'Tiësto', 70),
+    recent: [],
+    excluded: [],
+    relatedPerformers: async () => ({ artist: 'Tiësto', related: ['Afrojack'] }),
+    search: async () => [
+      video('Afrojack - Take Over Control (1 hour loop)', 'Afrojack', 60),
+      video('Afrojack - Full Album (Official Audio)', 'Afrojack', 50),
+      video('AFROJACK LIVE @ EDC 2025', 'Afrojack', 60),
+    ],
+    verifyContent: allowed,
+  });
+  assert.equal(next?.title, 'AFROJACK LIVE @ EDC 2025');
+});
+
+test('a seed-dependent style rejection is not remembered as unplayable', async () => {
+  const unplayableSongs = new Set<string>();
+  const seed = video('Kygo - Firestone', 'Kygo - Topic', 4, {
+    catalog: { artist: 'Kygo', title: 'Firestone', duration: 240 },
+    genres: ['tropical house'],
+    music: true,
+  });
+  await selectRadio({
+    seed,
+    recent: [],
+    excluded: [],
+    requireEmbeddable: true,
+    search: async () => [],
+    similar: async () => [{ artist: 'Metal Band', title: 'Heavy', duration: 240 }],
+    match: async (song) =>
+      video('Heavy', 'Metal Band - Topic', 4, { catalog: song, genres: ['metal'], music: true }),
+    unplayableSongs,
+    verifyContent: allowed,
+  });
+  assert.equal(unplayableSongs.size, 0);
+});

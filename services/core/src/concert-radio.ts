@@ -23,11 +23,12 @@ export type ConcertRadioInput = {
   verifyContent: RadioContentVerifier;
 };
 
+// Song loops and albums are long but are not performances.
 const notPerformance =
-  /\b(?:reactions?|reacts|tutorials?|interviews?|podcasts?|documentar(?:y|ies)|vlogs?|trailer|teaser|aftermovie|how to|lesson|breakdown|compilation|best of|top \d+|mashup|megamix)\b/i;
+  /\b(?:(?:\d+|one|two|ten)\s*hours?\s+(?:loop|version)|loop(?:ed)?|full album|reactions?|reacts|tutorials?|interviews?|podcasts?|documentar(?:y|ies)|vlogs?|trailer|teaser|aftermovie|how to|lesson|breakdown|compilation|best of|top \d+|mashup|megamix)\b/i;
 // Words around a performer's name in set titles: venues, broadcasts and weekends.
 const noise =
-  /\b(?:live|full|dj|set|sets|official|video|audio|hd|4k|uhd|mainstage|main stage|stage|we\d|w\d|weekend \d|day \d|19\d\d|20\d\d)\b/gi;
+  /\b(?:live|full|dj[\s-]sets?|set|sets|official|video|audio|hd|4k|uhd|mainstage|main stage|stage|we\d|w\d|weekend \d|day \d|19\d\d|20\d\d)\b/gi;
 
 /** Plausible performer names in a set title and its channel, best first. */
 export function setPerformers(track: Pick<Track, 'title' | 'artist'>): string[] {
@@ -63,7 +64,8 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
     ...performers.related.filter((name) => !fresh(name)),
     performers.artist,
   ];
-  let searches = 0;
+  let searches = 0,
+    checks = 0;
   for (const name of names) {
     if (searches >= 3) break;
     searches++;
@@ -88,6 +90,9 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
         !label.includes(` ${wanted} `)
       )
         continue;
+      // The same small check budget as song radio keeps room controls responsive.
+      if (checks >= 4) return null;
+      checks++;
       if ((await input.verifyContent(track).catch(() => 'unknown')) !== 'not-observed') continue;
       return { ...track, radioRelatedTo: input.seed.id };
     }
