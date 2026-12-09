@@ -278,7 +278,7 @@ export class Providers {
     this.deezerMetadata = env.DEEZER_METADATA === '1';
     this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP === '1';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
-    this.recommendations = new Recommendations(store, env.LASTFM_API_KEY ?? '');
+    this.recommendations = new Recommendations(store);
   }
   async youtube<K extends keyof YouTubeResponses>(
     path: K,
@@ -1142,13 +1142,11 @@ export class Providers {
   }
   /** Related-song discovery shared by Discord radio and website rooms. */
   radioCatalog(): RadioCatalog {
-    return this.recommendations.enabled
-      ? {
-          similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
-          topTracks: (original) => this.recommendations.topTracks(original),
-          match: (song) => this.matchSong(song),
-        }
-      : {};
+    return {
+      similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
+      topTracks: (original) => this.recommendations.topTracks(original),
+      match: (song) => this.matchSong(song),
+    };
   }
   async matchSong(input: CatalogSong): Promise<Track> {
     let song = input;
@@ -1264,7 +1262,7 @@ export class Providers {
     });
     this.recommendationStatus =
       result.source === 'catalog' || result.source === 'artist-catalog'
-        ? 'lastfm'
+        ? 'deezer'
         : soundcloud
           ? 'soundcloud'
           : 'artist';

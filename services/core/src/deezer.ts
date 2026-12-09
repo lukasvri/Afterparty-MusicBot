@@ -188,6 +188,9 @@ function text(value: unknown, max: number): string | null {
   return clean && clean.length <= max && !/[\p{Cc}\p{Cf}]/u.test(clean) ? clean : null;
 }
 
+/** One playable Deezer track as catalog metadata, with any separate version label kept. */
+export const deezerSong = (value: unknown): CatalogSong | null => song(value)?.song ?? null;
+
 function song(value: unknown): { id: string; song: CatalogSong } | null {
   const track = object(value);
   if (

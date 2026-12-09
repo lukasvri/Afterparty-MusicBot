@@ -65,7 +65,7 @@ Copy that value to both places:
 
 Set `PUBLIC_SITE_URL` in Core to the website origin. Set `GUTTA_CORE_PUBLIC_URL` in the website to Core's HTTPS origin. Set `GUTTA_CORE_SITE_ORIGIN` to the website origin. Use origins without paths, usernames or passwords.
 
-For website search, configure a YouTube Data API key as `YOUTUBE_API_KEY` on the website. Core also accepts this key; its search has a fallback without it. Spotify and Last.fm credentials are optional. See [all settings](CONFIGURATION.md).
+For website search, configure a YouTube Data API key as `YOUTUBE_API_KEY` on the website. Core also accepts this key; its search has a fallback without it. Spotify credentials are optional. See [all settings](CONFIGURATION.md).
 
 ## 4. Start Core and check its health
 

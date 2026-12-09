@@ -771,7 +771,6 @@ export class DiscordBot {
         bitrate: e.bitrate,
         radioProvider: e.providers.recommendationStatus,
         radioError: e.radioError,
-        lastfmConfigured: e.providers.recommendations.enabled,
       },
       settings: { ...e.settings, updatedAt: new Date().toISOString() },
       sleepTimerEndsAt: this.commands.sleepUntil,

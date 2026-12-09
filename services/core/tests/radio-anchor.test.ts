@@ -8,6 +8,7 @@ import { rankRadio, radioQuery } from '../src/radio.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
 import { changeRoom, publicPlayback } from '../src/room-state.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog } from './deezer-catalog-fixture.ts';
 import type { Track } from '../src/types.ts';
 import type { Sink } from '../src/audio.ts';
 
@@ -138,7 +139,7 @@ test('a broad pop tag does not turn an EDM artist seed into unrelated eighties r
 
 test('Last.fm radio applies video safety and the original genre even after catalog matching', async () => {
   const store = new Store(':memory:'),
-    p = fixtureRadioOwner(new Providers(store, { LASTFM_API_KEY: 'synthetic' }));
+    p = fixtureRadioOwner(new Providers(store, {}));
   try {
     p.recommendations.similar = async () => [
       { artist: 'Martin Garrix', title: 'Lesson', duration: 210 },
@@ -159,32 +160,18 @@ test('Last.fm radio applies video safety and the original genre even after catal
   }
 });
 
-test('weak, malformed and instructional similarity results cannot seed Last.fm playback', async () => {
+test('malformed and instructional catalog results cannot seed radio playback', async () => {
   const store = new Store(':memory:');
   try {
-    const r = new Recommendations(store, 'synthetic', async () =>
-      Response.json({
-        similartracks: {
-          track: [
-            null,
-            {
-              name: 'Unrelated old hit',
-              artist: { name: 'Old Artist' },
-              match: '0.01',
-            },
-            { name: 'Missing similarity', artist: { name: 'Artist' } },
-            {
-              name: 'How to make Animals',
-              artist: { name: 'Martin Garrix' },
-              match: '0.9',
-            },
-            {
-              name: 'Valid next',
-              artist: { name: 'Related Artist' },
-              match: '0.8',
-            },
-          ],
-        },
+    const r = new Recommendations(
+      store,
+      deezerCatalog(original, {
+        radio: [
+          null,
+          { title: 'Missing artist' },
+          { title: 'How to make Animals', artist: 'Martin Garrix' },
+          { title: 'Valid next', artist: 'Related Artist', duration: 190 },
+        ],
       }),
     );
     assert.deepEqual(
@@ -196,28 +183,32 @@ test('weak, malformed and instructional similarity results cannot seed Last.fm p
   }
 });
 
-test('old unfiltered Last.fm cache entries are not reused', async () => {
+test('old unfiltered catalog cache entries are not reused', async () => {
   const store = new Store(':memory:');
   let calls = 0;
   try {
-    store.set('similar:' + JSON.stringify(['Martin Garrix', 'Animals']), {
-      at: Date.now(),
-      songs: [{ artist: 'Old Artist', title: 'Wrong', duration: 0 }],
-    });
-    const r = new Recommendations(store, 'synthetic', async () => {
-      calls++;
-      return Response.json({
-        similartracks: {
-          track: [{ artist: { name: 'Related Artist' }, name: 'Valid', match: '0.8' }],
-        },
+    for (const key of [
+      'similar:' + JSON.stringify(['Martin Garrix', 'Animals']),
+      'radio-catalog:v3:' + JSON.stringify(['track.getSimilar', 'Martin Garrix', 'Animals']),
+    ])
+      store.set(key, {
+        at: Date.now(),
+        songs: [{ artist: 'Old Artist', title: 'Wrong', duration: 0 }],
       });
-    });
+    const r = new Recommendations(
+      store,
+      deezerCatalog(
+        original,
+        { radio: [{ artist: 'Related Artist', title: 'Valid', duration: 200 }] },
+        () => calls++,
+      ),
+    );
     assert.deepEqual(
       (await r.similar(original)).map((s) => s.title),
       ['Valid'],
     );
     await r.similar(original);
-    assert.equal(calls, 1);
+    assert.equal(calls, 2);
   } finally {
     store.close();
   }

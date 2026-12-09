@@ -11,6 +11,7 @@ import { scoreMatch, mapLimited } from '../src/matching.ts';
 import { spotifyRef, SpotifyCatalog, expandSpotifyLink } from '../src/spotify.ts';
 import { soundcloudUrl, resolveSoundcloud } from '../src/soundcloud.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog } from './deezer-catalog-fixture.ts';
 import { audioBitrate } from '../src/audio.ts';
 import type { Track } from '../src/types.ts';
 import { deferred } from './deferred.ts';
@@ -1281,23 +1282,24 @@ test('SoundCloud supports search, share URLs and sets with a bounded ordered pla
     /preview/,
   );
 });
-test('Last.fm uses a bounded cached lookup and preserves metadata-only privacy', async () => {
+test('the Deezer catalog uses a bounded cached lookup and keeps metadata only', async () => {
   const t = setup();
   try {
     let calls = 0;
-    const r = new Recommendations(t.store, 'test', async () => {
-      calls++;
-      return Response.json({
-        similartracks: {
-          track: [{ name: 'Other Song', artist: { name: 'Other Artist' }, match: '0.8' }],
-        },
-      });
-    });
     const seed = { ...track(), catalog: source };
-    assert.equal((await r.similar(seed))[0].artist, 'Other Artist');
+    const r = new Recommendations(
+      t.store,
+      deezerCatalog(
+        seed,
+        { radio: [{ title: 'Other Song', artist: 'Other Artist', duration: 201 }] },
+        () => calls++,
+      ),
+    );
+    assert.deepEqual(await r.similar(seed), [
+      { title: 'Other Song', artist: 'Other Artist', duration: 201 },
+    ]);
     await r.similar(seed);
-    assert.equal(calls, 1);
-    assert.deepEqual(await new Recommendations(t.store, '').similar(seed), []);
+    assert.equal(calls, 2, 'one search and one radio request, then the cache');
   } finally {
     t.close();
   }
@@ -1351,7 +1353,7 @@ test('public Spotify embed fallback is retained while rate limits are not retrie
 test('radio uses Last.fm, prioritizes favorites, excludes skipped suggestions and falls back on provider failure', async () => {
   const t = setup();
   try {
-    const p = new Providers(t.store, { LASTFM_API_KEY: 'test' }),
+    const p = new Providers(t.store, {}),
       seed = track();
     p.verifyRadioContent = fixtureRadioContent;
     p.search = async () => [];
@@ -1379,7 +1381,7 @@ test('radio uses Last.fm, prioritizes favorites, excludes skipped suggestions an
 test('concert radio falls back past incompatible recommendations to an embeddable video', async () => {
   const t = setup();
   try {
-    const p = new Providers(t.store, { LASTFM_API_KEY: 'synthetic-key' }),
+    const p = new Providers(t.store, {}),
       seed = { ...track(), concert: true };
     p.verifyRadioContent = fixtureRadioContent;
     p.recommendations.topTracks = async () => [];
@@ -1401,39 +1403,63 @@ test('concert radio falls back past incompatible recommendations to an embeddabl
   }
 });
 
-test('Last.fm handles Topic tracks whose titles omit the artist', async () => {
+test('the Deezer catalog keeps a separate version label on a related song', async () => {
   const t = setup();
   try {
-    let queried = '';
-    const r = new Recommendations(t.store, 'test', async (url: Parameters<typeof fetch>[0]) => {
-      queried = String(url);
-      return Response.json({ similartracks: { track: [] } });
-    });
-    await r.similar(track('Example Song'));
-    const query = new URL(queried);
-    assert.equal(query.searchParams.get('track'), 'Example Song');
-    assert.equal(query.searchParams.get('artist'), 'Artist');
+    const seed = { ...track(), catalog: source };
+    const r = new Recommendations(
+      t.store,
+      deezerCatalog(seed, {
+        radio: [
+          { title: 'Alive', title_version: '(Live)', artist: 'Other Artist' },
+          { title: 'Morning (Remix)', title_version: '(Remix)', artist: 'Other Artist' },
+        ],
+      }),
+    );
+    // The live version keeps its label, so radio's live filter drops it instead
+    // of searching for the studio song "Alive".
+    assert.deepEqual(
+      (await r.similar(seed)).map((song) => song.title),
+      ['Morning (Remix)'],
+    );
   } finally {
     t.close();
   }
 });
 
-test('Last.fm preserves a hyphenated Topic title while using the actual artist', async () => {
+test('the Deezer catalog searches for a Topic track by its actual artist and title', async () => {
   const t = setup();
   try {
-    let queried = '';
-    const r = new Recommendations(
-      t.store,
-      'synthetic-key',
-      async (url: Parameters<typeof fetch>[0]) => {
-        queried = String(url);
-        return Response.json({ similartracks: { track: [] } });
-      },
-    );
-    await r.similar(track('Example Song - Remastered'));
-    const query = new URL(queried);
-    assert.equal(query.searchParams.get('artist'), 'Artist');
-    assert.equal(query.searchParams.get('track'), 'Example Song - Remastered');
+    for (const title of ['Example Song', 'Example Song - Remastered']) {
+      let queried = '';
+      const r = new Recommendations(t.store, async (url: Parameters<typeof fetch>[0]) => {
+        const parsed = new URL(String(url));
+        if (parsed.pathname === '/search') queried = parsed.searchParams.get('q') ?? '';
+        return Response.json({ data: [] });
+      });
+      assert.deepEqual(await r.similar(track(title)), []);
+      assert.equal(queried, `Artist ${title}`);
+    }
+  } finally {
+    t.close();
+  }
+});
+
+test('the Deezer catalog ignores a song it cannot confirm for the seed artist', async () => {
+  const t = setup();
+  try {
+    const requests: string[] = [];
+    const r = new Recommendations(t.store, async (url: Parameters<typeof fetch>[0]) => {
+      requests.push(new URL(String(url)).pathname);
+      return Response.json({
+        data: [
+          { id: 1, title: 'Example Song', artist: { id: 8, name: 'Other Artist' } },
+          { id: 2, title: 'Different Song', artist: { id: 7, name: 'Artist' } },
+        ],
+      });
+    });
+    assert.deepEqual(await r.similar(track('Example Song')), []);
+    assert.deepEqual(requests, ['/search'], 'no radio list for an unconfirmed song');
   } finally {
     t.close();
   }

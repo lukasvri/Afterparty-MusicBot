@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Providers } from '../src/providers.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog, deezerSongs } from './deezer-catalog-fixture.ts';
 import { Store } from '../src/store.ts';
 import { deferred } from './deferred.ts';
 import { RADIO_LIMITS, type RadioDiagnostic } from '../src/radio-pipeline.ts';
@@ -31,7 +32,7 @@ const track = (
   ...extra,
 });
 const seed = track('anchor00001', 'Anchor', 'Opening', { concert: true, radio: false });
-const cacheKey = 'radio-catalog:v3:' + JSON.stringify(['track.getSimilar', 'Anchor', 'Opening']);
+const cacheKey = 'radio-catalog:v4:' + JSON.stringify(['similar', 'Anchor', 'Opening']);
 
 test(
   'an exhausted similar pool refreshes once without blocking radio selection',
@@ -47,12 +48,15 @@ test(
     const fresh = track('fresh000001', 'Cedar', 'New Song');
     const pending = deferred<Response>();
     const firstPool = [{ artist: 'Aster', title: 'Old Song', duration: 0 }];
-    providers.recommendations = new Recommendations(store, 'synthetic', async (url) => {
-      if (new URL(String(url)).searchParams.get('method') === 'artist.getTopTracks')
-        return Response.json({ toptracks: { track: [] } });
-      requests++;
-      return pending.promise;
-    });
+    providers.recommendations = new Recommendations(
+      store,
+      deezerCatalog(seed, {
+        radio: () => {
+          requests++;
+          return pending.promise;
+        },
+      }),
+    );
     providers.search = async () => [];
     providers.matchSong = async (song) => {
       assert.equal(song.title, 'New Song');
@@ -70,11 +74,7 @@ test(
         null,
       ]);
       assert.equal(requests, 1, 'concurrent attempts must share one background refresh');
-      pending.resolve(
-        Response.json({
-          similartracks: { track: [{ name: 'New Song', artist: { name: 'Cedar' }, match: '0.9' }] },
-        }),
-      );
+      pending.resolve(deezerSongs([{ title: 'New Song', artist: 'Cedar' }]));
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal((await providers.radio(seed, []))?.id, fresh.id);
       assert.equal(requests, 1);
@@ -91,7 +91,7 @@ test('a failed background refresh preserves cached suggestions and respects the 
   t.mock.method(Date, 'now', () => clock);
   const store = new Store(':memory:');
   const songs = [{ artist: 'Aster', title: 'Old Song', duration: 0 }];
-  const recommendations = new Recommendations(store, 'synthetic', async () => {
+  const recommendations = new Recommendations(store, async () => {
     requests++;
     throw new Error('Synthetic provider failure');
   });
@@ -151,7 +151,7 @@ test('24 guild-scoped radio rounds survive corrupted caches, partial errors, ski
   });
   const guilds = [0, 1].map((index) => {
     const store = new Store(':memory:'),
-      providers = fixtureRadioOwner(new Providers(store, { LASTFM_API_KEY: 'synthetic-only' }));
+      providers = fixtureRadioOwner(new Providers(store, {}));
     let searches = 0,
       matches = 0,
       requests = 0;
@@ -171,25 +171,25 @@ test('24 guild-scoped radio rounds survive corrupted caches, partial errors, ski
       track(id('skp', round), `Skipped Artist ${round}`, `Skipped Song ${round}`);
     const excluded = () =>
       track(id('exc', round), `Excluded Artist ${round}`, `Excluded Song ${round}`);
-    providers.recommendations = new Recommendations(store, 'synthetic-only', async (url) => {
-      requests++;
-      const method = new URL(String(url)).searchParams.get('method');
-      if (method === 'artist.getTopTracks') return Response.json({ toptracks: { track: [] } });
-      if (round % 5 === 0) throw Error('private-provider-token simulated Last.fm failure');
-      return Response.json({
-        similartracks: {
-          track: [
-            { name: 'Unsafe descriptor', artist: { name: 'Forged Artist' }, match: '0.99' },
-            ...pair().map((value) => ({
-              name: `Night ${round}`,
-              artist: { name: value.title.split(' - ')[0] },
-              match: '0.8',
-            })),
-            { name: `Night ${round}`, artist: { name: `Apple Artist ${round}` }, match: '0.9' },
-            { name: 'Bad\nDescriptor', artist: { name: 'Bad Artist' }, match: '0.9' },
-          ],
-        },
-      });
+    providers.recommendations = new Recommendations(store, async (input) => {
+      const url = new URL(String(input));
+      // Each discovery stage confirms the seed once, then requests one list.
+      if (url.pathname !== '/search') requests++;
+      if (url.pathname === '/search')
+        return Response.json({
+          data: [{ id: 1, title: 'Opening', artist: { id: 7, name: 'Anchor' } }],
+        });
+      if (url.pathname.endsWith('/top')) return deezerSongs([]);
+      if (round % 5 === 0) throw Error('private-provider-token simulated catalog failure');
+      return deezerSongs([
+        { title: 'Unsafe descriptor', artist: 'Forged Artist' },
+        ...pair().map((value) => ({
+          title: `Night ${round}`,
+          artist: value.title.split(' - ')[0],
+        })),
+        { title: `Night ${round}`, artist: `Apple Artist ${round}` },
+        { title: 'Bad\nDescriptor', artist: 'Bad Artist' },
+      ]);
     });
     providers.matchSong = async (descriptor) => {
       matches++;

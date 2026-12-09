@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
 import WebSocket from 'ws';
 import { Store } from '../src/store.ts';
+import { Recommendations } from '../src/recommendations.ts';
 import { Providers } from '../src/providers.ts';
 import { Engine } from '../src/engine.ts';
 import { Commands } from '../src/commands.ts';
@@ -439,6 +440,8 @@ test('the authenticated own-room bridge advances radio without a Discord connect
   const providers = new Providers(store, {}),
     engine = new Engine(store, providers, sink),
     commands = new Commands(engine);
+  // This test covers the search stages; the related-song catalog knows no songs.
+  providers.recommendations = new Recommendations(store, async () => Response.json({ data: [] }));
   const seed = {
     id: 'seed1234567',
     title: 'Syn Cole - Feel Good | Future House | NCS - Copyright Free',
