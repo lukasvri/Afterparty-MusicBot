@@ -1,7 +1,7 @@
 import { fixtureRadioContent } from './radio-content-fixture.ts';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
-import { roomRecommendation } from '../src/room-radio.ts';
+import { playableRoomQueue, roomRecommendation } from '../src/room-radio.ts';
 import type { RoomVideo } from '../src/protocol.ts';
 import type { Track } from '../src/types.ts';
 
@@ -128,4 +128,30 @@ test('a lyrics or fan channel is never taken as the artist of a plain upload', a
     );
   }
   assert.equal(asked, 0);
+});
+
+test('the room queue keeps a radio song chosen for a plain upload', async () => {
+  const plain = { ...video('plain000004', 'Opening', 'Aster'), radio: false };
+  const song = { title: 'Evening', artist: 'Cedar', duration: 210 };
+  const next = await roomRecommendation(
+    { current: plain, queue: [] },
+    async () => [],
+    () => {},
+    fixtureRadioContent,
+    { similar: async () => [song], match: async () => ({ ...related, catalog: song }) },
+  );
+  assert.ok(next);
+  const queued = { ...next, entryId: next.id, radio: true } as RoomVideo;
+  assert.deepEqual(
+    playableRoomQueue({ current: plain, queue: [queued] }).map((item) => item.id),
+    [related.id],
+  );
+  // Without the server's related token the same song is not playable radio.
+  assert.deepEqual(
+    playableRoomQueue({
+      current: plain,
+      queue: [{ ...queued, radioRelatedTo: undefined }],
+    }),
+    [],
+  );
 });
