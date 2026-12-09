@@ -9,23 +9,56 @@ import {
 import { UserError } from './types.ts';
 import type { DiscordBot } from './discord.ts';
 import { concertLink } from './concert-links.ts';
-/** 16-position timeline, with bounded values for live and loading tracks. */
+/** Afterparty's black/red identity, shared with the website theme. */
+export const brand = { red: 0xff263e, idle: 0x2b2b33, loading: 0x8a1c2a } as const;
+const BAR = 18;
+/** Bounded timeline: a filled track, a knob and the remaining track. */
 export function progressBar(position: number, duration: number) {
   const progress = duration > 0 && Number.isFinite(position) ? position / duration : 0;
-  const dot = Math.max(0, Math.min(15, Math.floor(16 * progress)));
-  return Array.from({ length: 16 }, (_, i) => (i === dot ? '🔘' : '▬')).join('');
+  const knob = Math.max(0, Math.min(BAR - 1, Math.floor(BAR * progress)));
+  return '━'.repeat(knob) + '●' + '─'.repeat(BAR - 1 - knob);
+}
+/** Upload noise that says nothing about the song itself. */
+const noise =
+  /\s*[([](?:official\s*)?(?:music\s*)?(?:video|audio|visuali[sz]er|lyrics?(?:\s*video)?|hd|hq|4k|remastered(?:\s*\d{4})?)[)\]]/gi;
+/** Markdown-safe single line, bounded for embed fields. */
+export function plain(text: string, max = 80) {
+  const line = String(text ?? '')
+    .replace(noise, '')
+    .replace(/\[.*?\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const short = line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
+  return short.replace(/([\\*_`~|[\]])/g, '\\$1');
+}
+const trackUrl = (track: { source?: string; url?: string; id: string }) =>
+  track.source === 'soundcloud'
+    ? track.url
+    : track.url || `https://www.youtube.com/watch?v=${track.id}`;
+const sourceName = (track: { source?: string }) =>
+  track.source === 'soundcloud' ? 'SoundCloud' : 'YouTube';
+type QueueEntry = { title: string; artist?: string; duration?: number; live?: boolean };
+const totalTime = (queue: QueueEntry[]) =>
+  queue.reduce((sum, t) => sum + (t.live || !Number.isFinite(t.duration) ? 0 : t.duration!), 0);
+function queueSummary(queue: QueueEntry[]) {
+  if (!queue.length) return 'Empty';
+  const total = totalTime(queue);
+  return `${queue.length} track${queue.length === 1 ? '' : 's'}${total ? ` · ${formatTime(total)}` : ''}`;
 }
 export function playerEmbed(bot: DiscordBot) {
   const state = bot.engine.snapshot(),
-    track = state.current;
-  const embed = new EmbedBuilder().setColor(state.playing ? 'DarkGreen' : 'DarkRed');
+    track = state.current,
+    queue: QueueEntry[] = bot.engine.queue ?? [];
+  const embed = new EmbedBuilder();
   if (!track)
     return embed
+      .setColor(brand.idle)
+      .setAuthor({ name: 'Afterparty' })
       .setTitle('Playback finished')
       .setDescription(
         bot.engine.lastError
-          ? 'Could not play this track. Try another one with /play.'
-          : 'Choose another track with /play.',
+          ? 'Could not play this track. Try another one with `/play`.'
+          : 'The queue is empty. Add something with `/play`.',
       );
   const status = bot.engine.loading
     ? 'Loading'
@@ -34,27 +67,152 @@ export function playerEmbed(bot: DiscordBot) {
       : state.playing
         ? 'Now playing'
         : 'Paused';
-  const url =
-    track.source === 'soundcloud' ? track.url : `https://www.youtube.com/watch?v=${track.id}`;
-  const title = track.title
-    .replace(/\[.*\]/, '')
-    .trim()
-    .slice(0, 256)
-    .replace(/([\\[\]])/g, '\\$1');
-  const requestedBy = bot.engine.current?.requestedBy;
-  const requester =
-    requestedBy && /^\d+$/.test(requestedBy) ? `\nRequested by: <@${requestedBy}>` : '';
-  const time = track.live ? 'Live' : `${formatTime(state.position)}/${formatTime(track.duration)}`;
-  const timeline = track.live ? '' : `${progressBar(state.position, track.duration)} `;
-  const loop = bot.engine.loop ? ' 🔂' : bot.engine.loopQueue ? ' 🔁' : '';
-  const volume = Number.isFinite(state.volume) ? ` 🔉 ${state.volume}%` : '';
-  return embed
-    .setTitle(status)
-    .setDescription(
-      `**${url ? `[${title}](${url})` : title}**${requester}\n\n${state.playing ? '⏹️' : '▶️'} ${timeline}\`[${time}]\`${volume}${loop}`,
+  embed
+    .setColor(
+      bot.engine.loading || state.buffering
+        ? brand.loading
+        : state.playing
+          ? brand.red
+          : brand.idle,
     )
-    .setFooter({ text: `Source: ${track.artist}`.slice(0, 2048) })
+    .setAuthor({ name: `${state.playing ? '♪' : '❚❚'}  ${status}` })
+    .setTitle(plain(track.title, 200) || 'Untitled track');
+  const url = trackUrl(track);
+  if (url) embed.setURL(url);
+  const requestedBy = bot.engine.current?.requestedBy;
+  const who = bot.engine.current?.radio
+    ? 'Radio pick'
+    : requestedBy && /^\d+$/.test(requestedBy)
+      ? `Requested by <@${requestedBy}>`
+      : requestedBy === 'website'
+        ? 'Added on the website'
+        : '';
+  const timeline = track.live
+    ? '`● LIVE`'
+    : `\`${formatTime(state.position)}\` ${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\``;
+  embed.setDescription(
+    [track.artist ? `**${plain(track.artist, 100)}**` : '', who, '', timeline]
+      .filter((line, i) => line || i === 2)
+      .join('\n')
+      .trim(),
+  );
+  const next = queue[0];
+  const settings = [
+    Number.isFinite(state.volume) ? `Volume ${state.volume}%` : '',
+    bot.engine.loop ? 'Loop track' : bot.engine.loopQueue ? 'Loop queue' : '',
+  ].filter(Boolean);
+  embed.addFields(
+    {
+      name: 'Up next',
+      value: next ? plain(next.title, 60) : 'Nothing yet. Add with `/play`',
+      inline: true,
+    },
+    { name: 'Queue', value: queueSummary(queue), inline: true },
+  );
+  if (settings.length)
+    embed.addFields({ name: 'Settings', value: settings.join(' · '), inline: true });
+  return embed
+    .setFooter({ text: `Afterparty · ${sourceName(track)}` })
     .setThumbnail(track.image || null);
+}
+/** A readable page of the queue for /queue and the Queue button. */
+export function queueEmbed(bot: DiscordBot, page = 1, size = 10) {
+  const e = bot.engine,
+    queue: QueueEntry[] = e.queue ?? [],
+    pageSize = Math.max(1, Math.min(25, Math.floor(size) || 10)),
+    pages = Math.max(1, Math.ceil(queue.length / pageSize)),
+    current = Math.max(1, Math.min(pages, Math.floor(page) || 1));
+  const embed = new EmbedBuilder().setColor(brand.red).setAuthor({ name: 'Afterparty · Queue' });
+  const playing = e.current;
+  const lines = queue.slice((current - 1) * pageSize, current * pageSize).map((t, i) => {
+    const n = (current - 1) * pageSize + i + 1;
+    const time = t.live ? 'live' : Number.isFinite(t.duration) ? formatTime(t.duration!) : '';
+    return `\`${String(n).padStart(2, ' ')}\` **${plain(t.title, 55)}**${t.artist ? ` · ${plain(t.artist, 30)}` : ''}${time ? ` \`${time}\`` : ''}`;
+  });
+  embed.setDescription(
+    [
+      playing ? `**Now:** ${plain(playing.title, 70)}\n` : '',
+      lines.length ? lines.join('\n') : 'The queue is empty. Add something with `/play`.',
+    ]
+      .join('')
+      .slice(0, 4000),
+  );
+  return embed.setFooter({
+    text: `${queueSummary(queue)}${pages > 1 ? ` · Page ${current} of ${pages}` : ''}`,
+  });
+}
+/** Short bulleted list in an embed for history and favorites. */
+export function listEmbed(title: string, items: string[], empty: string) {
+  return new EmbedBuilder()
+    .setColor(brand.red)
+    .setAuthor({ name: `Afterparty · ${title}` })
+    .setDescription(
+      items.length
+        ? items
+            .map((item, i) => `\`${String(i + 1).padStart(2, ' ')}\` ${item}`)
+            .join('\n')
+            .slice(0, 4000)
+        : empty,
+    );
+}
+export function helpEmbed(admin: string) {
+  return new EmbedBuilder()
+    .setColor(brand.red)
+    .setTitle('Afterparty')
+    .setDescription('Play music together in voice. Start with `/play` and a song name or link.')
+    .addFields(
+      {
+        name: 'Play',
+        value:
+          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.',
+      },
+      {
+        name: 'Control',
+        value:
+          '`/pause` `/resume` `/skip` `/stop` `/disconnect`\n`/seek` `/fseek` `/volume` · `/vote-skip` lets listeners decide.',
+      },
+      {
+        name: 'Queue and library',
+        value:
+          '`/queue` `/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
+      },
+      {
+        name: 'Concerts',
+        value:
+          '`/concert url` shares a YouTube concert in Discord and on the website. Ordinary `/play` stays private to Discord.',
+      },
+      {
+        name: 'Settings',
+        value: admin ? `[Open web admin](${admin})` : 'Ask the bot owner for the website URL.',
+      },
+    );
+}
+/** Concise confirmation for slash-command player actions. */
+export function actionReply(action: string, input: Record<string, unknown>) {
+  switch (action) {
+    case 'pause':
+      return 'Paused.';
+    case 'resume':
+      return 'Resumed.';
+    case 'skip':
+      return Number(input.number ?? 1) > 1 ? `Skipped ${input.number} tracks.` : 'Skipped.';
+    case 'stop':
+      return 'Stopped and cleared the queue.';
+    case 'volume':
+      return `Volume set to ${input.value}%.`;
+    case 'seek':
+      return `Jumped to ${formatTime(Number(input.seconds))}.`;
+    case 'shuffle':
+      return 'Queue shuffled.';
+    case 'move':
+      return `Moved track ${input.from} to position ${input.to}.`;
+    case 'remove':
+      return 'Removed from the queue.';
+    case 'disconnect':
+      return 'Left the voice channel.';
+    default:
+      return 'Done.';
+  }
 }
 // Afterparty player controls; attribution is retained in THIRD_PARTY_NOTICES.md.
 const icons: Record<string, string> = {
@@ -77,22 +235,24 @@ const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
 export function playerComponents(bot: DiscordBot) {
   const e = bot.engine;
   const playback = new ActionRowBuilder<ButtonBuilder>().addComponents(
-    control('pause-resume', e.paused ? 'Resume' : 'Pause'),
+    control(
+      'pause-resume',
+      e.paused ? 'Resume' : 'Pause',
+      e.paused ? ButtonStyle.Primary : ButtonStyle.Secondary,
+    ),
     control('skip', 'Skip', ButtonStyle.Primary),
     control('stop', 'Stop', ButtonStyle.Danger),
   );
   const extras = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control('queue', 'Queue'),
     control('loop', 'Loop', e.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
-    control('shuffle', 'Shuffle queue'),
-    control('favorite', 'Save favorite'),
+    control('shuffle', 'Shuffle').setDisabled((e.queue?.length ?? 0) < 2),
+    control('favorite', 'Save'),
   );
   const concert = e.current?.concert ? concertLink(bot.site, bot.guildId) : '';
   if (concert)
     extras.addComponents(
-      new ButtonBuilder()
-        .setStyle(ButtonStyle.Link)
-        .setLabel('Watch video · Afterparty')
-        .setURL(concert),
+      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
     );
   return [playback, extras];
 }
@@ -132,7 +292,7 @@ export class PlayerMessage {
   private notice = '';
   private noticeUntil = 0;
   async confirmQueue(count: number, concert: boolean): Promise<void> {
-    this.notice = `Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
+    this.notice = `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
     this.noticeUntil = Date.now() + 15000;
     await this.update(true, true);
   }

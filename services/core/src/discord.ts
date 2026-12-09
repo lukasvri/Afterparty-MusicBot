@@ -28,6 +28,11 @@ import {
   playerComponents,
   playerMoreComponents,
   formatTime,
+  queueEmbed,
+  listEmbed,
+  helpEmbed,
+  actionReply,
+  plain,
 } from './player-message.ts';
 import { youtubeId } from './providers.ts';
 import { Engine } from './engine.ts';
@@ -463,16 +468,13 @@ export class DiscordBot {
             e.current.title,
             e.current.url ?? 'https://www.youtube.com/watch?v=' + e.current.id,
           );
-          await interaction.editReply('The track was saved to your favorites.');
+          await interaction.editReply(
+            '⭐ Saved to your favorites. See them with `/favorites list`.',
+          );
           return;
         }
         if (id === 'queue') {
-          await interaction.editReply(
-            e.queue
-              .map((t, i) => `${i + 1}. ${t.title}`)
-              .join('\n')
-              .slice(0, 1900) || 'The queue is empty.',
-          );
+          await interaction.editReply({ embeds: [queueEmbed(this)] });
           return;
         }
         if (id === 'back10' || id === 'forward30') {
@@ -546,10 +548,9 @@ export class DiscordBot {
         return;
       }
       if (name === 'help' || name === 'hjelp') {
-        await interaction.editReply(
-          '**Afterparty**\n/play: YouTube, Spotify and SoundCloud links or track searches. Use sc: for SoundCloud search. Add next to queue next, now to play immediately, or shuffle for multiple tracks.\n/pause, /resume, /skip, /stop and /disconnect: playback controls. /seek, /fseek and /volume: position and volume.\n/queue, /history count and /favorites: your tracks. /vote-skip: listener voting. /now-playing: restore the player controls. /cleanup: duplicates or absent listeners.\n/concert url: share a YouTube concert in Discord and Afterparty. Ordinary /play stays private to Discord.\nManage server settings in web admin: ' +
-            (adminLink(this.site, this.guildId) || 'ask the bot owner for the website URL.'),
-        );
+        await interaction.editReply({
+          embeds: [helpEmbed(adminLink(this.site, this.guildId))],
+        });
         return;
       }
       if (name === 'concert' || name === 'konsert') {
@@ -578,14 +579,15 @@ export class DiscordBot {
         if (sub === 'use' && boolean('split'))
           throw new UserError('Chapter splitting is not supported. Leave split off and try again.');
         if (sub === 'list') {
-          await interaction.editReply(
-            favorites.length
-              ? favorites
-                  .map((f) => f.name)
-                  .join('\n')
-                  .slice(0, 1900)
-              : 'No favorites saved yet.',
-          );
+          await interaction.editReply({
+            embeds: [
+              listEmbed(
+                'Your favorites',
+                favorites.map((f) => plain(f.name, 90)),
+                'No favorites yet. Press **Save** on the player to keep the current song.',
+              ),
+            ],
+          });
           return;
         }
         if (sub === 'create') {
@@ -619,26 +621,21 @@ export class DiscordBot {
       }
       if (name === 'history') {
         const history = e.store.history(number('count', number('antall', 10)));
-        await interaction.editReply(
-          history.length
-            ? history
-                .map((h, i) => `${i + 1}. ${h.video.artist} · ${h.video.title}`)
-                .join('\n')
-                .slice(0, 1950)
-            : 'No playback history yet.',
-        );
+        await interaction.editReply({
+          embeds: [
+            listEmbed(
+              'Recently played',
+              history.map((h) => `**${plain(h.video.title, 60)}** · ${plain(h.video.artist, 30)}`),
+              'Nothing played yet.',
+            ),
+          ],
+        });
         return;
       }
       if (name === 'queue') {
         const page = number('page', 1),
           size = number('page-size', e.settings.defaultQueuePageSize);
-        await interaction.editReply(
-          e.queue
-            .slice((page - 1) * size, page * size)
-            .map((t, i) => `${(page - 1) * size + i + 1}. ${t.artist} · ${t.title}`)
-            .join('\n')
-            .slice(0, 1950) || 'The queue is empty.',
-        );
+        await interaction.editReply({ embeds: [queueEmbed(this, page, size)] });
         return;
       }
       if (name === 'now-playing') {
@@ -698,7 +695,7 @@ export class DiscordBot {
           parseTime(text('time', true)) + (name === 'fseek' ? e.snapshot().position : 0);
       }
       await this.commands.execute(input, 'discord', interaction.user.id);
-      await interaction.editReply('Done.');
+      await interaction.editReply(actionReply(String(input.action), input));
     } catch (error) {
       const message =
         error instanceof UserError

@@ -88,7 +88,7 @@ test('help advertises only registered slash commands and links settings to web a
     },
   };
   await DiscordBot.prototype.interaction.call(bot as never, call as never);
-  const text = String(replies[0]);
+  const text = JSON.stringify(replies[0]);
   for (const command of text.replace(/https?:\/\/\S+/g, '').match(/\/[a-z][a-z-]*/g) ?? []) {
     if (command === '/admin') continue;
     assert(expected.includes(command.slice(1)), command);
