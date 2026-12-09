@@ -454,7 +454,7 @@ export function createRadioRanker(seed: Track, recent: PublicTrack[], excluded: 
   const artist = normalize(radioArtist(seed));
   const genre = radioGenre(seed);
   const ids = new Set([seed.id, ...excluded, ...recent.map((t) => t.id)]);
-  const songs = artist || genre ? [seed, ...recent].map(recordingIdentity) : [];
+  const songs = [seed, ...recent].map(recordingIdentity);
   let recentTail = recent.slice(-5);
   return {
     remember(track: PublicTrack) {
@@ -463,7 +463,9 @@ export function createRadioRanker(seed: Track, recent: PublicTrack[], excluded: 
       recentTail = [...recentTail.slice(-4), track];
     },
     rank(candidates: Track[], relatedRecording = false) {
-      if (!artist && !genre) return [];
+      // A server-granted related token can stand in for a seed with no named
+      // artist or genre, such as a plain upload the catalog identified.
+      if (!artist && !genre && !relatedRecording) return [];
       const recentArtists = new Map<string, number>();
       for (const track of recentTail) {
         const key = normalize(radioArtist(track));

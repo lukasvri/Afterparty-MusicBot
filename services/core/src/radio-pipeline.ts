@@ -87,9 +87,52 @@ export type RadioSelection = {
   error?: unknown;
 };
 
+// Channels that upload other artists' songs cannot name the recording's artist.
+const uploaderOnly =
+  /lyric|karaoke|cover|nightcore|remix|hits|records|nation|music|\btv\b|radio|\bncs\b|nocopyrightsounds|youtube|various artists|mrsuicidesheep|monstercat/i;
+
+/**
+ * A plain "Song" upload from a named channel has no artist in its title. Use the
+ * channel only when the catalog recognizes it as this song's artist, so a fan or
+ * label channel can never steer radio towards its other uploads.
+ */
+async function uploaderArtistSeed(
+  seed: Track,
+  similar: NonNullable<RadioInput['similar']>,
+): Promise<Track | null> {
+  const channel = seed.artist.replace(/\s*official$/i, '').trim();
+  if (
+    seed.source === 'soundcloud' ||
+    !channel ||
+    /\s[-–—|]\s|:\s/.test(seed.title) ||
+    uploaderOnly.test(channel)
+  )
+    return null;
+  const title = radioTitle(seed);
+  if (!title) return null;
+  const candidate = {
+    ...seed,
+    catalog: { title, artist: channel, duration: seed.duration },
+  };
+  try {
+    return (await similar(candidate, () => false)).length ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Platform-neutral discovery and policy. No state writes, clocks or provider credentials. */
 export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
-  const original = input.seed;
+  let original = input.seed;
+  if (
+    !radioArtist(original) &&
+    !specificRadioGenre(original) &&
+    input.similar &&
+    !original.live &&
+    original.music !== false &&
+    original.aiGenerated !== true
+  )
+    original = (await uploaderArtistSeed(original, input.similar)) ?? original;
   let seed = original;
   const artist = radioArtist(original),
     station = radioStation(original);
