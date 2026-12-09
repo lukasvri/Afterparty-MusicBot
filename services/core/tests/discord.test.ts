@@ -9,6 +9,9 @@ import {
   playerMoreComponents,
   formatTime,
   progressBar,
+  queueEmbed,
+  actionReply,
+  plain,
 } from '../src/player-message.ts';
 
 test('voice recovery passes the saved pause intent before starting the track', async () => {
@@ -265,13 +268,16 @@ test('play confirmation brings the complete player to the bottom and retires the
   assert.equal(t.saved.get('player-message'), 'new1');
   const p = t.posts[0].payload;
   assert.deepEqual(p.allowedMentions, { parse: [] });
-  assert.equal(p.embeds[0].data.title, 'Now playing');
-  assert.match(p.embeds[0].data.description!, /0:25\/1:40/);
+  assert.match(p.embeds[0].data.author!.name, /Now playing/);
+  assert.equal(p.embeds[0].data.title, 'Song');
+  assert.equal(p.embeds[0].data.url, 'https://www.youtube.com/watch?v=abcdefghijk');
+  assert.match(p.embeds[0].data.description!, /`0:25` ━+●─+ `1:40`/);
+  assert.equal(p.embeds[0].data.color, 0xff263e);
   assert.equal(p.components.length, 2);
   const labels = p.components.flatMap((r) =>
     r.components.map((b) => ('label' in b.data ? b.data.label : undefined)),
   );
-  for (const label of ['Pause', 'Skip', 'Stop', 'Loop', 'Shuffle queue', 'Save favorite'])
+  for (const label of ['Pause', 'Skip', 'Stop', 'Queue', 'Loop', 'Shuffle', 'Save'])
     assert(labels.includes(label));
   await t.player.update(true);
   assert.equal(t.posts.length, 1);
@@ -287,7 +293,7 @@ test('progress handles start, end, long tracks, buffering and live seek restrict
   assert.equal(formatTime(3723), '1:02:03');
   const t = playerFixture();
   t.bot.engine.loading = true;
-  assert.match(playerEmbed(t.bot as never).data.title!, /Loading/);
+  assert.match(playerEmbed(t.bot as never).data.author!.name, /Loading/);
   t.state.current.live = true;
   const navigation = playerMoreComponents(t.bot as never)[0];
   assert(navigation.components[0].data.disabled);
@@ -385,13 +391,14 @@ test('Player timeline is bounded and the image sits beside the text, with the or
   const embed = playerEmbed(t.bot as never).toJSON();
   assert.equal(embed.thumbnail?.url, t.state.current.image);
   assert.equal(embed.image, undefined);
-  assert.equal(progressBar(-1, 100), '🔘' + '▬'.repeat(15));
-  assert.equal(progressBar(100, 100), '▬'.repeat(15) + '🔘');
-  assert.equal(progressBar(NaN, 0), '🔘' + '▬'.repeat(15));
+  assert.equal(progressBar(-1, 100), '●' + '─'.repeat(17));
+  assert.equal(progressBar(100, 100), '━'.repeat(17) + '●');
+  assert.equal(progressBar(NaN, 0), '●' + '─'.repeat(17));
+  assert.equal(progressBar(50, 100), '━'.repeat(9) + '●' + '─'.repeat(8));
   const rows = playerComponents(t.bot as never).map((r) => r.toJSON());
   assert.deepEqual(
     rows.map((r) => r.components.length),
-    [3, 3],
+    [3, 4],
   );
   assert.equal(rows[0].components[1].style, 1);
   assert.equal(rows[0].components[2].style, 4);
@@ -403,8 +410,72 @@ test('Player timeline is bounded and the image sits beside the text, with the or
   t.state.current.concert = true;
   t.bot.guildId = '111111111111111';
   const concert = playerComponents(t.bot as never)[1].components;
-  assert.equal(concert.length, 4);
-  const link = concert[3].toJSON();
+  assert.equal(concert.length, 5);
+  const link = concert[4].toJSON();
   assert('url' in link);
   assert.equal(link.url, 'https://example.test/discord?guildId=111111111111111');
+});
+
+test('player card shows up next, queue length and radio picks without breaking markdown', () => {
+  const t = playerFixture();
+  t.bot.engine.queue = [
+    { title: 'Next *song* [Official Video]', artist: 'B', duration: 200, live: false },
+    { title: 'Later', artist: 'C', duration: 100, live: false },
+  ] as never;
+  t.bot.engine.current = { ...t.bot.engine.current, radio: true } as never;
+  const embed = playerEmbed(t.bot as never).toJSON();
+  const fields = Object.fromEntries(embed.fields!.map((f) => [f.name, f.value]));
+  assert.equal(fields['Up next'], 'Next \\*song\\*');
+  assert.equal(fields.Queue, '2 tracks · 5:00');
+  assert.match(embed.description!, /Radio pick/);
+  assert.equal(plain('a'.repeat(100), 10), 'aaaaaaaaa…');
+});
+test('finished player and queue pages stay readable and bounded', () => {
+  const t = playerFixture();
+  t.state.current = null as never;
+  const done = playerEmbed(t.bot as never).toJSON();
+  assert.equal(done.title, 'Playback finished');
+  assert.equal(done.fields, undefined);
+  t.bot.engine.queue = Array.from({ length: 23 }, (_, i) => ({
+    title: 'Track ' + (i + 1),
+    artist: 'A',
+    duration: 60,
+    live: false,
+  })) as never;
+  const page = queueEmbed(t.bot as never, 3, 10).toJSON();
+  assert.match(page.description!, /`21` \*\*Track 21\*\*/);
+  assert(!page.description!.includes('Track 20**'));
+  assert.equal(page.footer!.text, '23 tracks · 23:00 · Page 3 of 3');
+  assert.match(queueEmbed(t.bot as never, 99, 10).toJSON().footer!.text, /Page 3 of 3/);
+  t.bot.engine.queue = [];
+  assert.match(queueEmbed(t.bot as never).toJSON().description!, /queue is empty/);
+});
+test('slash command confirmations say what changed', () => {
+  assert.equal(actionReply('volume', { value: 40 }), 'Volume set to 40%.');
+  assert.equal(actionReply('seek', { seconds: 90 }), 'Jumped to 1:30.');
+  assert.equal(actionReply('skip', { number: 3 }), 'Skipped 3 tracks.');
+  assert.equal(actionReply('unknown', {}), 'Done.');
+});
+test('display titles drop upload noise but keep real version names', () => {
+  assert.equal(plain('Avicii - Wake Me Up (Official Video)'), 'Avicii - Wake Me Up');
+  assert.equal(plain('Song (Official Music Video) [4K]'), 'Song');
+  assert.equal(plain('Song (Lyric Video)'), 'Song');
+  assert.equal(plain('Song (Extended Mix)'), 'Song (Extended Mix)');
+  assert.equal(plain('Song (Live at Tomorrowland 2024)'), 'Song (Live at Tomorrowland 2024)');
+});
+test('review fixes: empty cleaned titles, exact favorite names and the canonical page size', () => {
+  const t = playerFixture();
+  t.bot.engine.queue = Array.from({ length: 60 }, (_, i) => ({
+    title: i ? 'Track ' + (i + 1) : '[Only brackets]',
+    artist: 'A',
+    duration: 60,
+    live: false,
+  })) as never;
+  const fields = playerEmbed(t.bot as never).toJSON().fields!;
+  assert.equal(fields.find((f) => f.name === 'Up next')!.value, 'Untitled track');
+  const page = queueEmbed(t.bot as never, 2, 30).toJSON();
+  assert.match(page.description!, /`31` \*\*Track 31\*\*/);
+  assert.match(page.footer!.text, /Page 2 of 2/);
+  assert(page.description!.length < 4000);
+  assert.equal(plain('Evening [2025]', 90, false), 'Evening \\[2025\\]');
 });

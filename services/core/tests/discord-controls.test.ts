@@ -80,7 +80,9 @@ test('favorite playback and listing select the requesting listener within the gu
     assert.deepEqual(t.added, ['my-selection']);
     assert.equal(t.voiceChecks(), 1);
     await t.bot.interaction(t.interaction('list') as never);
-    assert.deepEqual(t.replies, ['Evening']);
+    assert.equal(t.replies.length, 1);
+    const list = t.replies[0] as unknown as { embeds: { data: { description?: string } }[] };
+    assert.equal(list.embeds[0].data.description, '` 1` Evening');
     await t.bot.interaction(t.interaction('use', 'Other favorite') as never);
     assert.deepEqual(t.added, ['my-selection']);
     assert.match(t.replies.at(-1)!, /Favorite not found/);

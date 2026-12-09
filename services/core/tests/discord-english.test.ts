@@ -70,9 +70,11 @@ test('canonical and legacy help reply in English without voice or playback acces
       },
     };
     await DiscordBot.prototype.interaction.call(bot as never, call as never);
-    assert.match(String(call.replies[0]), /\/concert/);
-    assert.match(String(call.replies[0]), /SoundCloud/);
-    assert(!/\b(lenker|legg|sang|innstillinger)\b/.test(String(call.replies[0])));
+    const help = JSON.stringify(call.replies[0]);
+    assert.match(help, /\/concert/);
+    assert.match(help, /SoundCloud/);
+    assert.match(help, /site\.example/);
+    assert(!/\b(lenker|legg|sang|innstillinger)\b/.test(help));
   }
 });
 
@@ -137,7 +139,9 @@ test('English history count and stale legacy count select the requested bounded 
     };
     await DiscordBot.prototype.interaction.call(bot as never, call as never);
     assert.equal(count, 3);
-    assert.deepEqual(call.replies, ['No playback history yet.']);
+    assert.equal(call.replies.length, 1);
+    const reply = call.replies[0] as { embeds: { data: { description?: string } }[] };
+    assert.equal(reply.embeds[0].data.description, 'Nothing played yet.');
   }
 });
 
@@ -166,7 +170,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
     }),
   };
   const bot = { engine };
-  assert.equal(playerEmbed(bot as never).data.title, 'Paused');
+  assert.match(playerEmbed(bot as never).data.author!.name, /Paused/);
   const controls = playerComponents(bot as never).flatMap((row) => row.toJSON().components);
   assert.deepEqual(
     controls.map((c) => ('custom_id' in c ? c.custom_id : '')),
@@ -174,6 +178,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
       'krutt:pause-resume',
       'krutt:skip',
       'krutt:stop',
+      'krutt:queue',
       'krutt:loop',
       'krutt:shuffle',
       'krutt:favorite',
@@ -181,7 +186,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
   );
   assert.deepEqual(
     controls.map((c) => ('label' in c ? c.label : '')),
-    ['Resume', 'Skip', 'Stop', 'Loop', 'Shuffle queue', 'Save favorite'],
+    ['Resume', 'Skip', 'Stop', 'Queue', 'Loop', 'Shuffle', 'Save'],
   );
   assert.equal('emoji' in controls[0] && controls[0].emoji?.name, '▶️');
   assert.deepEqual(
@@ -426,6 +431,7 @@ test('English slash controls keep their existing queue action and positional arg
     await DiscordBot.prototype.interaction.call(bot as never, call as never);
     assert.equal(voiceChecks, 1, name);
     assert.deepEqual(executed, [[expected, 'discord', 'synthetic-listener']], name);
-    assert.deepEqual(call.replies, ['Done.'], name);
+    assert.equal(call.replies.length, 1, name);
+    assert.equal(typeof call.replies[0], 'string', name);
   }
 });
