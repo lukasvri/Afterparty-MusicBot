@@ -6,6 +6,7 @@ import { Engine } from '../src/engine.ts';
 import { Providers } from '../src/providers.ts';
 import { Store } from '../src/store.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog } from './deezer-catalog-fixture.ts';
 import { publicTrack, type Track } from '../src/types.ts';
 import type { CatalogSong } from '../src/matching.ts';
 
@@ -176,48 +177,50 @@ test('metadata and discovery pools inspect only their bounded prefixes', async (
   assert(result.diagnostic.candidates <= RADIO_LIMITS.candidates);
 });
 
-test('Last.fm top tracks use the requested artist only for absent metadata and reject contradictory artists', async () => {
+test('catalog top tracks keep only the seed artist', async () => {
   const store = new Store(':memory:');
   const requests: URL[] = [];
   try {
-    const recommendations = new Recommendations(store, 'synthetic', async (url) => {
-      requests.push(new URL(String(url)));
-      return Response.json({
-        toptracks: {
-          track: [
-            { name: 'Evening' },
-            { name: 'Night', artist: { name: 'Aster' } },
-            { name: 'Wrong', artist: { name: 'Other Artist' } },
-            { name: 'Production tutorial' },
+    const recommendations = new Recommendations(
+      store,
+      deezerCatalog(
+        seed,
+        {
+          top: [
+            { title: 'Evening', artist: 'Aster', duration: 200 },
+            { title: 'Night', artist: 'Aster', duration: 210 },
+            { title: 'Wrong', artist: 'Other Artist', duration: 200 },
+            { title: 'Production tutorial', artist: 'Aster', duration: 600 },
           ],
         },
-      });
-    });
+        (url) => requests.push(url),
+      ),
+    );
     assert.deepEqual(
       (await recommendations.topTracks(seed)).map((song) => song.title),
       ['Evening', 'Night'],
     );
-    assert.equal(requests[0].searchParams.get('method'), 'artist.getTopTracks');
-    assert.equal(requests[0].searchParams.get('artist'), 'Aster');
+    assert.equal(requests[0].searchParams.get('q'), 'Aster');
+    assert.equal(requests[1].pathname, '/artist/7/top');
     await recommendations.topTracks(seed);
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 2);
   } finally {
     store.close();
   }
 });
 
-test('malformed Last.fm envelopes are provider failures and are not negative cached', async () => {
+test('malformed catalog envelopes are provider failures and are not negative cached', async () => {
   const store = new Store(':memory:');
   let calls = 0;
   try {
-    const recommendations = new Recommendations(store, 'synthetic', async () => {
+    const recommendations = new Recommendations(store, async () => {
       calls++;
-      return Response.json(calls === 1 ? {} : { similartracks: { track: [] } });
+      return Response.json(calls === 1 ? {} : { data: [] });
     });
     await assert.rejects(recommendations.similar(seed), /invalid response/);
     assert.deepEqual(await recommendations.similar(seed), []);
     assert.deepEqual(await recommendations.similar(seed), []);
-    assert.equal(calls, 2, 'only the actual empty array is cached');
+    assert.equal(calls, 2, 'only the actual empty list is cached');
   } finally {
     store.close();
   }

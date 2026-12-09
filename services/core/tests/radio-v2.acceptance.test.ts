@@ -4,6 +4,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog, deezerSongs } from './deezer-catalog-fixture.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
 import type { Track } from '../src/types.ts';
 
@@ -68,7 +69,7 @@ test('radio v2: Core and room adapters share the safe original-artist fallback',
 test('radio v2: known recent catalog songs do not consume all hydration slots', async () => {
   const store = new Store(':memory:');
   try {
-    const providers = fixtureRadioOwner(new Providers(store, { LASTFM_API_KEY: 'synthetic' }));
+    const providers = fixtureRadioOwner(new Providers(store, {}));
     const titles = ['Recent One', 'Recent Two', 'Recent Three', 'Recent Four', 'Fresh Evening'];
     const recent = titles
       .slice(0, 4)
@@ -104,14 +105,15 @@ test('radio v2: a successful empty catalog lookup can recover after its short ne
     calls = 0;
   Date.now = () => time;
   try {
-    const recommendations = new Recommendations(store, 'synthetic', async () => {
-      calls++;
-      return Response.json({
-        similartracks: {
-          track: calls === 1 ? [] : [{ name: 'Evening', artist: { name: 'Aster' }, match: '0.9' }],
+    const recommendations = new Recommendations(
+      store,
+      deezerCatalog(seed, {
+        radio: () => {
+          calls++;
+          return deezerSongs(calls === 1 ? [] : [{ title: 'Evening', artist: 'Aster' }]);
         },
-      });
-    });
+      }),
+    );
     assert.deepEqual(await recommendations.similar(seed), []);
     time += 59_000;
     assert.deepEqual(await recommendations.similar(seed), []);
@@ -128,7 +130,7 @@ test('radio v2: a successful empty catalog lookup can recover after its short ne
 test('radio v2: an eligible different artist wins across the complete catalog pool', async () => {
   const store = new Store(':memory:');
   try {
-    const providers = fixtureRadioOwner(new Providers(store, { LASTFM_API_KEY: 'synthetic' }));
+    const providers = fixtureRadioOwner(new Providers(store, {}));
     const original = structuredClone(seed);
     providers.recommendations.similar = async () => [
       { title: 'Familiar Evening', artist: 'Aster', duration: 210 },

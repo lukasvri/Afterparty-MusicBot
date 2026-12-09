@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { selectRadio, RADIO_LIMITS, type RadioInput } from '../src/radio-pipeline.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog } from './deezer-catalog-fixture.ts';
 import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { createRecommendationRanking, favoriteRecording } from '../src/recommendation-ranking.ts';
@@ -323,29 +324,27 @@ test('catalog ranking ignores malformed descriptor fields and copies away untrus
   assert(!JSON.stringify(selected.diagnostic).includes('secret'));
 });
 
-test('Last.fm canonicalizes bounded metadata and deduplicates artist/title identities before caching', async () => {
+test('the catalog canonicalizes bounded metadata and deduplicates artist/title identities before caching', async () => {
   const store = new Store(':memory:');
   let calls = 0;
   try {
-    const recommendations = new Recommendations(store, 'synthetic', async () => {
-      calls++;
-      return Response.json({
-        similartracks: {
-          track: [
-            {
-              name: 'Morning',
-              artist: { name: ' Beryl ' },
-              match: '0.8',
-              nested: { token: 'private' },
-            },
-            { name: 'MÓRNING', artist: 'BERYL', match: 0.9 },
-            { name: 'Bad\nTitle', artist: 'Beryl', match: 0.9 },
-            { name: 'Oversize', artist: 'x'.repeat(201), match: 0.9 },
-            { name: 'Weak', artist: 'Cedar', match: 0.19 },
+    const recommendations = new Recommendations(
+      store,
+      deezerCatalog(
+        seed,
+        {
+          radio: [
+            { title: 'Morning', artist: ' Beryl ', nested: { token: 'private' } } as never,
+            { title: 'MÓRNING', artist: 'BERYL' },
+            { title: 'Bad\nTitle', artist: 'Beryl' },
+            { title: 'Oversize', artist: 'x'.repeat(201) },
           ],
         },
-      });
-    });
+        (url) => {
+          if (url.pathname.endsWith('/radio')) calls++;
+        },
+      ),
+    );
     const first = await recommendations.similar(seed);
     assert.deepEqual(first, [{ title: 'Morning', artist: 'Beryl', duration: 0 }]);
     first[0].artist = 'Changed';
@@ -353,7 +352,7 @@ test('Last.fm canonicalizes bounded metadata and deduplicates artist/title ident
       { title: 'Morning', artist: 'Beryl', duration: 0 },
     ]);
     assert.equal(calls, 1);
-    const cacheKey = 'radio-catalog:v3:' + JSON.stringify(['track.getSimilar', 'Aster', 'Opening']);
+    const cacheKey = 'radio-catalog:v4:' + JSON.stringify(['similar', 'Aster', 'Opening']);
     store.set(cacheKey, {
       at: Date.now(),
       songs: [{ ...song('Beryl', 'Cached'), nested: { token: 'private' } }],

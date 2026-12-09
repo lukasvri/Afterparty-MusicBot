@@ -38,7 +38,7 @@ export const RADIO_LIMITS = Object.freeze({
   candidates: 60,
   videoResults: 12,
 });
-/** Optional song-relationship catalog (Last.fm) and its playable matcher. */
+/** Optional song-relationship catalog (Deezer) and its playable matcher. */
 export type RadioCatalog = Pick<RadioInput, 'similar' | 'topTracks' | 'match'>;
 export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
 type Stage = 'metadata' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';

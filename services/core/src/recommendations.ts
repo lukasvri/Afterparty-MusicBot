@@ -1,6 +1,6 @@
 import type { Track } from './types.ts';
 import type { CatalogSong } from './matching.ts';
-import { normalized } from './matching.ts';
+import { catalogTitle, normalized } from './matching.ts';
 import { radioArtist, radioTitle } from './radio.ts';
 import { copyRadioDescriptor } from './recommendation-ranking.ts';
 import type { Store } from './store.ts';
@@ -9,45 +9,47 @@ const POSITIVE_CACHE_MS = 86400000;
 export const NEGATIVE_RADIO_CACHE_MS = 60000;
 const EXHAUSTED_REFRESH_INTERVAL_MS = 300_000;
 const CATALOG_LIMIT = 15;
-type Method = 'track.getSimilar' | 'artist.getTopTracks';
+type Method = 'similar' | 'top';
 type CatalogCache = { at: number; songs: CatalogSong[]; refreshAt?: number };
-type CatalogItem = { name?: unknown; artist?: { name?: unknown } | string | null; match?: unknown };
+type DeezerTrack = {
+  title?: unknown;
+  duration?: unknown;
+  artist?: { id?: unknown; name?: unknown };
+};
+const DEEZER = 'https://api.deezer.com/';
 
-/** Last.fm supplies discovery metadata only. Playback still requires a safe matched recording. */
+/**
+ * Deezer's public catalog supplies discovery metadata only: the artist radio
+ * mixes the artist with related artists. Playback still requires a safe matched
+ * recording. No account or key is needed.
+ */
 export class Recommendations {
   private store: Store;
-  private key: string;
   private request: typeof fetch;
   private refreshing = false;
-  constructor(store: Store, key: string, request: typeof fetch = fetch) {
+  constructor(store: Store, request: typeof fetch = fetch) {
     this.store = store;
-    this.key = key;
     this.request = request;
-  }
-  get enabled() {
-    return Boolean(this.key);
   }
   async similar(
     seed: Track,
     alreadyKnown?: (song: CatalogSong) => boolean,
   ): Promise<CatalogSong[]> {
-    return this.discover('track.getSimilar', seed, alreadyKnown);
+    return this.discover('similar', seed, alreadyKnown);
   }
   async topTracks(seed: Track): Promise<CatalogSong[]> {
-    return this.discover('artist.getTopTracks', seed);
+    return this.discover('top', seed);
   }
   private async discover(
     method: Method,
     seed: Track,
     alreadyKnown?: (song: CatalogSong) => boolean,
   ): Promise<CatalogSong[]> {
-    if (!this.key) return [];
     const artist = radioArtist(seed),
       title = radioTitle(seed);
-    if (!artist || (method === 'track.getSimilar' && !title)) return [];
+    if (!artist || (method === 'similar' && !title)) return [];
     const cacheKey =
-      'radio-catalog:v3:' +
-      JSON.stringify([method, artist, method === 'track.getSimilar' ? title : '']);
+      'radio-catalog:v4:' + JSON.stringify([method, artist, method === 'similar' ? title : '']);
     const cached = this.store.get<CatalogCache | null>(cacheKey, null);
     const now = Date.now();
     if (
@@ -94,51 +96,53 @@ export class Recommendations {
     this.store.set(cacheKey, { at: Date.now(), songs });
     return songs;
   }
+  private async deezer(path: string, query: Record<string, string> = {}) {
+    const url = new URL(path, DEEZER);
+    url.search = new URLSearchParams(query).toString();
+    const response = await this.request(url, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('Deezer unavailable');
+    const data = (await response.json()) as { error?: unknown; data?: unknown };
+    if (!data || data.error) throw new Error('Deezer unavailable');
+    if (!Array.isArray(data.data)) throw new Error('Deezer invalid response');
+    return data.data.filter(
+      (item): item is DeezerTrack => Boolean(item) && typeof item === 'object',
+    );
+  }
   private async fetchCatalog(
     method: Method,
     artist: string,
     title: string,
   ): Promise<CatalogSong[]> {
-    const url = new URL('https://ws.audioscrobbler.com/2.0/');
-    url.search = new URLSearchParams({
-      method,
-      artist,
-      ...(method === 'track.getSimilar' ? { track: title } : {}),
-      autocorrect: '1',
-      limit: String(CATALOG_LIMIT),
-      api_key: this.key,
-      format: 'json',
-    }).toString();
-    const response = await this.request(url, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error('Last.fm unavailable');
-    const data = (await response.json()) as {
-      error?: unknown;
-      similartracks?: { track?: unknown };
-      toptracks?: { track?: unknown };
-    };
-    if (!data || data.error) throw new Error('Last.fm unavailable');
-    const raw = method === 'track.getSimilar' ? data.similartracks?.track : data.toptracks?.track;
-    if (!Array.isArray(raw)) throw new Error('Last.fm invalid response');
+    // The catalog must know this artist (and, for related songs, this song)
+    // before its relationships can steer radio.
+    const wanted = normalized(artist);
+    const hits = await this.deezer('search', {
+      q: method === 'similar' ? `${artist} ${title}` : artist,
+      limit: '10',
+    });
+    const hit = hits.find(
+      (track) =>
+        typeof track.artist?.name === 'string' &&
+        normalized(track.artist.name) === wanted &&
+        (method === 'top' ||
+          (typeof track.title === 'string' &&
+            normalized(catalogTitle(track.title)) === normalized(catalogTitle(title)))),
+    );
+    const id = hit?.artist?.id;
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return [];
+    const raw = await this.deezer(`artist/${id}/${method === 'similar' ? 'radio' : 'top'}`, {
+      limit: '25',
+    });
     const songs: CatalogSong[] = [],
       identities = new Set<string>();
-    for (const item of raw.slice(0, CATALOG_LIMIT)) {
-      if (!item || typeof item !== 'object') continue;
-      const track = item as CatalogItem;
-      const namedArtist = typeof track.artist === 'string' ? track.artist : track.artist?.name;
-      const candidateArtist =
-        namedArtist === undefined && method === 'artist.getTopTracks' ? artist : namedArtist;
-      const song = copyRadioDescriptor({ title: track.name, artist: candidateArtist, duration: 0 });
-      if (!song) continue;
-      if (method === 'track.getSimilar') {
-        const similarity = Number(track.match);
-        if (
-          !['string', 'number'].includes(typeof track.match) ||
-          !Number.isFinite(similarity) ||
-          similarity < 0.2 ||
-          similarity > 1
-        )
-          continue;
-      } else if (normalized(song.artist) !== normalized(artist)) continue;
+    for (const track of raw) {
+      if (songs.length >= CATALOG_LIMIT) break;
+      const song = copyRadioDescriptor({
+        title: track.title,
+        artist: track.artist?.name,
+        duration: typeof track.duration === 'number' ? track.duration : 0,
+      });
+      if (!song || (method === 'top' && normalized(song.artist) !== wanted)) continue;
       const identity = JSON.stringify([normalized(song.artist), normalized(song.title)]);
       if (identities.has(identity)) continue;
       identities.add(identity);

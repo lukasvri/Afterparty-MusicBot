@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { Recommendations } from '../src/recommendations.ts';
+import { deezerCatalog } from './deezer-catalog-fixture.ts';
 import { rankRadio, radioArtist, canPlayRadioTrack } from '../src/radio.ts';
 import type { Track } from '../src/types.ts';
 
@@ -89,17 +90,12 @@ test('HTTP 200 can yield no catalog songs; an eligible fallback still succeeds',
   const p = fixtureRadioOwner(new Providers(store, {}));
   const named = { ...seed, title: 'Seed Artist - Seed song' };
   let requests = 0;
-  p.recommendations = new Recommendations(store, 'synthetic', async () => {
-    requests++;
-    return Response.json({
-      similartracks: {
-        track: [
-          { name: 'Weak song', artist: { name: 'Other Artist' }, match: '0.01' },
-          { name: 'Tutorial', artist: { name: 'Other Artist' }, match: '0.9' },
-        ],
-      },
-    });
-  });
+  p.recommendations = new Recommendations(
+    store,
+    deezerCatalog(named, { radio: [{ title: 'Tutorial', artist: 'Other Artist' }] }, (url) => {
+      if (url.pathname.endsWith('/radio')) requests++;
+    }),
+  );
   p.recommendations.topTracks = async () => [];
   try {
     assert.deepEqual(await p.recommendations.similar(named), []);
@@ -115,7 +111,7 @@ test('HTTP 200 can yield no catalog songs; an eligible fallback still succeeds',
 
 test('catalog matches can all fail style checks before a positive fallback', async () => {
   const store = new Store(':memory:');
-  const p = fixtureRadioOwner(new Providers(store, { LASTFM_API_KEY: 'synthetic' }));
+  const p = fixtureRadioOwner(new Providers(store, {}));
   p.recommendations.topTracks = async () => [];
   const named = { ...seed, title: 'Seed Artist - Seed song' };
   const matched: string[] = [];
