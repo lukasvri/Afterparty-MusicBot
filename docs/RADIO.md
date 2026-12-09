@@ -196,6 +196,23 @@ its own ID immediately, so a shared fast result does not wait for an unrelated
 slow fallback. Errors and missing IDs leave no retained pending promise, allowing
 a later retry. This does not cache permissions or broaden music relationships.
 
+## Concert radio
+
+A whole set (20 minutes to 6 hours, not a live stream) is followed by another
+set, never by a single song. Core reads the performer from the set title or
+channel, asks Deezer for related artists, and searches YouTube for
+`<artist> live set`. Performers already heard come last. A candidate must be a
+full set by that performer, embeddable, not a reaction or trailer, and pass the
+same AI-content check as songs. The pick carries the server's relation token;
+rooms and the engine accept a set only with it.
+
+Live tests found three catalog problems that are fixed: an upload credits every
+artist ("Kygo & Imagine Dragons") while Deezer names the lead artist; a renamed
+artist ("Karpe Diem", now "Karpe") needs a title-only search; and a genre label
+or copyright-free library upload must not outrank a known related song. Catalog
+songs without an acceptable upload are remembered for the Core run, so the next
+pick tries new ones, and the window holds 50 songs from Deezer's 100-song radio.
+
 ## Seed lifecycle
 
 Discord Core stores the original track in the server's private SQLite state. Browser rooms store it in their private room JSON. Both survive service restart. Queueing a manual song leaves the current original intact until the queued song becomes current; a direct play selection changes it immediately. Pausing, seeking or toggling radio does not change the original. An explicit Core stop clears it.

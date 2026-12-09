@@ -3,6 +3,7 @@ import { normalized, scoreMatch } from './matching.ts';
 import type { PublicTrack, Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
+import { isRadioSet } from './concert-radio.ts';
 import { matchesStationRecording, radioStation, stationSong } from './radio-stations.ts';
 import {
   copyRadioDescriptor,
@@ -28,7 +29,7 @@ import {
 export const RADIO_LIMITS = Object.freeze({
   contentChecks: 4,
   metadata: 12,
-  descriptors: 15,
+  descriptors: 50,
   similarMatches: 3,
   catalogMatches: 4,
   curatedMatches: 3,
@@ -39,8 +40,8 @@ export const RADIO_LIMITS = Object.freeze({
   videoResults: 12,
 });
 /** Optional song-relationship catalog (Deezer) and its playable matcher. */
-export type RadioCatalog = Pick<RadioInput, 'similar' | 'topTracks' | 'match'>;
-export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
+export type RadioCatalog = Pick<RadioInput, 'similar' | 'topTracks' | 'match' | 'concert'>;
+export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist' | 'concert';
 type Stage = 'metadata' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
 type StageResult = 'unavailable' | 'skipped' | 'selected' | 'empty' | 'filtered' | 'failed';
 type Rejection =
@@ -75,8 +76,12 @@ export type RadioInput = {
   similar?: (seed: Track, alreadyKnown: (song: CatalogSong) => boolean) => Promise<CatalogSong[]>;
   topTracks?: (seed: Track) => Promise<CatalogSong[]>;
   match?: (song: CatalogSong) => Promise<Track>;
+  /** Follows a whole DJ set or festival show with a set by a related performer. */
+  concert?: (seed: Track, recent: PublicTrack[], excluded: string[]) => Promise<Track | null>;
   favorites?: string[];
   favoriteRecordings?: FavoriteRecording[];
+  /** Catalog songs that found no acceptable upload; skipped so later picks try new songs. */
+  unplayableSongs?: Set<string>;
   diagnose?: (diagnostic: RadioDiagnostic) => void;
   verifyContent?: RadioContentVerifier;
 };
@@ -121,8 +126,76 @@ async function uploaderArtistSeed(
   }
 }
 
+function emptyDiagnostic(seed: Track): RadioDiagnostic {
+  return {
+    version: 2,
+    outcome: 'empty',
+    seedGenre: radioGenre(seed),
+    artistKnown: Boolean(radioArtist(seed)),
+    musicVideo: 'skipped',
+    videoSearches: 0,
+    videoCandidates: 0,
+    metadata: 'unchanged',
+    searches: 0,
+    failedSearches: 0,
+    contentChecks: 0,
+    contentUnavailable: 0,
+    candidates: 0,
+    catalogMatches: 0,
+    curatedSearches: 0,
+    failedCatalogMatches: 0,
+    source: null,
+    stages: {
+      metadata: 'skipped',
+      catalog: 'unavailable',
+      'artist-catalog': 'unavailable',
+      curated: 'unavailable',
+      genre: 'skipped',
+      artist: 'skipped',
+    },
+    rejected: {
+      content: 0,
+      visibility: 0,
+      style: 0,
+      relationship: 0,
+      excluded: 0,
+      recording: 0,
+      'catalog-match': 0,
+    },
+  };
+}
+
+/** A set is followed by another whole set, never by a single song. */
+async function selectSet(input: RadioInput): Promise<RadioSelection> {
+  const diagnostic = emptyDiagnostic(input.seed);
+  let track: Track | null = null,
+    error: unknown;
+  if (input.concert && !input.seed.aiGenerated && input.seed.music !== false)
+    try {
+      track = await input.concert(input.seed, input.recent, input.excluded);
+    } catch (caught) {
+      error = caught;
+      diagnostic.outcome = 'provider-error';
+    }
+  diagnostic.source = track ? 'concert' : null;
+  if (track) diagnostic.outcome = 'selected';
+  input.diagnose?.(diagnostic);
+  return {
+    track,
+    source: diagnostic.source,
+    diagnostic,
+    ...(error === undefined ? {} : { error }),
+  };
+}
+
+const copyrightFree = (track: Track) =>
+  /\b(?:ncs|nocopyrightsounds|(?:no|free)[\s-]copyright|copyright[\s-]free|royalty[\s-]free)\b/i.test(
+    `${track.title} ${track.artist}`,
+  );
+
 /** Platform-neutral discovery and policy. No state writes, clocks or provider credentials. */
 export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
+  if (isRadioSet(input.seed)) return selectSet(input);
   let original = input.seed;
   if (
     !radioArtist(original) &&
@@ -270,6 +343,15 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     if (input.requireEmbeddable && ((track.source ?? 'youtube') !== 'youtube' || !track.embeddable))
       return reject('visibility');
     if (!radioStyleCompatible(seed, track)) return reject('style');
+    // Copyright-free library music only follows a seed from that library.
+    if (copyrightFree(track) && !copyrightFree(original)) return reject('style');
+    // A genre search also finds songs merely named after the genre ("Hip Hop").
+    if (
+      source === 'genre' &&
+      !related &&
+      normalized(radioTitle(track)) === normalized(radioDiscoveryGenre(seed) ?? '')
+    )
+      return reject('relationship');
     const member = station ? stationSong(station, track) : undefined;
     if (member && knownStationSongs.has(member)) return reject('recording');
     // A recognized recording must not fall back to arbitrary videos by its artist.
@@ -334,7 +416,13 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       if (source === 'artist-catalog' && normalized(song.artist) !== normalized(artist))
         return false;
       const key = descriptorKey(song);
-      if (descriptors.has(key) || localDescriptors.has(key) || knownDescriptor(song)) return false;
+      if (
+        descriptors.has(key) ||
+        localDescriptors.has(key) ||
+        input.unplayableSongs?.has(key) ||
+        knownDescriptor(song)
+      )
+        return false;
       localDescriptors.add(key);
       return true;
     });
@@ -362,9 +450,15 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
         };
         if (scoreMatch(song, raw) < 0.85 || !sameRadioRecording(expected, raw)) {
           reject('catalog-match');
+          input.unplayableSongs?.add(descriptorKey(song));
           continue;
         }
-        admit(matched, source, source === 'catalog');
+        // Only a content rejection is the same for every seed. Style, visibility,
+        // artist spacing and recent plays depend on the seed or the session.
+        const lasting = () => diagnostic.rejected.content;
+        const before = lasting();
+        if (!admit(matched, source, source === 'catalog') && lasting() > before)
+          input.unplayableSongs?.add(descriptorKey(song));
       } catch (error) {
         lastError = error;
         diagnostic.failedCatalogMatches++;

@@ -97,3 +97,19 @@ test('promotional brackets cannot erase a semantic remix or tutorial qualifier',
     assert.equal(rankMusicSearch('Janji Heroes Tonight', [version, original])[0].id, original.id);
   }
 });
+
+test('a concert search prefers the full set over short clips from the same show', () => {
+  const ranked = rankMusicSearch('anyma sphere', [
+    track('clip0000001', 'Anyma - Neo-Consciousness [Live at Sphere Las Vegas]', 'Anyma', {
+      duration: 190,
+    }),
+    track('fullset0001', 'Anyma at The Sphere', 'Anyma', { duration: 6240 }),
+  ]);
+  assert.equal(ranked[0].id, 'fullset0001');
+  // An ordinary song search is unchanged by duration.
+  const song = rankMusicSearch('Janji Heroes Tonight', [
+    track('song0000001', 'Janji - Heroes Tonight (Official Audio)', 'Janji', { duration: 200 }),
+    track('long0000001', 'Janji - Heroes Tonight 1 hour', 'Janji', { duration: 3600 }),
+  ]);
+  assert.equal(song[0].id, 'song0000001');
+});

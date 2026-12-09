@@ -23,7 +23,7 @@ export type GameView = {
 };
 const validCount = (value: unknown, minimum: number, maximum: number) =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
-export const validGame = (game: GuessPublicState) =>
+const validGame = (game: GuessPublicState) =>
   game &&
   ['room', 'guild'].includes(game.scope) &&
   typeof game.scopeId === 'string' &&

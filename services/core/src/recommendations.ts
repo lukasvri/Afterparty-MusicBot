@@ -7,12 +7,15 @@ import { deezerSong } from './deezer.ts';
 import type { Store } from './store.ts';
 
 const POSITIVE_CACHE_MS = 86400000;
-export const NEGATIVE_RADIO_CACHE_MS = 60000;
+const NEGATIVE_RADIO_CACHE_MS = 60000;
 const EXHAUSTED_REFRESH_INTERVAL_MS = 300_000;
-const CATALOG_LIMIT = 15;
+// Deezer's artist radio holds up to 100 songs; 50 keeps a long session varied.
+const CATALOG_LIMIT = 50;
 type Method = 'similar' | 'top';
 type CatalogCache = { at: number; songs: CatalogSong[]; refreshAt?: number };
 type DeezerTrack = {
+  id?: unknown;
+  name?: unknown;
   title?: unknown;
   duration?: unknown;
   artist?: { id?: unknown; name?: unknown };
@@ -40,6 +43,34 @@ export class Recommendations {
   }
   async topTracks(seed: Track): Promise<CatalogSong[]> {
     return this.discover('top', seed);
+  }
+  /**
+   * The first of the given names that Deezer knows as an artist, with up to 20
+   * related artists. Used to follow a DJ set with sets by similar performers.
+   */
+  async relatedPerformers(names: string[]): Promise<{ artist: string; related: string[] } | null> {
+    const cacheKey = 'radio-performers:v1:' + JSON.stringify(names);
+    const cached = this.store.get<{
+      at: number;
+      value: { artist: string; related: string[] } | null;
+    } | null>(cacheKey, null);
+    if (cached && Date.now() - cached.at < POSITIVE_CACHE_MS) return cached.value;
+    let value: { artist: string; related: string[] } | null = null;
+    for (const name of names.slice(0, 4)) {
+      const wanted = normalized(name);
+      if (!wanted) continue;
+      const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
+        (item) => typeof item.name === 'string' && normalized(item.name) === wanted,
+      );
+      if (typeof found?.id !== 'number' || !Number.isSafeInteger(found.id)) continue;
+      const related = (await this.deezer(`artist/${found.id}/related`, { limit: '20' }))
+        .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
+        .filter((item) => item && item.length <= 100);
+      value = { artist: found.name as string, related };
+      break;
+    }
+    this.store.set(cacheKey, { at: Date.now(), value });
+    return value;
   }
   private async discover(
     method: Method,
@@ -117,22 +148,35 @@ export class Recommendations {
     // The catalog must know this artist (and, for related songs, this song)
     // before its relationships can steer radio.
     const wanted = normalized(artist);
-    const hits = await this.deezer('search', {
-      q: method === 'similar' ? `${artist} ${title}` : artist,
-      limit: '10',
-    });
-    const hit = hits.find(
-      (track) =>
-        typeof track.artist?.name === 'string' &&
-        normalized(track.artist.name) === wanted &&
-        (method === 'top' ||
-          (typeof track.title === 'string' &&
-            normalized(catalogTitle(track.title)) === normalized(catalogTitle(title)))),
-    );
+    // A confirmed song may credit more artists or an older name ("Karpe Diem"
+    // is "Karpe" on Deezer); without a title to confirm, the artist must be exact.
+    const sameArtist = (name: string) => {
+      const found = normalized(name);
+      return (
+        found === wanted ||
+        (method === 'similar' &&
+          Boolean(found) &&
+          (wanted.startsWith(found + ' ') || found.startsWith(wanted + ' ')))
+      );
+    };
+    const confirmed = (hits: DeezerTrack[]) =>
+      hits.find(
+        (track) =>
+          typeof track.artist?.name === 'string' &&
+          sameArtist(track.artist.name) &&
+          (method === 'top' ||
+            (typeof track.title === 'string' &&
+              normalized(catalogTitle(track.title)) === normalized(catalogTitle(title)))),
+      );
+    const search = (q: string) => this.deezer('search', { q, limit: '10' });
+    let hit = confirmed(await search(method === 'similar' ? `${artist} ${title}` : artist));
+    // Deezer matches every query word, so an old or longer artist name finds
+    // nothing; the title alone still has to confirm the artist.
+    if (!hit && method === 'similar') hit = confirmed(await search(title));
     const id = hit?.artist?.id;
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return [];
     const raw = await this.deezer(`artist/${id}/${method === 'similar' ? 'radio' : 'top'}`, {
-      limit: '25',
+      limit: method === 'similar' ? '100' : '25',
     });
     const songs: CatalogSong[] = [],
       identities = new Set<string>();

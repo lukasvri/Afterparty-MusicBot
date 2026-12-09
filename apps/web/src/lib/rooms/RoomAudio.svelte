@@ -499,7 +499,7 @@
       }
       nativePending = null;
       if (confirmedSeek) {
-        correction.reset();
+        correction.forget();
         correctedAt = performance.now();
         settleUntil = correctedAt + syncRecoveryMs(syncMode);
         force = false;
@@ -524,7 +524,7 @@
     // and then seeking while YouTube opens the source can stall the start.
     const startFromCue = audible && !lastPlaying && (playerState === 5 || playerState === -1);
     if (loaded !== key || startFromCue) {
-      correction.reset();
+      correction.forget();
       correctedAt = -Infinity;
       alignAfterStart = audible ? key : '';
       const replaced = loadedSource !== source;
@@ -781,7 +781,7 @@
     nativePending = null;
     queuedNative = [];
     native.reset('');
-    correction.reset();
+    correction.forget();
     correctedAt = -Infinity;
     settleUntil = 0;
     bufferingAt = null;

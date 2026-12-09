@@ -5,7 +5,7 @@ import {adminState} from './discord-auth';
 import {constantEqual} from './password';
 import type {Video,DiscordState} from './types';
 import {CORE_PRESENCE_CAPABILITY, CORE_PRESENCE_DEADLINE_MS, BRIDGE_RECONCILIATION_REQUIRED, sameBridgeIntent, validBridgeIntent, validBridgeCheckpoint} from '../services/core/src/bridge-checkpoint.ts';
-export const botActions=['pause','resume','skip','stop','shuffle','clear','volume','seek','enqueue'] as const;
+const botActions=['pause','resume','skip','stop','shuffle','clear','volume','seek','enqueue'] as const;
 // Static SQL only. Guild, default mapping and target room protect the same
 // authority boundary in every atomic state-write and command-claim statement.
 const authorityRoomScope = "(guild_id IS ? OR (? IS NULL AND code='DISCORD1') OR code=?)";

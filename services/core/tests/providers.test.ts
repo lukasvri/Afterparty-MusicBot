@@ -1431,14 +1431,15 @@ test('the Deezer catalog searches for a Topic track by its actual artist and tit
   const t = setup();
   try {
     for (const title of ['Example Song', 'Example Song - Remastered']) {
-      let queried = '';
+      const queried: string[] = [];
       const r = new Recommendations(t.store, async (url: Parameters<typeof fetch>[0]) => {
         const parsed = new URL(String(url));
-        if (parsed.pathname === '/search') queried = parsed.searchParams.get('q') ?? '';
+        if (parsed.pathname === '/search') queried.push(parsed.searchParams.get('q') ?? '');
         return Response.json({ data: [] });
       });
       assert.deepEqual(await r.similar(track(title)), []);
-      assert.equal(queried, `Artist ${title}`);
+      // Deezer needs every query word, so a miss retries with the title alone.
+      assert.deepEqual(queried, [`Artist ${title}`, title]);
     }
   } finally {
     t.close();
@@ -1459,7 +1460,7 @@ test('the Deezer catalog ignores a song it cannot confirm for the seed artist', 
       });
     });
     assert.deepEqual(await r.similar(track('Example Song')), []);
-    assert.deepEqual(requests, ['/search'], 'no radio list for an unconfirmed song');
+    assert.deepEqual(requests, ['/search', '/search'], 'no radio list for an unconfirmed song');
   } finally {
     t.close();
   }

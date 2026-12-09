@@ -164,8 +164,12 @@ export function createRecommendationRanking(
       return ordered;
     },
     compare(a: Candidate, b: Candidate): number {
+      // Catalog relationships outrank a genre label: any upload can tag itself
+      // "Tropical House", so a label alone cannot beat a known related song.
       const quality = (item: Candidate) =>
-        genre && radioGenre(item.track) === genre ? 5 : item.themeMatch ? 4 : item.related ? 3 : 2;
+        (item.themeMatch ? 4 : 0) +
+        (item.related ? 2 : 0) +
+        (genre && radioGenre(item.track) === genre ? 1 : 0);
       const official = (track: Track) =>
         /\b(official audio|official music video|provided to youtube)\b/i.test(track.title) ||
         /Topic$|VEVO$/i.test(track.artist);

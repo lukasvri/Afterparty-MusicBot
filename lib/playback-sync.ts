@@ -32,8 +32,9 @@ export function sharedSeekPosition(room:Pick<Room,'current'|'mode'>,position:num
  return room.mode==='discord'||!room.current?shared:roomSeekPosition(shared,room.current.duration);
 }
 export type SyncMode='stable'|'precise';
-export const DEFAULT_SYNC_MODE:SyncMode='stable';
-export function readSyncMode(saved:string|null):SyncMode{return saved==='precise'?'precise':DEFAULT_SYNC_MODE;}
+// Concerts are watched together, so the shared clock wins over buffer comfort by default.
+export const DEFAULT_SYNC_MODE:SyncMode='precise';
+export function readSyncMode(saved:string|null):SyncMode{return saved==='stable'?'stable':DEFAULT_SYNC_MODE;}
 export function syncRecoveryMs(mode:SyncMode){return mode==='precise'?2000:4000;}
 export function roomPollMs(hidden:boolean){return hidden?4000:1000;}
 export function shouldCorrect(position:number,current:number,now:number,lastCorrection:number,force=false,mode:SyncMode=DEFAULT_SYNC_MODE){
@@ -42,21 +43,28 @@ export function shouldCorrect(position:number,current:number,now:number,lastCorr
  return Number.isFinite(current)&&(force||now-lastCorrection>=interval)&&Math.abs(position-current)>(force ? .15 : tolerance);
 }
 /** One delayed iframe reading must not discard a healthy video buffer.
- * Manual transport stays immediate; smaller automatic drift must persist. */
+ * Manual transport stays immediate; smaller automatic drift must persist.
+ * A player that keeps returning to the same small lag after each seek (a fixed
+ * iframe delay) is corrected less and less often instead of every few seconds. */
 export function createPlaybackCorrection() {
   let candidate: {direction: number; since: number; last: number; mode: SyncMode} | null = null;
-  const reset = () => { candidate = null; };
+  let repeated: {drift: number; streak: number} | null = null;
+  const settle = () => { candidate = null; };
   return {
-    reset,
+    /** Retire transient drift evidence, for example while the player buffers after a seek. */
+    reset() { candidate = null; },
+    /** Also forget the repeated-lag backoff: a new source or an explicit user seek. */
+    forget() { candidate = null; repeated = null; },
     shouldCorrect(position: number, current: number, now: number, lastCorrection: number, force = false, mode: SyncMode = DEFAULT_SYNC_MODE) {
       if (!Number.isFinite(position) || !Number.isFinite(now) ||
           !shouldCorrect(position, current, now, lastCorrection, force, mode)) {
-        reset();
+        settle();
         return false;
       }
       const drift = position - current;
       if (force || Math.abs(drift) >= (mode === 'precise' ? 2.5 : 4)) {
-        reset();
+        candidate = null;
+        repeated = null;
         return true;
       }
       const direction = Math.sign(drift);
@@ -67,7 +75,10 @@ export function createPlaybackCorrection() {
         candidate.last = now;
       }
       if (now - candidate.since < (mode === 'precise' ? 750 : 1500)) return false;
-      reset();
+      const same = repeated !== null && Math.sign(repeated.drift) === direction && Math.abs(repeated.drift - drift) < .5;
+      if (same && now - lastCorrection < Math.min(60000, 3000 * 2 ** repeated!.streak)) return false;
+      repeated = {drift, streak: same ? repeated!.streak + 1 : 0};
+      settle();
       return true;
     },
   };

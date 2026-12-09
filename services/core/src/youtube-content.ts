@@ -192,5 +192,5 @@ export class YouTubeContent {
     }
   }
 }
-export const youtubeContent = new YouTubeContent();
+const youtubeContent = new YouTubeContent();
 export const verifyRadioContent: RadioContentVerifier = (track) => youtubeContent.check(track);

@@ -210,19 +210,20 @@ test('curated lookups share the four-operation catalog budget rather than adding
   assert.equal(selected.diagnostic.catalogMatches, RADIO_LIMITS.catalogMatches);
 });
 
-test('explicit matching genre outranks unknown catalog metadata and unknown curated genre without bypassing conflicts', async () => {
+test('a catalog-related song outranks a genre label, and a matching genre outranks unknown curated genre without bypassing conflicts', async () => {
   const seed = track('Aster', 'Opening', { genres: ['deep house'] });
   const exact = track('Aster', 'Exact Theme', { genres: ['deep house'] });
+  const related = track('Beryl', 'Unknown Theme');
   const selected = await selectRadio({
     ...defaults(seed, {
       search: async () => [exact],
       similar: async () => [{ artist: 'Beryl', title: 'Unknown Theme', duration: 210 }],
-      match: async () => track('Beryl', 'Unknown Theme'),
-      favorites: ['Beryl - Unknown Theme'],
+      match: async () => related,
     }),
     verifyContent: fixtureRadioContent,
   });
-  assert.equal(selected.track?.id, exact.id);
+  // Any upload can label itself with the seed's genre; a catalog relation is evidence.
+  assert.equal(selected.track?.id, related.id);
   const namedSeed = janji();
   namedSeed.genres = ['deep house'];
   const f = discovery(namedSeed);

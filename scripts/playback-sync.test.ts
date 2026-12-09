@@ -29,21 +29,23 @@ test('automatic sync leaves a paused, cued or ended provider alone while a local
 });
 test('recovery gets a settling period but host pause and manual sync are immediate',()=>{assert.equal(canCorrectPlayback(1,true,1000,5000),false);assert.equal(canCorrectPlayback(1,true,5000,5000),true);assert.equal(canCorrectPlayback(2,false,1000,5000),true);assert.equal(canCorrectPlayback(1,true,1000,5000,true),true);});
 
-test('stable sync is the default while an explicit precise choice is retained',()=>{assert.equal(readSyncMode(null),'stable');assert.equal(readSyncMode('invalid'),'stable');assert.equal(readSyncMode('precise'),'precise');assert.equal(readSyncMode('stable'),'stable');assert.equal(shouldCorrect(50,49,3000,0),false);assert.equal(shouldCorrect(50,49,3000,0,false,'precise'),true);});
+test('precise sync is the default while an explicit stable choice is retained',()=>{assert.equal(readSyncMode(null),'precise');assert.equal(readSyncMode('invalid'),'precise');assert.equal(readSyncMode('precise'),'precise');assert.equal(readSyncMode('stable'),'stable');assert.equal(shouldCorrect(50,49,3000,0),true);assert.equal(shouldCorrect(50,49,3000,0,false,'stable'),false);assert.equal(shouldCorrect(50,49,3000,0,false,'precise'),true);});
 test('precise recovery is quicker without eliminating the buffering guard',()=>{assert.equal(syncRecoveryMs('precise'),2000);assert.equal(syncRecoveryMs('stable'),4000);assert.equal(canCorrectPlayback(1,true,1000,syncRecoveryMs('precise')),false);assert.equal(canCorrectPlayback(3,true,2000,syncRecoveryMs('precise')),false);});
 
-test('the default avoids repeated seeks for a normally progressing subsecond offset',()=>{
+test('a fixed subsecond iframe lag is corrected less and less often',()=>{
  const stable=createPlaybackCorrection(),precise=createPlaybackCorrection();
  let stableAt=-Infinity,preciseAt=-Infinity,stableSeeks=0,preciseSeeks=0;
  for(let now=0;now<=60000;now+=250){
   const target=50+now/1000,current=target-.8;
-  if(stable.shouldCorrect(target,current,now,stableAt)){stableSeeks++;stableAt=now;}
-  if(precise.shouldCorrect(target,current,now,preciseAt,false,'precise')){preciseSeeks++;preciseAt=now;}
+  if(stable.shouldCorrect(target,current,now,stableAt,false,'stable')){stableSeeks++;stableAt=now;}
+  if(precise.shouldCorrect(target,current,now,preciseAt)){preciseSeeks++;preciseAt=now;}
  }
- assert.equal(stableSeeks,0,'normal subsecond iframe lag does not repeatedly discard the buffer');
- assert(preciseSeeks>=10,'the reported repeated-seek behavior remains reproducible in explicit precise mode');
- assert.equal(stable.shouldCorrect(100,90,70000,stableAt),true,'large drift still receives immediate correction');
- assert.equal(stable.shouldCorrect(100,99.7,70000,stableAt,true),true,'explicit sync remains immediate');
+ assert.equal(stableSeeks,0,'normal subsecond iframe lag does not repeatedly discard the buffer in stable mode');
+ assert(preciseSeeks>=2&&preciseSeeks<=5,`precise mode backs off a lag that every seek leaves behind (${preciseSeeks})`);
+ assert.equal(precise.shouldCorrect(100,98.4,62500,preciseAt),false,'a new small drift still has to persist');
+ assert.equal(precise.shouldCorrect(100,98.4,63300,preciseAt),true,'a different drift is corrected without waiting for the backoff');
+ assert.equal(precise.shouldCorrect(100,90,70000,preciseAt),true,'large drift still receives immediate correction');
+ assert.equal(precise.shouldCorrect(100,99.7,70000,preciseAt,true),true,'explicit sync remains immediate');
 });
 test('visible rooms update every second and hidden rooms conserve requests',()=>{assert.equal(roomPollMs(false),1000);assert.equal(roomPollMs(true),4000);});
 
@@ -220,4 +222,16 @@ test('a known held sample age preserves the actual remaining lease beyond the RT
  assert.equal(next.syncValidForMs,100);
  assert.equal(next.position,46.9);
  assert.equal(playbackTarget(next,1000,1101).playing,false);
+});
+test('seek-induced buffering keeps the repeated-lag backoff; a new source forgets it',()=>{
+ const correction=createPlaybackCorrection();
+ let at=-Infinity,seeks=0;
+ for(let now=0;now<=60000;now+=250){
+  const target=50+now/1000;
+  if(correction.shouldCorrect(target,target-.8,now,at)){seeks++;at=now;correction.reset();}
+ }
+ assert(seeks<=5,`buffering after each seek does not restart the backoff (${seeks})`);
+ correction.forget();
+ assert.equal(correction.shouldCorrect(200,199.2,70000,at),false);
+ assert.equal(correction.shouldCorrect(200.75,199.95,70750,at),true,'a new source is corrected without the old backoff');
 });
