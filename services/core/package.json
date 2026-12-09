@@ -13,7 +13,7 @@
     "check": "tsc --noEmit",
     "format": "prettier --write \"{src,tests,benchmarks}/**/*.ts\"",
     "format:check": "prettier --check \"{src,tests,benchmarks}/**/*.ts\"",
-    "test": "node --test --test-concurrency=1 --test-timeout=30000 tests/*.test.ts"
+    "test": "node --import ./tests/offline-catalog.ts --test --test-concurrency=1 --test-timeout=30000 tests/*.test.ts"
   },
   "dependencies": {
     "discord.js": "14.28.1",

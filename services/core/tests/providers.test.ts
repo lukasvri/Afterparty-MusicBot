@@ -1403,6 +1403,30 @@ test('concert radio falls back past incompatible recommendations to an embeddabl
   }
 });
 
+test('the Deezer catalog keeps a separate version label on a related song', async () => {
+  const t = setup();
+  try {
+    const seed = { ...track(), catalog: source };
+    const r = new Recommendations(
+      t.store,
+      deezerCatalog(seed, {
+        radio: [
+          { title: 'Alive', title_version: '(Live)', artist: 'Other Artist' },
+          { title: 'Morning (Remix)', title_version: '(Remix)', artist: 'Other Artist' },
+        ],
+      }),
+    );
+    // The live version keeps its label, so radio's live filter drops it instead
+    // of searching for the studio song "Alive".
+    assert.deepEqual(
+      (await r.similar(seed)).map((song) => song.title),
+      ['Morning (Remix)'],
+    );
+  } finally {
+    t.close();
+  }
+});
+
 test('the Deezer catalog searches for a Topic track by its actual artist and title', async () => {
   const t = setup();
   try {

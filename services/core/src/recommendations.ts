@@ -3,6 +3,7 @@ import type { CatalogSong } from './matching.ts';
 import { catalogTitle, normalized } from './matching.ts';
 import { radioArtist, radioTitle } from './radio.ts';
 import { copyRadioDescriptor } from './recommendation-ranking.ts';
+import { deezerSong } from './deezer.ts';
 import type { Store } from './store.ts';
 
 const POSITIVE_CACHE_MS = 86400000;
@@ -137,11 +138,9 @@ export class Recommendations {
       identities = new Set<string>();
     for (const track of raw) {
       if (songs.length >= CATALOG_LIMIT) break;
-      const song = copyRadioDescriptor({
-        title: track.title,
-        artist: track.artist?.name,
-        duration: typeof track.duration === 'number' ? track.duration : 0,
-      });
+      // Deezer can keep a version such as (Live) in a separate field.
+      const parsed = deezerSong(track);
+      const song = parsed && copyRadioDescriptor(parsed);
       if (!song || (method === 'top' && normalized(song.artist) !== wanted)) continue;
       const identity = JSON.stringify([normalized(song.artist), normalized(song.title)]);
       if (identities.has(identity)) continue;

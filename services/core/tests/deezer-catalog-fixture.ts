@@ -1,14 +1,26 @@
 import { radioArtist, radioTitle } from '../src/radio.ts';
 import type { Track } from '../src/types.ts';
 
-type Song = { title?: unknown; artist?: unknown; duration?: unknown } | null;
+type Song = {
+  title?: unknown;
+  title_version?: unknown;
+  artist?: unknown;
+  duration?: unknown;
+} | null;
 type List = Song[] | ((url: URL) => Response | Promise<Response>);
 
 /** A Deezer track list as the public API returns it. */
 export const deezerSongs = (songs: Song[]) =>
   Response.json({
-    data: songs.map((song) =>
-      song && typeof song.artist === 'string' ? { ...song, artist: { name: song.artist } } : song,
+    data: songs.map((song, index) =>
+      song
+        ? {
+            id: index + 1,
+            duration: 200,
+            ...song,
+            artist: typeof song.artist === 'string' ? { name: song.artist } : song.artist,
+          }
+        : song,
     ),
   });
 

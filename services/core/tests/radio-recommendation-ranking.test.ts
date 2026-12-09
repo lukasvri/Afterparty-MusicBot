@@ -346,10 +346,10 @@ test('the catalog canonicalizes bounded metadata and deduplicates artist/title i
       ),
     );
     const first = await recommendations.similar(seed);
-    assert.deepEqual(first, [{ title: 'Morning', artist: 'Beryl', duration: 0 }]);
+    assert.deepEqual(first, [{ title: 'Morning', artist: 'Beryl', duration: 200 }]);
     first[0].artist = 'Changed';
     assert.deepEqual(await recommendations.similar(seed), [
-      { title: 'Morning', artist: 'Beryl', duration: 0 },
+      { title: 'Morning', artist: 'Beryl', duration: 200 },
     ]);
     assert.equal(calls, 1);
     const cacheKey = 'radio-catalog:v4:' + JSON.stringify(['similar', 'Aster', 'Opening']);
@@ -364,7 +364,7 @@ test('the catalog canonicalizes bounded metadata and deduplicates artist/title i
       songs: [{ ...song('Beryl', 'Cached'), artist: 'Bad\nArtist' }],
     });
     assert.deepEqual(await recommendations.similar(seed), [
-      { title: 'Morning', artist: 'Beryl', duration: 0 },
+      { title: 'Morning', artist: 'Beryl', duration: 200 },
     ]);
     assert.equal(calls, 2);
   } finally {
