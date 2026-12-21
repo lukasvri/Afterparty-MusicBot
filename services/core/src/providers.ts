@@ -183,6 +183,10 @@ type RetainedStreamSource = { at: number; source: StreamSource; forStartup?: tru
 export type PlaybackSourceMode = 'standard' | 'startup' | 'seek' | 'skip';
 const STREAM_SOURCE_TTL_MS = 5 * 60_000;
 const FAST_YOUTUBE_SOURCE_MS = 4_000;
+const RADIO_MIX_SONGS = 40;
+const RADIO_MIX_DETAILS = 15;
+const RADIO_MIX_DEADLINE_MS = 15_000;
+const RADIO_MIX_CACHE_MS = 24 * 3600_000;
 const FAST_YOUTUBE_FAILURES = 3;
 const FAST_YOUTUBE_PAUSE_MS = 10 * 60_000;
 const DIRECT_START_LOOKUP_MS = 6_000;
@@ -1191,9 +1195,64 @@ export class Providers {
     if (timing) onTiming?.(timing);
     return source;
   }
+  /**
+   * One flat lookup of YouTube Music's mix replaces several searches per pick.
+   * Searches cost 100 units of a 10,000 unit daily API quota; a busy evening
+   * used it up and left radio with only the seed's own artist.
+   */
+  private async youtubeMix(seed: Track, eligible: (entry: Track) => boolean): Promise<Track[]> {
+    if ((seed.source ?? 'youtube') !== 'youtube' || !/^[\w-]{11}$/.test(seed.id)) return [];
+    const key = 'radio-mix:v1:' + seed.id;
+    const cached = this.store.get<{ at: number; entries: Track[] } | null>(key, null);
+    let entries = cached && Date.now() - cached.at < RADIO_MIX_CACHE_MS ? cached.entries : null;
+    if (!entries) {
+      const data = await this.extract(
+        [
+          '--flat-playlist',
+          '--dump-single-json',
+          '--skip-download',
+          '--playlist-end',
+          String(RADIO_MIX_SONGS),
+          `https://music.youtube.com/watch?v=${seed.id}&list=RDAMVM${seed.id}`,
+        ],
+        AbortSignal.timeout(RADIO_MIX_DEADLINE_MS),
+        false,
+        'metadata',
+      );
+      const seen = new Set([seed.id]);
+      entries = [];
+      for (const raw of data.entries ?? []) {
+        const entry = importObject(raw);
+        const id = entry?.id;
+        if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id) || seen.has(id)) continue;
+        if (typeof entry?.title !== 'string' || unavailablePlaylistEntry(entry)) continue;
+        seen.add(id);
+        const artist = entry.channel ?? entry.uploader;
+        entries.push({
+          id,
+          entryId: id,
+          title: entry.title,
+          artist: typeof artist === 'string' ? artist : '',
+          duration: Number(entry.duration) || 0,
+          image: '',
+          live: false,
+          embeddable: true,
+          source: 'youtube',
+        });
+      }
+      // An empty mix may only be a passing answer, so it is asked for again.
+      if (entries.length) this.store.set(key, { at: Date.now(), entries });
+    }
+    const ids = entries
+      .filter(eligible)
+      .slice(0, RADIO_MIX_DETAILS)
+      .map((entry) => entry.id);
+    return ids.length ? this.video(ids, true) : [];
+  }
   /** Related-song discovery shared by Discord radio and website rooms. */
   radioCatalog(): RadioCatalog {
     return {
+      mix: (original, eligible) => this.youtubeMix(original, eligible),
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
       match: (song) => this.matchSong(song, true),
@@ -1350,9 +1409,11 @@ export class Providers {
       result.source === 'artist-catalog' ||
       result.source === 'concert'
         ? 'deezer'
-        : soundcloud
-          ? 'soundcloud'
-          : 'artist';
+        : result.source === 'mix'
+          ? 'youtube'
+          : soundcloud
+            ? 'soundcloud'
+            : 'artist';
     if (result.error) throw result.error;
     return result.track;
   }
