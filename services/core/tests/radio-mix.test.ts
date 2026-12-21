@@ -62,8 +62,11 @@ test('a good mix is enough: no catalog lookups and no discovery searches', async
     assert.equal(result.source, 'mix');
     assert.equal(result.track?.radioRelatedTo, seed.id);
     assert(
-      searches.every((query) => /"/.test(query)),
-      'an open discovery search was used',
+      // Only the seed's genre and the pick's music video may still be looked up.
+      searches.every(
+        (query) => query === 'Aster "Opening"' || / official music video$/.test(query),
+      ) && searches.length <= 2,
+      searches.join(', '),
     );
     recent.push(result.track!);
   }
@@ -156,6 +159,52 @@ test('the provider loads a mix once, then details for a few unheard songs only',
     assert.deepEqual(await mix({ ...seed, source: 'soundcloud' }, () => true), []);
     assert.deepEqual(await mix(seed, () => false), []);
     assert.equal(lookups, 1);
+  } finally {
+    store.close();
+  }
+});
+
+test('a room and a Discord radio remember rejected mix songs separately', async () => {
+  const unplayableSongs = new Set<string>();
+  const hidden = songs.map((track) => ({ ...track, embeddable: false }));
+  const offered: number[] = [];
+  const shared = (requireEmbeddable: boolean) =>
+    input({
+      requireEmbeddable,
+      unplayableSongs,
+      mix: async (_seed, eligible) => {
+        const passed = hidden.filter(eligible);
+        offered.push(passed.length);
+        return passed;
+      },
+    });
+  assert.equal((await selectRadio(shared(true))).track, null);
+  assert.equal((await selectRadio(shared(false))).source, 'mix');
+  assert.deepEqual(offered, [songs.length, songs.length]);
+});
+
+test('an empty mix does not hide that every other source failed', async () => {
+  const failing = async () => {
+    throw new Error('Synthetic outage');
+  };
+  const result = await selectRadio(input({ mix: async () => [], search: failing }));
+  assert.equal(result.diagnostic.outcome, 'provider-error');
+  assert.match(String(result.error), /outage/);
+});
+
+test('mix details have a deadline and keep the songs that arrived in time', async () => {
+  const store = new Store(':memory:');
+  try {
+    const providers = new Providers(store, {});
+    providers.extract = async () =>
+      ({ entries: [{ id: 'song0000001', title: 'Birch Song', channel: 'Birch' }] }) as never;
+    let limited = false;
+    providers.video = async (_ids, _skip, signal, partial) => {
+      limited = signal instanceof AbortSignal && partial === true;
+      return [];
+    };
+    await providers.radioCatalog().mix!(seed, () => true);
+    assert(limited);
   } finally {
     store.close();
   }

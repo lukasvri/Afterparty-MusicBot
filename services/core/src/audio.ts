@@ -23,7 +23,7 @@ export function audioBitrate(channel: number, requestedKbps: number) {
 }
 export function ffmpegReason(chunk: Buffer | string) {
   const text = String(chunk).slice(0, 4096).toLowerCase();
-  return /timed out|connection|network|http error/.test(text)
+  return /timed out|connection|network|http error|failed too many times/.test(text)
     ? 'network'
     : /invalid data|invalid argument|codec|decoder/.test(text)
       ? 'format'
@@ -43,24 +43,26 @@ export class PcmDecoder {
   iterator: AsyncIterator<Buffer>;
   closed: Promise<void>;
   constructor(
-    source: { url: string; headers: string },
+    source: { url: string; headers: string; duration?: number | undefined },
     offset: number,
     signal: AbortSignal | undefined,
     ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg',
     onFirstFrame?: (durationMs: number) => void,
   ) {
     this.onFirstFrame = onFirstFrame;
+    const segments = /^https?:[^?#]*\.m3u8(?:[?#]|$)/i.test(source.url);
     const args = [
       '-hide_banner',
       '-loglevel',
-      'error',
+      segments ? 'warning' : 'error',
       '-nostdin',
       // Never add reconnect_streamed: FFmpeg 9 then requests a response without a known
       // length again after its normal end, and the same music repeats forever.
       ...(/^https?:/.test(source.url) ? ['-reconnect', '1', '-reconnect_delay_max', '2'] : []),
       // Without this FFmpeg silently drops a whole segment, about five seconds of
       // music, after one failed request. The position would then run behind the sound.
-      ...(/^https?:[^?#]*\.m3u8(?:[?#]|$)/i.test(source.url) ? ['-seg_max_retry', '5'] : []),
+      // The retries come at once, so a longer outage is handled below.
+      ...(segments ? ['-seg_max_retry', '5'] : []),
       ...(source.headers ? ['-headers', source.headers] : []),
       ...(offset > 0 ? ['-ss', String(offset)] : []),
       '-i',
@@ -81,7 +83,12 @@ export class PcmDecoder {
     this.iterator = this.child.stdout[Symbol.asyncIterator]();
     this.child.stdin.end();
     this.child.stderr.on('data', (chunk) => {
-      this.stderrReason = ffmpegReason(chunk);
+      const reason = ffmpegReason(chunk);
+      if (reason !== 'unknown' || !segments) this.stderrReason = reason;
+      // FFmpeg would go on without the segment and still report success. Recovery
+      // reopens a recording where it was; a live stream simply moves on.
+      if (segments && source.duration && /failed too many times, skipping/.test(String(chunk)))
+        this.error ??= new Error('A part of the audio is missing.');
     });
     this.child.on('error', (e) => {
       this.error = e;

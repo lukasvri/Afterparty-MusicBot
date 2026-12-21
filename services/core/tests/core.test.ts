@@ -1864,3 +1864,31 @@ for (const next of [false, true]) {
     }
   });
 }
+
+test('short outages far apart in a long concert never skip it', async () => {
+  const t = setup(),
+    e = t.engine;
+  try {
+    clearInterval(e.timer);
+    e.connected = true;
+    e.current = { ...track(), duration: 7200, concert: true };
+    e.runId = 'concert-run';
+    t.sink.ms = 0;
+    let restarts = 0,
+      skipped = 0;
+    e.startTrack = async () => {
+      restarts++;
+    };
+    e.skip = async () => {
+      skipped++;
+    };
+    for (let outage = 1; outage <= 6; outage++) {
+      e.segments = [{ track: e.current, startFrame: 0, offset: outage * 900 }];
+      await e.recoverAudio();
+    }
+    assert.equal(restarts, 6);
+    assert.equal(skipped, 0);
+  } finally {
+    t.close();
+  }
+});

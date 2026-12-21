@@ -273,3 +273,92 @@ for (const drop of [false, true])
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+test('a direct link whose fast lookup failed goes straight to the standard method', async () => {
+  const t = setup();
+  try {
+    const calls: string[] = [];
+    t.providers.extract = async (args) => {
+      calls.push(isFast(args) ? 'fast' : 'standard');
+      if (isFast(args)) throw new UserError('Synthetic failure', 502);
+      return hls('https://media.example.test/index.m3u8');
+    };
+    t.providers.video = async () => [track()];
+    const signal = new AbortController().signal;
+    const resolve = () =>
+      t.providers.resolve('https://www.youtube.com/watch?v=abcdefghijk', () => {}, signal);
+    for (let n = 0; n < 3; n++) {
+      calls.length = 0;
+      await resolve();
+      await t.providers.stream(track(), signal, 'startup');
+      assert.deepEqual(calls, ['fast', 'standard']);
+    }
+    calls.length = 0;
+    await t.providers.stream(track(), signal, 'startup');
+    assert.deepEqual(calls, ['standard'], 'failed direct links also pause the fast method');
+  } finally {
+    t.close();
+  }
+});
+
+test('songs that no method can load do not pause the fast method', async () => {
+  const t = setup();
+  try {
+    const signal = new AbortController().signal;
+    t.providers.extract = async () => {
+      throw new UserError('Synthetic private video', 502);
+    };
+    for (let n = 0; n < 4; n++)
+      await assert.rejects(t.providers.stream(track(), signal, 'startup'));
+    let fast = false;
+    t.providers.extract = async (args) => {
+      fast = isFast(args);
+      return hls('https://media.example.test/index.m3u8');
+    };
+    await t.providers.stream(track(), signal, 'startup');
+    assert.equal(fast, true);
+  } finally {
+    t.close();
+  }
+});
+
+for (const live of [false, true])
+  test(`a segment lost to an outage ${live ? 'is passed over in a live stream' : 'stops a recording for recovery'}`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'afterparty-outage-'));
+    const created = spawnSync(process.env.FFMPEG_PATH ?? 'ffmpeg', [
+      ...['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=sample_rate=48000:duration=8'],
+      ...['-c:a', 'aac', '-f', 'hls', '-hls_time', '2', '-hls_list_size', '0'],
+      join(dir, 'index.m3u8'),
+    ]);
+    const server = createServer((request, response) => {
+      const name = String(request.url).slice(1);
+      if (name === 'index2.ts') return response.writeHead(503).end();
+      response.writeHead(200).end(readFileSync(join(dir, name)));
+    });
+    try {
+      assert.equal(created.status, 0, String(created.stderr));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      assert(address && typeof address !== 'string');
+      const url = `http://127.0.0.1:${address.port}/index.m3u8`;
+      const decoder = new PcmDecoder({ url, headers: '', duration: live ? 0 : 8 }, 0, undefined);
+      const play = async () => {
+        let frames = 0;
+        while (await decoder.frame()) frames++;
+        return frames / 50;
+      };
+      try {
+        if (live) assert(Math.abs((await play()) - 6) < 0.3);
+        else {
+          await assert.rejects(play(), /missing/i);
+          assert.equal(decoder.stderrReason, 'network');
+        }
+      } finally {
+        decoder.stop();
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });

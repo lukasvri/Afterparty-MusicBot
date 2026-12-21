@@ -33,10 +33,12 @@ export function positionFromSegments(segments: Segment[], duration: number) {
       }
     : { track: null, position: 0 };
 }
+const RECOVERED_AFTER_SECONDS = 120;
 export class Engine extends EventEmitter {
   diagnostics = new AudioDiagnostics();
   recoveryEntry = '';
   recoveryAttempts = 0;
+  recoveryPosition = 0;
   store: Store;
   providers: Providers;
   sink: Sink;
@@ -473,10 +475,16 @@ export class Engine extends EventEmitter {
       track = clock.track ?? this.current;
     if (!track || !this.connected) return;
     this.adoptTrack(track);
-    if (this.recoveryEntry !== track.entryId) {
+    // A long concert may meet several short outages. Only failures close together
+    // mean that the source itself does not work.
+    if (
+      this.recoveryEntry !== track.entryId ||
+      clock.position - this.recoveryPosition >= RECOVERED_AFTER_SECONDS
+    ) {
       this.recoveryEntry = track.entryId;
       this.recoveryAttempts = 0;
     }
+    this.recoveryPosition = clock.position;
     if (this.recoveryAttempts++ >= 2) {
       this.diagnostics.note('recovery-exhausted');
       await this.skip();

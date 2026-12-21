@@ -186,6 +186,7 @@ const FAST_YOUTUBE_SOURCE_MS = 4_000;
 const RADIO_MIX_SONGS = 40;
 const RADIO_MIX_DETAILS = 15;
 const RADIO_MIX_DEADLINE_MS = 15_000;
+const RADIO_MIX_DETAILS_DEADLINE_MS = 12_000;
 const RADIO_MIX_CACHE_MS = 24 * 3600_000;
 const FAST_YOUTUBE_FAILURES = 3;
 const FAST_YOUTUBE_PAUSE_MS = 10 * 60_000;
@@ -301,6 +302,8 @@ export class Providers {
   private readonly fastYouTubeStartup: boolean;
   private fastYouTubeFailures = 0;
   private fastYouTubePausedUntil = 0;
+  /** The last direct link that the fast method could not start. */
+  private fastYouTubeMissed = '';
   constructor(store: Store, env: NodeJS.ProcessEnv = process.env) {
     this.store = store;
     this.key = env.YOUTUBE_API_KEY ?? '';
@@ -954,9 +957,10 @@ export class Providers {
     if (cached && Date.now() - cached.at < 86400000) return;
 
     const deadline = AbortSignal.timeout(DIRECT_START_LOOKUP_MS);
+    const fast = this.fastYouTubeReady();
+    if (fast) this.fastYouTubeMissed = id;
     try {
       const request = signal ? AbortSignal.any([deadline, signal]) : deadline;
-      const fast = this.fastYouTubeReady();
       const data = await this.extract(
         [
           ...(fast ? FAST_YOUTUBE_ARGS : [...VIDEO_EXTRACT_ARGS, '-f', YOUTUBE_STREAM_FORMAT]),
@@ -984,6 +988,10 @@ export class Providers {
       const track = extractedYouTubeTrack(id, data);
       const source = extractedStreamSource(data, track.duration);
       const at = Date.now();
+      if (fast) {
+        this.fastYouTubeMissed = '';
+        this.noteFastYouTube(true);
+      }
       return {
         track,
         prime: () =>
@@ -1088,7 +1096,10 @@ export class Providers {
   private fastYouTubeReady() {
     return this.fastYouTubeStartup && Date.now() >= this.fastYouTubePausedUntil;
   }
-  /** A YouTube change must not add the fast attempt's wait to every song. */
+  /**
+   * A YouTube change must not add the fast attempt's wait to every song. A song
+   * counts as a failure only when the standard method could load it.
+   */
   private noteFastYouTube(worked: boolean) {
     this.fastYouTubeFailures = worked ? 0 : this.fastYouTubeFailures + 1;
     if (this.fastYouTubeFailures < FAST_YOUTUBE_FAILURES) return;
@@ -1128,12 +1139,15 @@ export class Providers {
       track.source === 'soundcloud' ? track.url : `https://www.youtube.com/watch?v=${track.id}`;
     let data: ExtractedMedia | undefined;
     let timing: ExtractorTiming | undefined;
+    let missed = track.source !== 'soundcloud' && this.fastYouTubeMissed === track.id;
+    if (missed) this.fastYouTubeMissed = '';
     const recordTiming = onTiming
       ? (measurement: ExtractorTiming) => {
           timing = measurement;
         }
       : undefined;
     if (
+      !missed &&
       this.fastYouTubeReady() &&
       (mode === 'startup' || mode === 'skip') &&
       track.source !== 'soundcloud' &&
@@ -1169,7 +1183,7 @@ export class Providers {
           (!deadline.aborted && !(error instanceof UserError && error.status === 502))
         )
           throw error;
-        this.noteFastYouTube(false);
+        missed = true;
       }
     }
     if (signal.aborted) throw new UserError('The request was cancelled.');
@@ -1187,6 +1201,7 @@ export class Providers {
         'media',
         recordTiming,
       );
+      if (missed) this.noteFastYouTube(false);
     }
     if (signal.aborted) throw new UserError('The request was cancelled.');
     const source = extractedStreamSource(data, track.duration);
@@ -1247,7 +1262,10 @@ export class Providers {
       .filter(eligible)
       .slice(0, RADIO_MIX_DETAILS)
       .map((entry) => entry.id);
-    return ids.length ? this.video(ids, true) : [];
+    // Without API quota every detail is its own lookup. Use those that arrive in time.
+    return ids.length
+      ? this.video(ids, true, AbortSignal.timeout(RADIO_MIX_DETAILS_DEADLINE_MS), true)
+      : [];
   }
   /** Related-song discovery shared by Discord radio and website rooms. */
   radioCatalog(): RadioCatalog {

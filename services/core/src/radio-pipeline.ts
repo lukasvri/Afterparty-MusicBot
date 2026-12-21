@@ -499,7 +499,9 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
             ? 'filtered'
             : 'empty';
   };
-  const mixKey = (id: string) => `mix:${original.id}:${id}`;
+  // Rooms need embeddable videos and Discord does not, so their answers differ.
+  const mixKey = (id: string) =>
+    `mix:${input.requireEmbeddable ? 'embed:' : ''}${original.id}:${id}`;
   const discoverMix = async () => {
     if (!input.mix) return;
     const eligible = (entry: Track) =>
@@ -515,7 +517,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       diagnostic.stages.mix = 'failed';
       return;
     }
-    successfulDiscovery++;
+    if (found.length) successfulDiscovery++;
     const lasting = () =>
       diagnostic.rejected.content + diagnostic.rejected.style + diagnostic.rejected.visibility;
     for (const track of found) {

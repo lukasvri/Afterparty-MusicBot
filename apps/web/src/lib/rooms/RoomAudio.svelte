@@ -227,15 +227,20 @@
     null;
   // YouTube may refuse a speed change. Seeks then handle every lag as before.
   let nudgeRefused = false;
-  function endNudge(restore = true) {
+  function endNudge(complete = false) {
     if (!nudge) return;
     clearTimeout(nudge.timer);
-    if (!nudge.confirmed) nudgeRefused = true;
+    // An interrupted nudge says nothing about whether YouTube allows it.
+    if (complete && !nudge.confirmed) nudgeRefused = true;
     nudge = null;
-    if (restore) player?.setPlaybackRate(1);
+    try {
+      player?.setPlaybackRate(1);
+    } catch {
+      /* A removed iframe no longer has a speed. */
+    }
   }
   function startNudge(plan: { rate: number; ms: number }) {
-    nudge = { rate: plan.rate, confirmed: false, timer: setTimeout(endNudge, plan.ms) };
+    nudge = { rate: plan.rate, confirmed: false, timer: setTimeout(() => endNudge(true), plan.ms) };
     player?.setPlaybackRate(plan.rate);
   }
   let localPaused = $state(false);
@@ -815,7 +820,7 @@
   async function reload() {
     if (!enabled || loading || disposed) return;
     clearStartupTimer();
-    endNudge(false);
+    endNudge();
     nudgeRefused = false;
     generation++;
     ready = false;
@@ -868,7 +873,7 @@
   });
   onDestroy(() => {
     disposed = true;
-    endNudge(false);
+    endNudge();
     clearStartupTimer();
     onPlaybackError?.(false);
     generation++;

@@ -89,7 +89,10 @@ anything held back. Exact versions are in the manifests and lockfiles.
   `-reconnect_streamed`: FFmpeg 9 then requests a finished response without a
   known length again and repeats it forever. FFmpeg 5.1 did not.
 - **HLS retries** use `-seg_max_retry`. FFmpeg otherwise drops a whole segment,
-  about five seconds of music, after one failed request.
+  about five seconds of music, after one failed request. These retries come at
+  once. When a longer outage still costs a segment, Core reopens the recording at
+  the same position. Failures at least two minutes of playback apart no longer add
+  up to skipping a long concert.
 - **Node 26.15.1 on Debian 13**, Node 26 type definitions and **yt-dlp 2026.12.12**.
 - **TypeScript 7.1.2** in Core and the website. svelte-check reads Svelte files
   through `@sveltejs/ts-content-mapper`, which Svelte still labels experimental.
