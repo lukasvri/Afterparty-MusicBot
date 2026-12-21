@@ -32,36 +32,36 @@
     "coverage:unit": "node scripts/coverage.ts"
   },
   "dependencies": {
-    "@sentry/browser": "11.10.0",
+    "@sentry/browser": "11.29.0",
     "drizzle-orm": "0.45.4",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261030.1",
+    "@cloudflare/workers-types": "5.20261217.1",
     "@eslint/js": "10.0.1",
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.5",
     "@types/qrcode": "^1.5.6",
     "@types/ws": "8.18.2",
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
-    "eslint": "10.16.0",
-    "globals": "17.13.0",
-    "knip": "6.44.0",
-    "miniflare": "5.20261023.3-beta",
-    "playwright": "1.64.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "knip": "6.57.0",
+    "miniflare": "5.20261217.1",
+    "playwright": "1.66.1",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.75.0",
-    "ws": "8.22.0"
+    "typescript-eslint": "8.77.0",
+    "ws": "8.23.4"
   },
   "type": "module",
   "overrides": {
     "miniflare": {
-      "sharp": "0.35.5"
+      "sharp": "0.35.6"
     },
     "esbuild": "0.28.2",
-    "undici": "7.30.1",
-    "ws": "8.22.0",
-    "fast-uri": "3.1.8",
+    "undici": "7.30.5",
+    "ws": "8.23.4",
+    "fast-uri": "3.1.9",
     "fflate": "0.7.5",
     "image-size": "2.0.3"
   },

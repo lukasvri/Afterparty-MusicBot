@@ -23,20 +23,20 @@
     "sync": "node --import ./scripts/runtime.ts node_modules/@sveltejs/kit/svelte-kit.js sync"
   },
   "overrides": {
-    "sharp": "0.35.5",
-    "undici": "7.30.1"
+    "sharp": "0.35.6",
+    "undici": "7.30.5"
   },
   "devDependencies": {
-    "@sveltejs/adapter-cloudflare": "8.0.2",
-    "@sveltejs/kit": "3.1.1",
-    "@sveltejs/vite-plugin-svelte": "7.3.1",
-    "@types/node": "24.19.2",
-    "prettier": "3.9.10",
-    "prettier-plugin-svelte": "4.1.1",
-    "svelte": "5.57.3",
-    "svelte-check": "4.7.7",
+    "@sveltejs/adapter-cloudflare": "8.0.4",
+    "@sveltejs/kit": "3.5.3",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
+    "prettier-plugin-svelte": "4.2.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.1",
     "typescript": "6.0.3",
-    "vite": "8.4.4",
-    "wrangler": "4.156.0"
+    "vite": "8.4.5",
+    "wrangler": "4.176.2"
   }
 }
