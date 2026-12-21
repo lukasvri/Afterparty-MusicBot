@@ -142,9 +142,13 @@
 
 <a class="skip-link" href="#concert">Skip to concert</a>
 <div
-  class="concert-shell app-page"
-  class:tv-mode={tv && Boolean(concert?.current)}
-  class:theater-mode={theater && !tv && Boolean(concert?.current)}
+  class={[
+    'concert-shell app-page',
+    {
+      'tv-mode': tv && Boolean(concert?.current),
+      'theater-mode': theater && !tv && Boolean(concert?.current),
+    },
+  ]}
 >
   <AppHeader active="concerts" guildId={view.guildId} hidden={tv && Boolean(concert?.current)} />
   <main class="app-main" id="concert">
@@ -153,14 +157,16 @@
           bind:active={theater}
           controls="concert-player"
         />{/if}
-      {#if view.guildId}<button class="button secondary" aria-pressed={tv} onclick={toggleTV}
-          >{tv ? 'Exit TV mode' : 'TV mode'}</button
-        >{/if}
+      {#if view.guildId}<button class="button secondary" aria-pressed={tv} onclick={toggleTV}>
+          {tv ? 'Exit TV mode' : 'TV mode'}
+        </button>{/if}
       {#if concert?.current}<button
           class="button primary"
           aria-expanded={invitationExpanded || tv}
-          onclick={() => (invitationExpanded = !invitationExpanded)}>Invite friends</button
-        >{/if}
+          onclick={() => (invitationExpanded = !invitationExpanded)}
+        >
+          Invite friends
+        </button>{/if}
     {/snippet}
     <PageToolbar
       title="Concerts"
@@ -193,9 +199,9 @@
             maxlength="22"
           />
         {/if}
-        <button class="button secondary" disabled={view.loading}
-          >Open concert <Icon name="arrow" size={16} /></button
-        >
+        <button class="button secondary" disabled={view.loading}>
+          Open concert <Icon name="arrow" size={16} />
+        </button>
       </form>
       <p>
         <a href="/api/auth/discord" data-sveltekit-reload>Sign in with Discord</a> to choose servers
@@ -209,9 +215,9 @@
         <div class="current-track" id="concert-player">
           <div class="section-heading">
             <h2>{concert?.guildName ?? 'Discord concert'}</h2>
-            <span class="eyebrow"
-              >{view.connected && concert?.online ? 'CORE ONLINE' : 'OFFLINE'}</span
-            >
+            <span class="eyebrow">
+              {view.connected && concert?.online ? 'CORE ONLINE' : 'OFFLINE'}
+            </span>
           </div>
           {#if concert?.current}
             {#if browserPlayerAvailable && view.audioRoom}
@@ -265,12 +271,14 @@
                 disabled={controlsDisabled}
                 onclick={() => {
                   void client?.control('skip');
-                }}><Icon name="next" />Next track</button
-              ><span class="duration"
-                >{concert.current.live
-                  ? 'LIVE'
-                  : `${time(view.audioLive ? target.position : concert.position)} / ${time(concert.current.duration)}`}</span
+                }}
               >
+                <Icon name="next" />Next track
+              </button><span class="duration">
+                {concert.current.live
+                  ? 'LIVE'
+                  : `${time(view.audioLive ? target.position : concert.position)} / ${time(concert.current.duration)}`}
+              </span>
             </div>
             {#if !browserPlayerAvailable || playerFailed}
               <details class="concert-recovery">
@@ -282,12 +290,15 @@
                   class="button secondary"
                   disabled={controlsDisabled}
                   onclick={() => void client?.control(concert?.playing ? 'pause' : 'resume')}
-                  >{concert.playing ? 'Pause Discord concert' : 'Resume Discord concert'}</button
                 >
+                  {concert.playing ? 'Pause Discord concert' : 'Resume Discord concert'}
+                </button>
                 {#if canManage && view.guildId}<a
                     class="button secondary"
-                    href={`/admin?guildId=${encodeURIComponent(view.guildId)}`}>Open DJ controls</a
-                  >{/if}
+                    href={`/admin?guildId=${encodeURIComponent(view.guildId)}`}
+                  >
+                    Open DJ controls
+                  </a>{/if}
               </details>
             {/if}
             <p class="permission-note">
@@ -323,8 +334,10 @@
         <section class="concert-workspace" aria-label="Concert music tools">
           {#if view.adding}<button
               class="button secondary"
-              onclick={() => client?.cancelAdditions()}>Cancel additions</button
-            >{/if}
+              onclick={() => client?.cancelAdditions()}
+            >
+              Cancel additions
+            </button>{/if}
           {#key view.guildId}<MusicWorkspace
               bind:active={panel}
               searchInputId="concert-search"
@@ -356,9 +369,9 @@
                       autocomplete="off"
                       placeholder="A song, an artist, a whole mood…"
                     />
-                    <button class="button primary" disabled={view.searching}
-                      >{view.searching ? 'Searching…' : 'Search music'}</button
-                    >
+                    <button class="button primary" disabled={view.searching}>
+                      {view.searching ? 'Searching…' : 'Search music'}
+                    </button>
                   </form>
                   <p class="search-summary" role="status">
                     {view.searching
@@ -387,22 +400,28 @@
                               !concert?.connected ||
                               video.embeddable === false ||
                               video.source === 'soundcloud'}
-                            onclick={() => void addTracks([video.id])}><Icon name="add" /></button
+                            onclick={() => void addTracks([video.id])}
                           >
+                            <Icon name="add" />
+                          </button>
                         </li>{/each}
                     </ul>{/if}
                   {#if resultPages > 1}<nav class="result-pages" aria-label="Concert search pages">
                       <button
                         class="button secondary"
                         disabled={resultPage === 0}
-                        onclick={() => resultPage--}>Previous results</button
+                        onclick={() => resultPage--}
                       >
+                        Previous results
+                      </button>
                       <span>Page {resultPage + 1} of {resultPages}</span>
                       <button
                         class="button secondary"
                         disabled={resultPage >= resultPages - 1}
-                        onclick={() => resultPage++}>Next results</button
+                        onclick={() => resultPage++}
                       >
+                        Next results
+                      </button>
                     </nav>{/if}
                 </div>
               {/snippet}
@@ -426,16 +445,20 @@
                             disabled={view.busy || !view.connected || !view.queue || !video.entryId}
                             onclick={() => {
                               void client?.queueAction('vote', { videoId: video.entryId });
-                            }}>+{view.queue?.state.voteCounts?.[video.entryId ?? ''] ?? 0}</button
+                            }}
                           >
+                            +{view.queue?.state.voteCounts?.[video.entryId ?? ''] ?? 0}
+                          </button>
                           {#if canManage}<button
                               class="icon-button"
                               aria-label={`Remove ${video.title}`}
                               disabled={view.busy || !view.connected}
                               onclick={() => {
                                 void client?.queueAction('remove', { videoId: video.entryId });
-                              }}>×</button
-                            >{/if}
+                              }}
+                            >
+                              ×
+                            </button>{/if}
                         </li>
                       {/each}
                     </ol>
@@ -449,8 +472,10 @@
                       disabled={controlsDisabled}
                       onclick={() => {
                         void client?.queueAction('skip-vote');
-                      }}>Vote to skip · {view.queue.state.skipVotes ?? 0}</button
-                    >{/if}
+                      }}
+                    >
+                      Vote to skip · {view.queue.state.skipVotes ?? 0}
+                    </button>{/if}
                   {#if canManage}
                     <div class="moderation">
                       <h3>Queue moderation</h3>
@@ -462,16 +487,19 @@
                             enabled: !view.queue?.state.approvalRequired,
                           });
                         }}
-                        >{view.queue?.state.approvalRequired
+                      >
+                        {view.queue?.state.approvalRequired
                           ? 'Disable approval'
-                          : 'Require approval'}</button
-                      ><button
+                          : 'Require approval'}
+                      </button><button
                         class="button secondary"
                         disabled={view.busy || !view.connected}
                         onclick={() => {
                           void client?.queueAction('undo');
-                        }}>Undo queue edit</button
+                        }}
                       >
+                        Undo queue edit
+                      </button>
                     </div>
                     {#if view.queue?.state.requests?.length}<h3 class="requests-heading">
                         Waiting for approval
@@ -486,15 +514,19 @@
                               disabled={view.busy || !view.connected}
                               onclick={() => {
                                 void client?.queueAction('approve', { videoId: video.entryId });
-                              }}>Approve</button
-                            ><button
+                              }}
+                            >
+                              Approve
+                            </button><button
                               class="icon-button"
                               aria-label={`Reject ${video.title}`}
                               disabled={view.busy || !view.connected}
                               onclick={() => {
                                 void client?.queueAction('reject', { videoId: video.entryId });
-                              }}>×</button
+                              }}
                             >
+                              ×
+                            </button>
                           </li>{/each}
                       </ul>{/if}
                   {/if}
@@ -528,8 +560,10 @@
           disabled={view.loading || view.busy}
           onclick={() => {
             void client?.refresh();
-          }}>Reconnect</button
+          }}
         >
+          Reconnect
+        </button>
       </div>{/if}
   </main>
   <AppFooter hidden={tv && Boolean(concert?.current)} />

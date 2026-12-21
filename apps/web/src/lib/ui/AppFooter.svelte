@@ -7,9 +7,9 @@
   <div class="site-footer-inner">
     <a class="footer-brand" href="/">afterparty<span class="red">.</span></a>
     <nav aria-label="Help and information">
-      <a href="/support">Support</a><a href="/patch-notes">Patch notes</a><a href="/privacy"
-        >Privacy</a
-      >
+      <a href="/support">Support</a><a href="/patch-notes">Patch notes</a><a href="/privacy">
+        Privacy
+      </a>
     </nav>
     <MotionPreference />
   </div>

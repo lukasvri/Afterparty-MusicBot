@@ -155,13 +155,9 @@
       <p class="eyebrow">SHAPE THE NEXT TRANSITION</p>
       <h2 id="dj-title">DJ desk</h2>
     </div>
-    <span class="live-status" class:connected={online}
-      >{online
-        ? 'Live in Discord'
-        : available
-          ? 'Ready for a voice channel'
-          : 'Core is offline'}</span
-    >
+    <span class={['live-status', { connected: online }]}>
+      {online ? 'Live in Discord' : available ? 'Ready for a voice channel' : 'Core is offline'}
+    </span>
   </header>
   <div class="dj-grid">
     <form
@@ -186,27 +182,27 @@
         }}
       />
       <p>Fade the outgoing track into the next. Set 0 for a direct transition.</p>
-      <label class="radio"
-        ><input
+      <label class="radio">
+        <input
           type="checkbox"
           bind:checked={draft.radio}
           {disabled}
           onchange={() => {
             dirty = true;
           }}
-        />Fill an empty queue with related music</label
-      >
+        />Fill an empty queue with related music
+      </label>
       {#if settingsChanged}<p class="conflict" role="status">
           DJ settings changed on this server. Your edits are kept until you reload the current
           values.
         </p>{/if}
       <div class="actions">
         <button type="submit" class="apply" disabled={disabled || !dirty || settingsChanged}>
-          {pending ? 'Applying…' : 'Apply DJ settings'}</button
-        >
-        <button type="button" disabled={disabled || !dirty} onclick={useCurrentSettings}
-          >Reload current settings</button
-        >
+          {pending ? 'Applying…' : 'Apply DJ settings'}
+        </button>
+        <button type="button" disabled={disabled || !dirty} onclick={useCurrentSettings}>
+          Reload current settings
+        </button>
       </div>
     </form>
     <div class="performance-tools">
@@ -218,23 +214,25 @@
           disabled={playbackDisabled || !detail.state.current}
           onclick={() => void command('loop', { value: !detail.player.loopCurrentSong })}
         >
-          Repeat track <span>{detail.player.loopCurrentSong ? 'On' : 'Off'}</span></button
-        >
+          Repeat track <span>{detail.player.loopCurrentSong ? 'On' : 'Off'}</span>
+        </button>
         <button
           type="button"
           aria-pressed={detail.player.loopCurrentQueue}
           disabled={playbackDisabled || !detail.state.current}
           onclick={() => void command('loop-queue', { value: !detail.player.loopCurrentQueue })}
         >
-          Repeat queue <span>{detail.player.loopCurrentQueue ? 'On' : 'Off'}</span></button
-        >
+          Repeat queue <span>{detail.player.loopCurrentQueue ? 'On' : 'Off'}</span>
+        </button>
       </div>
       <div class="actions">
         <button
           type="button"
           disabled={playbackDisabled || !detail.state.current}
-          onclick={() => void command('unskip', {})}>Previous song</button
+          onclick={() => void command('unskip', {})}
         >
+          Previous song
+        </button>
       </div>
       <p>Track repeat takes priority over queue repeat. Radio waits while repeat is on.</p>
       <div class="cue-points" role="group" aria-label="Track cue points">
@@ -243,34 +241,40 @@
             disabled={playbackDisabled}
             onclick={() => seek(point.seconds)}
             title={`Seek to ${time(point.seconds)}`}
-            >{point.label}<small>{time(point.seconds)}</small></button
-          >{/each}
+          >
+            {point.label}<small>{time(point.seconds)}</small>
+          </button>{/each}
       </div>
       <div class="actions">
         <button
           type="button"
           disabled={playbackDisabled || !seekable || detail.state.position <= 0}
-          onclick={() => void command('seek-relative', { seconds: -15 }, true)}>−15s</button
+          onclick={() => void command('seek-relative', { seconds: -15 }, true)}
         >
+          −15s
+        </button>
         <button
           type="button"
           disabled={playbackDisabled ||
             !seekable ||
             !detail.state.current ||
             detail.state.position + 15 >= detail.state.current.duration}
-          onclick={() => void command('seek-relative', { seconds: 15 }, true)}>+15s</button
+          onclick={() => void command('seek-relative', { seconds: 15 }, true)}
         >
-        <button type="button" disabled={playbackDisabled || !seekable} onclick={markCue}
-          >Mark cue here</button
-        >
+          +15s
+        </button>
+        <button type="button" disabled={playbackDisabled || !seekable} onclick={markCue}>
+          Mark cue here
+        </button>
         <button
           type="button"
           disabled={playbackDisabled || !seekable || !cue || cue.identity !== trackKey}
           onclick={() => {
             if (cue?.identity === trackKey) seek(cue.position);
           }}
-          >Return to cue{cue && cue.identity === trackKey ? ` · ${time(cue.position)}` : ''}</button
         >
+          Return to cue{cue && cue.identity === trackKey ? ` · ${time(cue.position)}` : ''}
+        </button>
       </div>
       <p>
         Cue points follow this recording only. Marked cues stay in this view and clear when the

@@ -134,29 +134,35 @@
   <main class="app-main" id="admin-main">
     {#snippet adminPageActions()}
       {#if view.authenticated}
-        <button class="button secondary" disabled={view.busy} onclick={() => void client?.logout()}
-          >Sign out</button
-        >
+        <button class="button secondary" disabled={view.busy} onclick={() => void client?.logout()}>
+          Sign out
+        </button>
         <button
           class="button secondary"
           disabled={view.busy}
-          onclick={() => void client?.loadAccess()}>Refresh access</button
+          onclick={() => void client?.loadAccess()}
         >
+          Refresh access
+        </button>
         {#if view.ownerUpdateUrl}<a
             class="button secondary"
             href={view.ownerUpdateUrl}
             target="_blank"
-            rel="noopener noreferrer">Update bot and website ↗</a
-          >{/if}
+            rel="noopener noreferrer"
+          >
+            Update bot and website ↗
+          </a>{/if}
         {#if tab === 'settings' && detail}<button
             class="button primary"
             form="server-settings-form"
-            disabled={view.busy}>Save server settings</button
-          >{/if}
+            disabled={view.busy}
+          >
+            Save server settings
+          </button>{/if}
       {:else if !view.checking}
-        <a class="button primary" href="/api/auth/discord" data-sveltekit-reload
-          >Sign in with Discord ↗</a
-        >
+        <a class="button primary" href="/api/auth/discord" data-sveltekit-reload>
+          Sign in with Discord ↗
+        </a>
       {/if}
     {/snippet}
     <PageToolbar
@@ -175,8 +181,10 @@
             class="button secondary"
             href={view.invite}
             target="_blank"
-            rel="noreferrer">Add Afterparty</a
-          >{/if}
+            rel="noreferrer"
+          >
+            Add Afterparty
+          </a>{/if}
         <details>
           <summary>Owner sign-in</summary>
           <form
@@ -203,10 +211,11 @@
           value={view.guildId}
           disabled={view.busy}
           onchange={(event) => select(event.currentTarget.value)}
-          >{#each view.guilds as guild (guild.id)}<option value={guild.id}
-              >{guild.name}{guild.installed ? '' : ' · add Afterparty'}</option
-            >{/each}</select
         >
+          {#each view.guilds as guild (guild.id)}<option value={guild.id}>
+              {guild.name}{guild.installed ? '' : ' · add Afterparty'}
+            </option>{/each}
+        </select>
       </div>
       {#if view.coreUnavailable}<p class="notice" role="status">
           Core is unavailable. Owner recovery access is still available through the update link.
@@ -218,43 +227,49 @@
               class="button primary"
               href={view.invite}
               target="_blank"
-              rel="noreferrer">Add Afterparty ↗</a
-            >{/if}
+              rel="noreferrer"
+            >
+              Add Afterparty ↗
+            </a>{/if}
         </section>
       {:else if !selected?.installed}<section class="card">
           <h2>Add Afterparty to {selected?.name}</h2>
-          {#if invite}<a class="button primary" href={invite} target="_blank" rel="noreferrer"
-              >Add to this server ↗</a
-            >{/if}
+          {#if invite}<a class="button primary" href={invite} target="_blank" rel="noreferrer">
+              Add to this server ↗
+            </a>{/if}
           <p>Refresh access after the bot has been added.</p>
         </section>
       {:else}
         <nav class="tabs" aria-label="Server administration">
           {#each [['player', 'Playback'], ['settings', 'Settings'], ['tools', 'Tools'], ...(view.globalAdmin ? [['rooms', 'Browser rooms']] : [])] as [key, label]}<button
-              class:chosen={tab === key}
+              class={{ chosen: tab === key }}
               aria-pressed={tab === key}
-              onclick={() => openTab(key)}>{label}</button
-            >{/each}
+              onclick={() => openTab(key)}
+            >
+              {label}
+            </button>{/each}
         </nav>
         {#if !detail}<p role="status">Loading {selected?.name}…</p>
           <button
             class="button secondary"
             disabled={view.busy}
-            onclick={() => void client?.refresh()}>Retry</button
+            onclick={() => void client?.refresh()}
           >
+            Retry
+          </button>
         {:else if tab === 'player'}
           <section class="card deck">
             <div class="deck-status">
-              <span class="eyebrow"
-                >{playback?.ready
+              <span class="eyebrow">
+                {playback?.ready
                   ? playback.connected
                     ? 'IN A VOICE CHANNEL'
                     : 'READY IN DISCORD'
-                  : 'DISCORD OFFLINE'}</span
-              ><span
-                >{Math.round(detail.player.bitrate / 1000)} kbit/s · radio: {detail.player
-                  .radioProvider || 'ready'}</span
-              >
+                  : 'DISCORD OFFLINE'}
+              </span><span>
+                {Math.round(detail.player.bitrate / 1000)} kbit/s · radio: {detail.player
+                  .radioProvider || 'ready'}
+              </span>
             </div>
             <div class="track">
               <div class="art">
@@ -284,29 +299,35 @@
                     class="button primary"
                     disabled={view.busy || !playback?.current}
                     onclick={() => void command(playback?.playing ? 'pause' : 'resume')}
-                    >{playback?.playing ? 'Pause' : 'Resume'}</button
-                  ><button
+                  >
+                    {playback?.playing ? 'Pause' : 'Resume'}
+                  </button><button
                     class="button secondary"
                     disabled={view.busy || !playback?.current}
-                    onclick={() => void command('skip')}>Next track</button
-                  ><button
+                    onclick={() => void command('skip')}
+                  >
+                    Next track
+                  </button><button
                     class="button secondary"
                     disabled={view.busy}
-                    onclick={() => void command('shuffle')}>Shuffle</button
-                  ><button
+                    onclick={() => void command('shuffle')}
+                  >
+                    Shuffle
+                  </button><button
                     class="button secondary"
                     disabled={view.busy}
                     onclick={() =>
                       confirmCommand('Stop music and empty the queue on this server?', 'stop')}
-                    >Stop</button
                   >
+                    Stop
+                  </button>
                 </div>
               </div>
             </div>
-            {#if playback?.current && !playback.current.live}<label class="seek"
-                >Playback position <span
-                  >{time(playback.position)} / {time(playback.current.duration)}</span
-                ><input
+            {#if playback?.current && !playback.current.live}<label class="seek">
+                Playback position <span>
+                  {time(playback.position)} / {time(playback.current.duration)}
+                </span><input
                   aria-label="Playback position"
                   type="range"
                   min="0"
@@ -315,8 +336,8 @@
                   disabled={view.busy}
                   onchange={(event) =>
                     void command('seek', { seconds: Number(event.currentTarget.value) })}
-                /></label
-              >{/if}
+                />
+              </label>{/if}
             {#if detail.player.radioError && detail.settings.radio}<p class="notice">
                 {detail.player.radioError}
               </p>{/if}
@@ -352,30 +373,35 @@
                 bind:value={query}
                 maxlength="2000"
                 required
-              /><button class="button primary" disabled={view.busy || !playback?.connected}
-                >Add to queue</button
-              >
+              /><button class="button primary" disabled={view.busy || !playback?.connected}>
+                Add to queue
+              </button>
             </form>
             <h3>Up next <span class="muted">{playback?.queue.length ?? 0}</span></h3>
             <ol class="queue">
-              {#each playback?.queue ?? [] as video, index (`${video.entryId ?? video.id}:${index}`)}<li
-                >
+              {#each playback?.queue ?? [] as video, index (`${video.entryId ?? video.id}:${index}`)}<li>
                   <span class="muted">{index + 1}</span>
                   <div><strong>{video.title}</strong><small>{video.artist}</small></div>
                   <div class="queue-actions">
                     <button
                       disabled={view.busy || index === 0}
                       aria-label={`Move ${video.title} up`}
-                      onclick={() => void command('move', { from: index + 1, to: index })}>↑</button
-                    ><button
+                      onclick={() => void command('move', { from: index + 1, to: index })}
+                    >
+                      ↑
+                    </button><button
                       disabled={view.busy}
                       aria-label={`Play ${video.title} now`}
-                      onclick={() => void command('jump', { position: index + 1 })}>▶</button
-                    ><button
+                      onclick={() => void command('jump', { position: index + 1 })}
+                    >
+                      ▶
+                    </button><button
                       disabled={view.busy}
                       aria-label={`Remove ${video.title}`}
-                      onclick={() => void command('remove', { index })}>×</button
+                      onclick={() => void command('remove', { index })}
                     >
+                      ×
+                    </button>
                   </div>
                 </li>{:else}<li class="muted">The next track is up to you.</li>{/each}
             </ol>
@@ -384,8 +410,9 @@
                 class="button secondary"
                 disabled={view.busy}
                 onclick={() => confirmCommand('Clear the queue on this server?', 'clear')}
-                >Clear queue</button
               >
+                Clear queue
+              </button>
             </div>
           </section>
           {#key view.guildId}<DJDesk
@@ -429,12 +456,15 @@
             {#each adminSettingGroups as group}<fieldset disabled={view.busy}>
                 <legend>{group.title}</legend>
                 <p>{group.description}</p>
-                {#each group.fields as field}<label class="setting-row" for={'setting-' + field.key}
-                    ><span
-                      ><strong>{field.label}</strong><small id={'help-' + field.key}
-                        >{field.help}</small
-                      ></span
-                    >{#if 'toggle' in field}<input
+                {#each group.fields as field}<label
+                    class="setting-row"
+                    for={'setting-' + field.key}
+                  >
+                    <span>
+                      <strong>{field.label}</strong><small id={'help-' + field.key}>
+                        {field.help}
+                      </small>
+                    </span>{#if 'toggle' in field}<input
                         id={'setting-' + field.key}
                         aria-label={field.label}
                         type="checkbox"
@@ -457,8 +487,8 @@
                             ...settings,
                             [field.key]: Number(event.currentTarget.value),
                           })}
-                      />{/if}</label
-                  >{/each}
+                      />{/if}
+                  </label>{/each}
               </fieldset>{/each}
           </form>
         {:else if tab === 'rooms'}
@@ -467,22 +497,26 @@
             <button
               class="button secondary"
               disabled={view.busy}
-              onclick={() => void client?.loadRooms()}>Refresh rooms</button
-            >{#each view.rooms as room (room.code)}<article class="room-row">
+              onclick={() => void client?.loadRooms()}
+            >
+              Refresh rooms
+            </button>{#each view.rooms as room (room.code)}<article class="room-row">
                 <div>
                   <h3>{room.name}</h3>
                   <p>{room.current?.title ?? 'No video'} · {room.viewers} in the room</p>
                 </div>
-                <a class="button secondary" href={'/?room=' + encodeURIComponent(room.code)}
-                  >Open room ↗</a
-                >{#if room.mode !== 'discord'}<button
+                <a class="button secondary" href={'/?room=' + encodeURIComponent(room.code)}>
+                  Open room ↗
+                </a>{#if room.mode !== 'discord'}<button
                     class="button secondary"
                     disabled={view.busy}
                     onclick={() => {
                       if (confirm('Close this browser room for everyone?'))
                         void client?.closeRoom(room.code);
-                    }}>Close room</button
-                  >{/if}
+                    }}
+                  >
+                    Close room
+                  </button>{/if}
               </article>{:else}<p>No browser rooms to show.</p>{/each}
           </section>
         {:else}
@@ -493,32 +527,43 @@
               <button
                 class="button secondary"
                 disabled={view.busy}
-                onclick={() => void client?.control('channels')}>Load channels</button
-              ><label for="admin-channel">Channel</label><select
+                onclick={() => void client?.control('channels')}
+              >
+                Load channels
+              </button><label for="admin-channel">Channel</label><select
                 id="admin-channel"
                 bind:value={channelId}
-                ><option value="">Select a channel</option>{#each view.channels as channel}<option
-                    value={channel.id}>{channel.voice ? 'Voice ·' : '#'} {channel.name}</option
-                  >{/each}</select
               >
+                <option value="">Select a channel</option>{#each view.channels as channel}<option
+                    value={channel.id}
+                  >
+                    {channel.voice ? 'Voice ·' : '#'}
+                    {channel.name}
+                  </option>{/each}
+              </select>
               <div class="actions">
                 <button
                   class="button secondary"
                   disabled={view.busy ||
                     !view.channels.find((channel) => channel.id === channelId)?.voice}
-                  onclick={() => void client?.control('join', { channelId })}>Join voice</button
-                ><button
+                  onclick={() => void client?.control('join', { channelId })}
+                >
+                  Join voice
+                </button><button
                   class="button secondary"
                   disabled={view.busy ||
                     !channelId ||
                     view.channels.find((channel) => channel.id === channelId)?.voice}
                   onclick={() => void client?.control('music-channel', { channelId })}
-                  >Set music channel</button
-                ><button
+                >
+                  Set music channel
+                </button><button
                   class="button secondary"
                   disabled={view.busy}
-                  onclick={() => void command('disconnect')}>Disconnect</button
+                  onclick={() => void command('disconnect')}
                 >
+                  Disconnect
+                </button>
               </div>
             </section>
             <section class="card">
@@ -542,8 +587,10 @@
                     type="button"
                     class="button secondary"
                     disabled={view.busy}
-                    onclick={() => void command('cancel-sleep-timer')}>Cancel timer</button
+                    onclick={() => void command('cancel-sleep-timer')}
                   >
+                    Cancel timer
+                  </button>
                 </div>
               </form>
               {#if detail.sleepTimerEndsAt}<p>
@@ -575,23 +622,28 @@
                       disabled={view.busy}
                       onclick={() =>
                         void command('snapshot-restore', { id: snapshot.id, replace: false })}
-                      >Add tracks</button
-                    ><button
+                    >
+                      Add tracks
+                    </button><button
                       class="button secondary"
                       disabled={view.busy}
                       onclick={() =>
                         confirmCommand('Replace this server’s queue?', 'snapshot-restore', {
                           id: snapshot.id,
                           replace: true,
-                        })}>Replace queue</button
-                    ><button
+                        })}
+                    >
+                      Replace queue
+                    </button><button
                       class="button secondary"
                       disabled={view.busy}
                       onclick={() =>
                         confirmCommand('Delete this saved queue?', 'snapshot-delete', {
                           id: snapshot.id,
-                        })}>Delete</button
+                        })}
                     >
+                      Delete
+                    </button>
                   </div>
                 </article>{:else}<p>No saved queues yet.</p>{/each}
             </section>
@@ -602,18 +654,23 @@
                 <button
                   class="button secondary"
                   disabled={view.busy}
-                  onclick={() => void command('cleanup-duplicates')}>Remove duplicate tracks</button
-                ><button
+                  onclick={() => void command('cleanup-duplicates')}
+                >
+                  Remove duplicate tracks
+                </button><button
                   class="button secondary"
                   disabled={view.busy || Boolean(playback?.current) || Boolean(playback?.connected)}
-                  onclick={() => void command('diagnostic')}>Run diagnostics</button
+                  onclick={() => void command('diagnostic')}
                 >
+                  Run diagnostics
+                </button>
               </div>
               <h3>Recent commands</h3>
               <ul class="jobs">
                 {#each detail.commands.slice(0, 10) as job (job.id)}<li>
-                    <strong>{job.payload.action}</strong><span>{job.status}</span
-                    >{#if job.result}<small>{job.result}</small>{/if}
+                    <strong>{job.payload.action}</strong><span>
+                      {job.status}
+                    </span>{#if job.result}<small>{job.result}</small>{/if}
                   </li>{:else}<li>No recent commands.</li>{/each}
               </ul>
             </section>

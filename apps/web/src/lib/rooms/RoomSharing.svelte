@@ -106,8 +106,10 @@
         <button
           class="button secondary copy-link"
           disabled={!link || copying}
-          onclick={() => void copy()}>{copied ? 'Link copied' : 'Copy room link'}</button
+          onclick={() => void copy()}
         >
+          {copied ? 'Link copied' : 'Copy room link'}
+        </button>
         {#if copied || copyFailed}<p role="status">
             {copyFailed ? 'Copy the selected link above.' : 'Room link copied.'}
           </p>{/if}

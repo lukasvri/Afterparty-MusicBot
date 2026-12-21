@@ -17,7 +17,7 @@
   } = $props();
 </script>
 
-<header class="page-toolbar" class:compact>
+<header class={['page-toolbar', { compact }]}>
   <div class="page-heading">
     {#if eyebrow}<p class="page-eyebrow">{eyebrow}</p>{/if}
     <h1 {id}>{title}</h1>

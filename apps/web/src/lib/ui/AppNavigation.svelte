@@ -19,43 +19,47 @@
 
 <nav class="site-navigation" aria-label="Main navigation">
   <a
-    class="nav-link"
-    class:active={active === 'music'}
+    class={['nav-link', { active: active === 'music' }]}
     aria-current={active === 'music' ? 'page' : undefined}
     href={roomLink}
-    onclick={onMusic}><Icon name="headphones" size={18} />Music</a
+    onclick={onMusic}
   >
+    <Icon name="headphones" size={18} />Music
+  </a>
   {#if onRooms}
     <button
-      class="nav-link"
-      class:active={active === 'rooms'}
+      class={['nav-link', { active: active === 'rooms' }]}
       aria-current={active === 'rooms' ? 'page' : undefined}
       aria-pressed={active === 'rooms'}
-      onclick={onRooms}><Icon name="users" size={18} />Open rooms</button
+      onclick={onRooms}
     >
+      <Icon name="users" size={18} />Open rooms
+    </button>
   {:else}
     <a class="nav-link" href="/?view=rooms"><Icon name="users" size={18} />Open rooms</a>
   {/if}
   <a
-    class="nav-link"
-    class:active={active === 'concerts'}
+    class={['nav-link', { active: active === 'concerts' }]}
     aria-current={active === 'concerts' ? 'page' : undefined}
-    href={`/discord${serverQuery}`}><Icon name="music" size={18} />Concerts</a
+    href={`/discord${serverQuery}`}
   >
+    <Icon name="music" size={18} />Concerts
+  </a>
   <a
-    class="nav-link"
-    class:active={active === 'admin'}
+    class={['nav-link', { active: active === 'admin' }]}
     aria-current={active === 'admin' ? 'page' : undefined}
     href={`/admin${serverQuery}`}
-    data-sveltekit-reload><Icon name="settings" size={18} />DJ tools</a
+    data-sveltekit-reload
   >
+    <Icon name="settings" size={18} />DJ tools
+  </a>
   <a
-    class="nav-link"
-    class:active={active === 'games'}
+    class={['nav-link', { active: active === 'games' }]}
     aria-current={active === 'games' ? 'page' : undefined}
     href={roomCode ? `/games?room=${encodeURIComponent(roomCode)}` : '/games'}
-    ><Icon name="users" size={18} />Games</a
   >
+    <Icon name="users" size={18} />Games
+  </a>
 </nav>
 
 <style>

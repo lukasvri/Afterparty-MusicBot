@@ -13,8 +13,10 @@
   <p>
     The service provides music playback, queues, favorites, shared video rooms and server
     administration. You must meet Discord’s minimum age requirements and follow <a
-      href="https://discord.com/terms">Discord’s Terms of Service</a
-    >, <a href="https://discord.com/guidelines">Community Guidelines</a>, applicable laws and the
+      href="https://discord.com/terms"
+    >
+      Discord’s Terms of Service
+    </a>, <a href="https://discord.com/guidelines">Community Guidelines</a>, applicable laws and the
     rules of your server.
   </p>
   <p>
@@ -35,9 +37,9 @@
   </p>
   <h2>Copyright complaints</h2>
   <p>
-    Copyright owners and authorized representatives can use the <a href="/copyright"
-      >copyright and removal request form</a
-    >
+    Copyright owners and authorized representatives can use the <a href="/copyright">
+      copyright and removal request form
+    </a>
     to prepare a notice. Send it privately through the listed contact channel so the maintainer can review
     it and remove or disable access where appropriate. For disputed removals, request a private review
     through <a href="/support">Support</a>. A reporting process does not grant permission to use
@@ -58,9 +60,9 @@
   <h2>Leaving, privacy and support</h2>
   <p>
     You can stop using the website or remove the bot through Discord’s server settings. Removing the
-    bot does not automatically erase its stored server data. See the <a href="/privacy"
-      >Privacy Policy</a
-    >
+    bot does not automatically erase its stored server data. See the <a href="/privacy">
+      Privacy Policy
+    </a>
     for data handling and deletion requests, and <a href="/support">Support</a> to contact the maintainer.
   </p>
   <h2>Updates to these terms</h2>

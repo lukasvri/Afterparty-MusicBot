@@ -222,9 +222,13 @@
 
 <a class="skip-link" href="#main">Skip to music</a>
 <div
-  class="app-shell app-page"
-  class:tv-mode={tv && !directory && Boolean(room)}
-  class:theater-mode={theater && !directory && !tv && Boolean(room?.current)}
+  class={[
+    'app-shell app-page',
+    {
+      'tv-mode': tv && !directory && Boolean(room),
+      'theater-mode': theater && !directory && !tv && Boolean(room?.current),
+    },
+  ]}
 >
   <AppHeader
     active={directory ? 'rooms' : 'music'}
@@ -236,7 +240,7 @@
   />
 
   <div class="workspace">
-    <main class="app-main" class:directory-open={directory} id="main">
+    <main class={['app-main', { 'directory-open': directory }]} id="main">
       {#if directory}
         <div class="directory-panel">
           <RoomDirectory
@@ -260,12 +264,12 @@
               <p class="welcome-wordmark">afterparty<span class="red">.</span></p>
               <p class="intro">Play music and video together. One room, one shared soundtrack.</p>
               <div class="welcome-shortcuts" aria-label="Get to the music">
-                <button class="welcome-shortcut" onclick={() => focusRoomField('room-name')}
-                  >Start a room <Icon name="arrow" size={16} /></button
-                >
-                <button class="welcome-shortcut" onclick={() => focusRoomField('room-code')}
-                  >Have a code? Join room <Icon name="arrow" size={16} /></button
-                >
+                <button class="welcome-shortcut" onclick={() => focusRoomField('room-name')}>
+                  Start a room <Icon name="arrow" size={16} />
+                </button>
+                <button class="welcome-shortcut" onclick={() => focusRoomField('room-code')}>
+                  Have a code? Join room <Icon name="arrow" size={16} />
+                </button>
               </div>
             </div>
             <div class="welcome-stage">
@@ -296,15 +300,16 @@
                   autocomplete="off"
                   enterkeyhint="go"
                 />
-                <label class="checkbox-label"
-                  ><input type="checkbox" bind:checked={publicRoom} /> List this room in Open rooms</label
-                >
+                <label class="checkbox-label">
+                  <input type="checkbox" bind:checked={publicRoom} /> List this room in Open rooms
+                </label>
                 <button
                   class="button primary"
                   disabled={!client || view.busy || view.connection === 'connecting'}
-                  >{publicRoom ? 'Create public room' : 'Create private room'}
-                  <Icon name="arrow" /></button
                 >
+                  {publicRoom ? 'Create public room' : 'Create private room'}
+                  <Icon name="arrow" />
+                </button>
               </form>
               <form
                 onsubmit={(event) => {
@@ -329,8 +334,9 @@
                 <button
                   class="button secondary"
                   disabled={!client || view.busy || view.connection === 'connecting'}
-                  >Join room <Icon name="arrow" /></button
                 >
+                  Join room <Icon name="arrow" />
+                </button>
               </form>
             </div>
           </div>
@@ -347,16 +353,17 @@
                 bind:active={theater}
                 controls="room-player"
               />{/if}
-            <button class="button secondary" aria-pressed={tv} onclick={toggleTV}
-              >{tv ? 'Exit TV mode' : 'TV mode'}</button
-            >
+            <button class="button secondary" aria-pressed={tv} onclick={toggleTV}>
+              {tv ? 'Exit TV mode' : 'TV mode'}
+            </button>
             <button class="button secondary" onclick={leave}>Leave room</button><button
               class="button primary invite"
               aria-expanded={invitationExpanded || tv}
               aria-controls="room-invitation"
               onclick={() => (invitationExpanded = !invitationExpanded)}
-              ><Icon name="link" />Invite friends<span class="room-code">{room.code}</span></button
             >
+              <Icon name="link" />Invite friends<span class="room-code">{room.code}</span>
+            </button>
           </div>
         {/snippet}
         <div class="room-heading">
@@ -383,22 +390,22 @@
               placeholder="Guest"
             />
             {#if room.isHost}
-              <label class="checkbox-label"
-                ><input
+              <label class="checkbox-label">
+                <input
                   type="checkbox"
                   checked={room.radio !== false}
                   disabled={view.busy || view.connection !== 'connected'}
                   onchange={(event) => {
                     void client?.action('radio', { enabled: event.currentTarget.checked });
                   }}
-                /> Keep the music going with radio</label
-              >
+                /> Keep the music going with radio
+              </label>
               <p class="permission-note">
                 Radio skips declared AI, vlogs and song recreations. Matching music videos are
                 preferred when available.
               </p>
-              <label class="checkbox-label"
-                ><input
+              <label class="checkbox-label">
+                <input
                   type="checkbox"
                   checked={room.approvalRequired === true}
                   disabled={view.busy || view.connection !== 'connected'}
@@ -407,55 +414,63 @@
                       enabled: event.currentTarget.checked,
                     });
                   }}
-                /> Approve guest requests</label
-              >
-              {#if room.isOwner}<label class="checkbox-label"
-                  ><input
+                /> Approve guest requests
+              </label>
+              {#if room.isOwner}<label class="checkbox-label">
+                  <input
                     type="checkbox"
                     checked={room.isPublic === true}
                     disabled={view.busy || view.connection !== 'connected'}
                     onchange={(event) => {
                       void client?.setVisibility(event.currentTarget.checked);
                     }}
-                  /> List this room in Open rooms</label
-                >{/if}
+                  /> List this room in Open rooms
+                </label>{/if}
               <div class="room-actions">
                 <button
                   class="button secondary"
                   disabled={view.busy || !room.queue.length || view.connection !== 'connected'}
                   onclick={() => {
                     if (confirm('Clear the upcoming queue?')) void client?.action('clear');
-                  }}>Clear queue</button
+                  }}
                 >
+                  Clear queue
+                </button>
                 <button
                   class="button secondary"
                   disabled={view.busy || view.connection !== 'connected'}
                   onclick={() => {
                     void client?.action('undo');
-                  }}>Undo queue change</button
+                  }}
                 >
+                  Undo queue change
+                </button>
               </div>
               {#if room.requests?.length}<h3>Guest requests</h3>
                 <ul class="search-results">
                   {#each room.requests as video (video.id)}<li>
                       <div class="track-info">
-                        <strong>{video.title}</strong><span
-                          >{video.requestedBy ?? video.artist}</span
-                        >
+                        <strong>{video.title}</strong><span>
+                          {video.requestedBy ?? video.artist}
+                        </span>
                       </div>
                       <button
                         class="button secondary"
                         disabled={view.busy || view.connection !== 'connected'}
                         onclick={() => {
                           void client?.action('approve', { videoId: video.id });
-                        }}>Approve</button
-                      ><button
+                        }}
+                      >
+                        Approve
+                      </button><button
                         class="button secondary"
                         disabled={view.busy || view.connection !== 'connected'}
                         onclick={() => {
                           void client?.action('reject', { videoId: video.id });
-                        }}>Reject</button
+                        }}
                       >
+                        Reject
+                      </button>
                     </li>{/each}
                 </ul>{/if}
             {:else}
@@ -467,8 +482,10 @@
                 disabled={view.busy || !room.current || view.connection !== 'connected'}
                 onclick={() => {
                   void client?.action('skip-vote');
-                }}>Vote to skip ({room.skipVotes ?? 0})</button
+                }}
               >
+                Vote to skip ({room.skipVotes ?? 0})
+              </button>
               {#if room.approvalRequired}<p class="permission-note">
                   Your song requests need host approval.
                 </p>{/if}
@@ -485,15 +502,19 @@
                   disabled={view.busy || view.connection !== 'connected'}
                   onclick={() => {
                     void invite('cohost');
-                  }}>Invite a co-host</button
-                ><button
+                  }}
+                >
+                  Invite a co-host
+                </button><button
                   class="button secondary"
                   disabled={view.busy || view.connection !== 'connected'}
                   onclick={() => {
                     if (confirm('Create a link that transfers room ownership when accepted?'))
                       void invite('transfer');
-                  }}>Transfer ownership</button
-                ><button
+                  }}
+                >
+                  Transfer ownership
+                </button><button
                   class="button secondary"
                   disabled={view.busy || view.connection !== 'connected'}
                   onclick={() => {
@@ -501,8 +522,10 @@
                       invitationLink = '';
                       void client?.revokeHosts();
                     }
-                  }}>Revoke shared access</button
+                  }}
                 >
+                  Revoke shared access
+                </button>
               </div>
               {#if invitationLink}<label for="invitation-link">Private invitation link</label><input
                   id="invitation-link"
@@ -521,13 +544,13 @@
           <section class="now-playing" aria-labelledby="now-title" id="room-player" tabindex="-1">
             <div class="player-bar section-heading">
               <h2 id="now-title" class="sr-only">Now playing</h2>
-              <span
-                ><Icon name="music" size={15} />{room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
+              <span>
+                <Icon name="music" size={15} />{room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
                   ? "You're the host"
-                  : 'Listening together'}</span
-              >
+                  : 'Listening together'}
+              </span>
               <div class="top-status">
-                <span class="status-dot" class:online={view.connection === 'connected'}
+                <span class={['status-dot', { online: view.connection === 'connected' }]}
                 ></span>{view.connection === 'connected'
                   ? 'Connected'
                   : view.connection === 'reconnecting'
@@ -551,8 +574,10 @@
                         disabled={!room.isHost || view.busy || view.connection !== 'connected'}
                         onclick={() => {
                           void client?.control('next');
-                        }}><Icon name="next" /><span>Next track</span></button
+                        }}
                       >
+                        <Icon name="next" /><span>Next track</span>
+                      </button>
                     </div>
                     {#if !room.isHost}<p class="permission-note">
                         The host controls playback. Everyone can add to the queue.
@@ -583,9 +608,9 @@
                 />{/key}
             {:else}
               {#snippet firstSongAction()}
-                <button class="button primary" onclick={() => void findMusic()}
-                  ><Icon name="search" />Choose a song</button
-                >
+                <button class="button primary" onclick={() => void findMusic()}>
+                  <Icon name="search" />Choose a song
+                </button>
               {/snippet}
               <div class="empty-stage">
                 <h2 class="sr-only">Every great night starts with one song.</h2>
@@ -631,9 +656,9 @@
                         required
                         maxlength="120"
                         autocomplete="off"
-                      /><button class="button primary" disabled={view.searching}
-                        >{view.searching ? 'Searching…' : 'Find music'}</button
-                      >
+                      /><button class="button primary" disabled={view.searching}>
+                        {view.searching ? 'Searching…' : 'Find music'}
+                      </button>
                     </form>
                     {#if view.searchError}
                       <div role="alert" class="search-summary">{view.searchError}</div>
@@ -653,9 +678,9 @@
                             <div class="track-info">
                               <strong>{video.title}</strong><span>{video.artist}</span>
                             </div>
-                            <span class="duration"
-                              >{video.live ? 'LIVE' : time(video.duration)}</span
-                            ><button
+                            <span class="duration">
+                              {video.live ? 'LIVE' : time(video.duration)}
+                            </span><button
                               class="icon-button add-track"
                               aria-label={`Add ${video.title} to queue`}
                               disabled={view.busy ||
@@ -663,8 +688,10 @@
                                 video.embeddable === false}
                               onclick={() => {
                                 void client?.add(video.id);
-                              }}><Icon name="add" /></button
+                              }}
                             >
+                              <Icon name="add" />
+                            </button>
                           </li>{/each}
                       </ul>{/if}
                   </section>
@@ -694,9 +721,9 @@
                         <p>
                           The library could not load. Check your connection and reload the page.
                         </p>
-                        <button class="button secondary" onclick={() => location.reload()}
-                          >Reload page</button
-                        >
+                        <button class="button secondary" onclick={() => location.reload()}>
+                          Reload page
+                        </button>
                       </div>
                     {/await}
                   {/key}
@@ -712,35 +739,41 @@
                 void client?.refresh();
               }}
               disabled={view.busy}
-              >{view.connection === 'connected'
+            >
+              {view.connection === 'connected'
                 ? 'Refresh room'
                 : view.busy && view.connection === 'connecting'
                   ? 'Reconnecting…'
-                  : 'Reconnect'}</button
-            >{/if}
+                  : 'Reconnect'}
+            </button>{/if}
         </div>{/if}
     </main>
     {#if room && !directory && !tv}
       <nav class="mobile-music-nav" aria-label="Quick music navigation">
-        <button aria-label="Go to player" onclick={() => void openMusic('player')}
-          ><Icon name="play" size={18} />Player</button
-        >
+        <button aria-label="Go to player" onclick={() => void openMusic('player')}>
+          <Icon name="play" size={18} />Player
+        </button>
         <button
+          class={{ chosen: panel === 'discover' }}
           aria-label="Open search"
-          class:chosen={panel === 'discover'}
-          onclick={() => void openMusic('discover')}><Icon name="search" size={18} />Search</button
+          onclick={() => void openMusic('discover')}
         >
+          <Icon name="search" size={18} />Search
+        </button>
         <button
+          class={{ chosen: panel === 'queue' }}
           aria-label="Open queue"
-          class:chosen={panel === 'queue'}
-          onclick={() => void openMusic('queue')}><Icon name="music" size={18} />Queue</button
+          onclick={() => void openMusic('queue')}
         >
+          <Icon name="music" size={18} />Queue
+        </button>
         <button
+          class={{ chosen: panel === 'library' }}
           aria-label="Open library"
-          class:chosen={panel === 'library'}
           onclick={() => void openMusic('library')}
-          ><Icon name="headphones" size={18} />Library</button
         >
+          <Icon name="headphones" size={18} />Library
+        </button>
       </nav>
     {/if}
     <AppFooter hidden={tv && !directory && Boolean(room)} />

@@ -32,10 +32,8 @@
 
 <!-- A decorative venue, never a playback surface or a second set of controls. -->
 <div
-  class="concert-scenery"
+  class={['concert-scenery', { animated, 'motion-paused': motionPaused }]}
   bind:this={venue}
-  class:animated
-  class:motion-paused={motionPaused}
   data-composition={composition}
   aria-hidden={action ? undefined : 'true'}
 >
@@ -163,10 +161,13 @@
             fill="#d1d9e5"
             font-family="Inter, Arial"
             font-size="6"
-            font-weight="700">{label}</text
+            font-weight="700"
           >
-          <text x="11" y="32" fill="#8e9db4" font-family="Inter, Arial" font-size="4.5">PLAYER</text
-          >
+            {label}
+          </text>
+          <text x="11" y="32" fill="#8e9db4" font-family="Inter, Arial" font-size="4.5">
+            PLAYER
+          </text>
           <circle
             class="jog-wheel"
             cx="76"
@@ -193,9 +194,9 @@
           <circle cx="15" cy="56" r="7" fill="#182330" stroke="#b1c7de" stroke-width="1.5" />
           <circle cx="15" cy="79" r="8" fill="#ff405e" stroke="#ff9bae" stroke-width="1.5" />
           <path d="M13 75L18 79L13 83Z" fill="#15141b" />
-          <text x="5" y="98" fill="#a7b4c8" font-family="Inter, Arial" font-size="4.5"
-            >CUE / PLAY</text
-          >
+          <text x="5" y="98" fill="#a7b4c8" font-family="Inter, Arial" font-size="4.5">
+            CUE / PLAY
+          </text>
           <path d="M126 49V91M122 49H130M122 91H130" stroke="#b0bdce" />
           <path d="M122 58H124M122 66H124M122 74H124M122 82H124" stroke="#6d7e96" />
           <rect x="121" y="66" width="10" height="6" rx="1.5" fill="#e2eafa" stroke="#0a111b" />
@@ -472,8 +473,10 @@
           font-family="Inter, Arial, sans-serif"
           font-size="27"
           font-weight="750"
-          letter-spacing="-1.3">afterparty<tspan fill="#ff3855">.</tspan></text
+          letter-spacing="-1.3"
         >
+          afterparty<tspan fill="#ff3855">.</tspan>
+        </text>
       {/if}
 
       <g transform="translate(600 425)" stroke-linecap="round" stroke-linejoin="round">

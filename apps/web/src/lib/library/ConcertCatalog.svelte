@@ -127,8 +127,10 @@
           href={coverage.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Festival source ↗">Festival source <Icon name="external" size={15} /></a
-        >{' '}
+          aria-label="Festival source ↗"
+        >
+          Festival source <Icon name="external" size={15} />
+        </a>{' '}
         {#if coverage.excluded.length}
           {coverage.excluded.length} source {coverage.excluded.length === 1
             ? 'link was'
@@ -149,15 +151,18 @@
           {#if onPreviewPlaylist}<button
               type="button"
               disabled={busy || adding}
-              onclick={() => onPreviewPlaylist?.(playlist.url)}>Preview source playlist</button
-            >{/if}
+              onclick={() => onPreviewPlaylist?.(playlist.url)}
+            >
+              Preview source playlist
+            </button>{/if}
           <a
             href={playlist.url}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Open source playlist ↗"
-            >Open source playlist <Icon name="external" size={15} /></a
           >
+            Open source playlist <Icon name="external" size={15} />
+          </a>
         </div>
       </div>{/if}
     <label for="festival-search">Find an artist or stage</label>
@@ -180,8 +185,10 @@
         disabled={busy || adding || !pendingSets.length || pendingSets.length > limit}
         onclick={() => {
           void add(selected.map((entry) => entry.videoId));
-        }}>Add selected year to queue</button
+        }}
       >
+        Add selected year to queue
+      </button>
     </div>
     {#if pendingSets.length > limit}<p class="note" role="status">
         The selected year has {pendingSets.length} new sets, but the queue has room for {limit}. Add
@@ -192,8 +199,11 @@
         disabled={busy || adding}
         onclick={() => {
           void add(pendingSets.slice(0, limit).map((entry) => entry.videoId));
-        }}>Add next {limit} {limit === 1 ? 'set' : 'sets'} from {year}</button
-      >{/if}
+        }}
+      >
+        Add next {limit}
+        {limit === 1 ? 'set' : 'sets'} from {year}
+      </button>{/if}
     {#if query.trim()}<p role="status">
         {filtered.length} matching {filtered.length === 1 ? 'set' : 'sets'}
       </p>{/if}
@@ -213,14 +223,18 @@
               aria-label={`Add festival set: ${entry.title}`}
               onclick={() => {
                 void add([entry.videoId]);
-              }}>{queuedIds.includes(entry.videoId) ? 'Already queued' : 'Add set to queue'}</button
+              }}
             >
+              {queuedIds.includes(entry.videoId) ? 'Already queued' : 'Add set to queue'}
+            </button>
             <a
               href={`https://www.youtube.com/watch?v=${entry.videoId}`}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label="Official video ↗">Official video <Icon name="external" size={15} /></a
+              aria-label="Official video ↗"
             >
+              Official video <Icon name="external" size={15} />
+            </a>
           </div>
         </li>{/each}
     </ol>
@@ -233,16 +247,20 @@
           disabled={currentPage === 0}
           onclick={() => {
             page = currentPage - 1;
-          }}>Previous sets</button
+          }}
         >
+          Previous sets
+        </button>
         <span>Page {currentPage + 1} of {pages}</span>
         <button
           type="button"
           disabled={currentPage >= pages - 1}
           onclick={() => {
             page = currentPage + 1;
-          }}>Next sets</button
+          }}
         >
+          Next sets
+        </button>
       </nav>{/if}
   {:else}<p role="status">No festival sets are listed yet.</p>{/if}
   {#if error}<p role="alert" class="error">{error}</p>{/if}

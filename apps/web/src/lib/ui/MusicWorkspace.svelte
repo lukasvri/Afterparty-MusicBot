@@ -39,26 +39,32 @@
 <div class="music-workspace" bind:this={workspace}>
   <nav class="workspace-nav" aria-label="Music workspace">
     <button
+      class={{ chosen: active === 'queue' }}
       id={`${id}-queue-button`}
-      class:chosen={active === 'queue'}
       aria-pressed={active === 'queue'}
       aria-controls={`${id}-queue`}
-      onclick={() => void select('queue')}>Queue <span class="count">{queueCount}</span></button
+      onclick={() => void select('queue')}
     >
+      Queue <span class="count">{queueCount}</span>
+    </button>
     <button
+      class={{ chosen: active === 'discover' }}
       id={`${id}-search-button`}
-      class:chosen={active === 'discover'}
       aria-pressed={active === 'discover'}
       aria-controls={`${id}-search`}
-      onclick={() => void select('discover')}>Search</button
+      onclick={() => void select('discover')}
     >
+      Search
+    </button>
     <button
+      class={{ chosen: active === 'library' }}
       id={`${id}-library-button`}
-      class:chosen={active === 'library'}
       aria-pressed={active === 'library'}
       aria-controls={`${id}-library`}
-      onclick={() => void select('library')}>Library & playlists</button
+      onclick={() => void select('library')}
     >
+      Library & playlists
+    </button>
   </nav>
   <section
     id={`${id}-queue`}

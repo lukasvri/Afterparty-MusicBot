@@ -67,9 +67,13 @@
 
 <section class="directory" aria-labelledby="directory-title">
   {#snippet directoryActions()}
-    <button class="button secondary refresh-rooms" disabled={loading} onclick={() => void refresh()}
-      >{loading ? 'Refreshing rooms…' : 'Refresh rooms'}</button
+    <button
+      class="button secondary refresh-rooms"
+      disabled={loading}
+      onclick={() => void refresh()}
     >
+      {loading ? 'Refreshing rooms…' : 'Refresh rooms'}
+    </button>
     <button class="button primary" onclick={onCreate}>Create a room</button>
   {/snippet}
   <PageToolbar
@@ -141,8 +145,10 @@
             <div class="room-card-meta">
               <span class="open-label"><span></span>OPEN ROOM</span><span
                 class="room-code"
-                aria-label={`Room code ${room.code}`}>{room.code}</span
+                aria-label={`Room code ${room.code}`}
               >
+                {room.code}
+              </span>
             </div>
             <h2 id={`room-name-${room.code}`}>{room.name}</h2>
             <p class="room-listeners">
@@ -154,8 +160,9 @@
               aria-label={`Join ${room.name} (${room.code})`}
               disabled={busy}
               onclick={() => void onJoin(room.code)}
-              >Join room <Icon name="arrow" size={18} /></button
             >
+              Join room <Icon name="arrow" size={18} />
+            </button>
           </article>{/each}
       </div>{/if}
   </div>
@@ -165,9 +172,9 @@
       <p>Start a room and make it your own.</p>
     </div>
     <div class="room-actions">
-      <a class="button secondary" href="/discord"
-        >Discord & concerts <Icon name="arrow" size={18} /></a
-      >
+      <a class="button secondary" href="/discord">
+        Discord & concerts <Icon name="arrow" size={18} />
+      </a>
     </div>
   </footer>
 </section>

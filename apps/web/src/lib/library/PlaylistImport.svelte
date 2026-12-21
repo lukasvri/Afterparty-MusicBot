@@ -133,8 +133,9 @@
           target="_blank"
           rel="noopener noreferrer"
           aria-label="Open original playlist ↗"
-          >Open original playlist <Icon name="external" size={15} /></a
-        >{/if}
+        >
+          Open original playlist <Icon name="external" size={15} />
+        </a>{/if}
     </div>
     {#if view.job.skipped}<p>
         {view.job.skipped} unavailable or unmatched entries were skipped.
@@ -154,20 +155,24 @@
           disabled={!limit || adding || !available.length}
           onclick={() => {
             selected = available.slice(0, limit).map((video) => video.id);
-          }}>Select first {Math.min(limit, available.length)}</button
+          }}
         >
+          Select first {Math.min(limit, available.length)}
+        </button>
         <button
           type="button"
           disabled={!selected.length || adding}
           onclick={() => {
             selected = [];
-          }}>Clear selection</button
-        ><span role="status">{pendingSelected.length} selected</span>
+          }}
+        >
+          Clear selection
+        </button><span role="status">{pendingSelected.length} selected</span>
       </div>
       <ol start={currentPage * 20 + 1}>
         {#each shown as video (video.id)}<li>
-            <label class="track"
-              ><input
+            <label class="track">
+              <input
                 type="checkbox"
                 checked={selected.includes(video.id) || queuedIds.includes(video.id)}
                 disabled={adding ||
@@ -179,11 +184,12 @@
                     : selected.filter((id) => id !== video.id);
                 }}
               />
-              <span
-                ><strong>{video.title}</strong><small>{video.artist}</small
-                >{#if queuedIds.includes(video.id)}<small>Already queued</small>{/if}</span
-              ></label
-            >
+              <span>
+                <strong>{video.title}</strong><small>
+                  {video.artist}
+                </small>{#if queuedIds.includes(video.id)}<small>Already queued</small>{/if}
+              </span>
+            </label>
           </li>{/each}
       </ol>
       <nav class="row" aria-label="Playlist pages">
@@ -192,15 +198,19 @@
           disabled={currentPage === 0}
           onclick={() => {
             page = currentPage - 1;
-          }}>Previous page</button
+          }}
         >
+          Previous page
+        </button>
         <span>Page {currentPage + 1} of {pages}</span><button
           type="button"
           disabled={currentPage >= pages - 1}
           onclick={() => {
             page = currentPage + 1;
-          }}>Next page</button
+          }}
         >
+          Next page
+        </button>
       </nav>
       <button
         type="button"
@@ -208,8 +218,10 @@
         disabled={busy || adding || !pendingSelected.length || pendingSelected.length > limit}
         onclick={() => {
           void add();
-        }}>{adding ? 'Adding tracks…' : `Add ${pendingSelected.length} selected to queue`}</button
+        }}
       >
+        {adding ? 'Adding tracks…' : `Add ${pendingSelected.length} selected to queue`}
+      </button>
     {/if}
   {/if}
 </section>

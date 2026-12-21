@@ -21,8 +21,10 @@
               ? update.date
               : update.date.startsWith('14')
                 ? '2026-10-14'
-                : '2026-10-13'}>{update.date}</time
+                : '2026-10-13'}
           >
+            {update.date}
+          </time>
           {#if index === 0}<small>LATEST RECORDED BUILD</small>{/if}
         </div>
         <div>

@@ -78,8 +78,10 @@
     We do not sell personal data or use Discord API data for advertising or training AI models. Data
     is used to provide the requested functions, maintain security and handle support. Providers may
     process information in other countries under their own terms and privacy arrangements. See <a
-      href="https://discord.com/privacy">Discord</a
-    >, <a href="https://openai.com/policies/privacy-policy/">the hosting platform</a>,
+      href="https://discord.com/privacy"
+    >
+      Discord
+    </a>, <a href="https://openai.com/policies/privacy-policy/">the hosting platform</a>,
     <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>,
     <a href="https://policies.google.com/privacy">Google</a>,
     <a href="https://www.spotify.com/legal/privacy-policy/">Spotify</a>
