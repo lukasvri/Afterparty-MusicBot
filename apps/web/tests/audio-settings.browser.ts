@@ -264,9 +264,24 @@ for (const mode of ['room', 'discord'] as const) {
           setInterval(emit, 1000);
         }, state);
       }
-      if (mode === 'discord')
+      if (mode === 'discord') {
         await page.getByRole('button', { name: 'Enable room audio', exact: true }).waitFor();
-      else
+        // The concert can fill the screen as a TV view and with only the video.
+        const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+        const filled = (selector: string) =>
+          page.waitForFunction(
+            (selector) => document.fullscreenElement?.matches(selector),
+            selector,
+          );
+        await press('TV mode');
+        await filled('html');
+        await press('Video only');
+        await filled('.audio-stage');
+        await press('Exit fullscreen');
+        await filled('html');
+        await press('Exit TV mode');
+        await page.waitForFunction(() => !document.fullscreenElement);
+      } else
         await page.waitForFunction(() =>
           (window as unknown as ProbeWindow).__audioSettings.calls.some(
             (call) => call.action === 'cue',

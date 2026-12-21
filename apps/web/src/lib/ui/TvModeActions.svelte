@@ -16,12 +16,22 @@
     onVideoOnly?: (() => void) | undefined;
   } = $props();
   let fullscreen = $state(false);
+  let refused = $state(false);
+  let gone = false;
 
+  async function fill() {
+    const filled = await enterFullscreen(document.documentElement);
+    // The answer can arrive after TV mode or the room was left.
+    if (gone || !active) await leaveFullscreen(document.documentElement);
+    return filled;
+  }
   function toggle() {
-    // A browser that refuses full screen, such as on some phones, still gets the TV layout.
-    if (active) void leaveFullscreen(document.documentElement);
-    else void enterFullscreen(document.documentElement);
+    refused = false;
+    const entering = !active;
     onToggle();
+    // A browser that refuses full screen, such as on some phones, still gets the TV layout.
+    if (entering) void fill();
+    else void leaveFullscreen(document.documentElement);
   }
   onMount(() => {
     const changed = () => (fullscreen = fullscreenElement(document) !== null);
@@ -31,6 +41,7 @@
     return () => {
       document.removeEventListener('fullscreenchange', changed);
       document.removeEventListener('webkitfullscreenchange', changed);
+      gone = true;
       // Leaving the room ends the TV view it filled the screen with.
       void leaveFullscreen(document.documentElement);
     };
@@ -38,9 +49,14 @@
 </script>
 
 {#if active && !fullscreen}
-  <button class="button secondary" onclick={() => void enterFullscreen(document.documentElement)}>
-    Full screen
-  </button>
+  <span class="refused" role="status">
+    {refused ? 'Full screen is not available in this browser.' : ''}
+  </span>
+  {#if !refused}
+    <button class="button secondary" onclick={async () => (refused = !(await fill()))}>
+      Full screen
+    </button>
+  {/if}
 {/if}
 {#if active && onVideoOnly}
   <button class="button secondary" onclick={onVideoOnly}>Video only</button>
@@ -53,3 +69,13 @@
 >
   {active ? 'Exit TV mode' : 'TV mode'}
 </button>
+
+<style>
+  .refused {
+    align-self: center;
+    color: var(--muted);
+  }
+  .refused:empty {
+    display: none;
+  }
+</style>

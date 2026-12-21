@@ -63,6 +63,7 @@
     syncMode = $state<SyncMode>(DEFAULT_SYNC_MODE),
     playerEpoch = $state(0);
   let stage: HTMLDivElement;
+  let exitButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let fullscreenFallback = $state(false);
   let diagnostics = $state<ReturnType<typeof playerDiagnostics> | null>(null);
@@ -108,6 +109,17 @@
       message = 'Fullscreen is unavailable in this browser.';
     }
   }
+  // Move the keyboard along when the button that filled the screen is now hidden behind it.
+  $effect(() => {
+    if (!fullscreen) return;
+    const before = document.activeElement;
+    if (!(before instanceof HTMLElement) || before === document.body || stage.contains(before))
+      return;
+    exitButton?.focus({ preventScroll: true });
+    return () => {
+      if (before.isConnected) before.focus({ preventScroll: true });
+    };
+  });
   onMount(() => {
     const read = () => {
       audio = readAudioPreferences(
@@ -897,6 +909,7 @@
   {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
   {#if fullscreen}<button
       class="button secondary exit-fullscreen"
+      bind:this={exitButton}
       onclick={() => {
         void toggleFullscreen();
       }}

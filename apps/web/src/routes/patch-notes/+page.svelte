@@ -1,10 +1,19 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import PublicPage from '#lib/ui/PublicPage.svelte';
   import releases from '../../../../../lib/releases.json';
   import { legacyUpdates } from '../../../../../lib/legacy-updates.ts';
 
   const RECENT = 6;
   const updates = [...releases, ...legacyUpdates];
+  let older: HTMLDetailsElement;
+  // Not every browser opens a closed section for a link that points into it.
+  onMount(() => {
+    const linked = document.getElementById(location.hash.slice(1));
+    if (!linked || !older.contains(linked) || older.open) return;
+    older.open = true;
+    linked.scrollIntoView();
+  });
 </script>
 
 <PublicPage title="Patch notes" eyebrow="AFTERPARTY / CHANGELOG">
@@ -39,7 +48,7 @@
       {/each}
     {/snippet}
     {@render entries(updates.slice(0, RECENT))}
-    <details class="older">
+    <details class="older" bind:this={older}>
       <summary>Show {updates.length - RECENT} older updates</summary>
       {@render entries(updates.slice(RECENT))}
     </details>

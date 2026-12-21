@@ -31,6 +31,7 @@
     room: null,
     connection: 'idle',
     busy: false,
+    retrying: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -84,7 +85,8 @@
   // Decided from the address already, so a TV never flashes the menu while opening.
   const tvLayout = $derived(tv && !directory && (Boolean(room) || opening));
   // A link preview is public. It says what the link is for, never which room it opens.
-  const sharedTitle = openedRoom ? 'You’re invited to listen together' : 'Your music. Your people.';
+  const startTitle = 'Your music. Your people.';
+  const sharedTitle = openedRoom ? 'You’re invited to listen together' : startTitle;
   const sharedText = openedRoom
     ? 'Open the room and hear the same song at the same moment. No account needed.'
     : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
@@ -96,6 +98,13 @@
     return client?.playback() ?? { position: 0, playing: false, stale: false };
   });
   onMount(() => {
+    let answered = false;
+    // One failed read is not the end: the client keeps trying, so keep waiting too.
+    const finishOpening = () => {
+      if (!opening || !answered || (view.retrying && !view.room)) return;
+      opening = false;
+      welcomeScene ||= !view.room;
+    };
     displayName = browserStorage.get('afterparty-display-name') ?? '';
     client = createRoomClient();
     const unsubscribe = client.subscribe((value) => {
@@ -114,6 +123,7 @@
         new URL(location.href).searchParams.get('room')?.toUpperCase() !== value.room?.code
       )
         rememberRoom();
+      finishOpening();
     });
     const initialUrl = new URL(location.href);
     const initial = initialUrl.searchParams.get('room');
@@ -129,8 +139,8 @@
     }
     if (initial)
       void client.join(initial, invitation).finally(() => {
-        opening = false;
-        welcomeScene ||= !view.room;
+        answered = true;
+        finishOpening();
       });
     const timer = setInterval(() => {
       tick++;
@@ -235,7 +245,7 @@
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${sharedTitle} · Afterparty`}
+      : `${opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -283,7 +293,10 @@
         <div class="opening-room" role="status">
           <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
           <p>Joining your people…</p>
-          <button class="button secondary" onclick={leave}>Back to start</button>
+          <!-- Leaving while a one-time host invitation is accepted would use it up. -->
+          <button class="button secondary" disabled={view.busy} onclick={leave}>
+            Back to start
+          </button>
         </div>
       {:else if !room && !directory}
         <PageToolbar title="Music" description="Create a listening room or join your people." />

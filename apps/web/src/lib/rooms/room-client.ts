@@ -48,6 +48,8 @@ export type RoomClientState = {
   room: Room | null;
   connection: 'idle' | 'connecting' | 'connected' | 'reconnecting';
   busy: boolean;
+  /** The last read failed in a way that the next automatic read can repair. */
+  retrying: boolean;
   error: string;
   searching: boolean;
   searchIncomplete: boolean;
@@ -161,6 +163,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     room: null,
     connection: 'idle',
     busy: false,
+    retrying: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -247,6 +250,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         : { room: null, results: [], searchIncomplete: false, query: '', receivedAt: 0 }),
       connection: recovering ? 'reconnecting' : 'connecting',
       busy: false,
+      retrying: false,
       error: recovering ? 'Reconnecting to the room…' : '',
       searching: false,
       searchError: '',
@@ -291,6 +295,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     publish({
       room: update.snapshot,
       connection: target.awaitingClock ? 'reconnecting' : 'connected',
+      retrying: false,
       ...(update.timeline ? { receivedAt: now() } : {}),
     });
     startStream(target);
@@ -503,7 +508,11 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) target.accessLost = true;
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
-        publish({ connection: 'reconnecting', error: message(error) });
+        publish({
+          connection: 'reconnecting',
+          retrying: target.pollRecovering || status === 429,
+          error: message(error),
+        });
       }
     }
   };
@@ -975,6 +984,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         room: null,
         connection: 'idle',
         busy: false,
+        retrying: false,
         error: '',
         searching: false,
         searchIncomplete: false,

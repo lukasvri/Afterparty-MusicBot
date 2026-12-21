@@ -159,7 +159,7 @@
           bind:active={theater}
           controls="concert-player"
         />{/if}
-      {#if view.guildId}<TvModeActions
+      {#if view.guildId && (concert?.current || tv)}<TvModeActions
           active={tv}
           onToggle={toggleTV}
           onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}

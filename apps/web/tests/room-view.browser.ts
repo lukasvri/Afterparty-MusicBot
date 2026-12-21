@@ -31,7 +31,14 @@ async function open(t: TestContext, width: number, path = `/?room=${code}`) {
   page.on('pageerror', (error) => errors.push(error.message));
   let answer: () => void = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
-  const state = { missing: false, playing: true, position: 60, current: song(1, 'Opening', 240) };
+  const state = {
+    missing: false,
+    broken: false,
+    isHost: false,
+    playing: true,
+    position: 60,
+    current: song(1, 'Opening', 240),
+  };
   const openedAt = Date.now();
   const snapshot = (): Room => ({
     code,
@@ -44,7 +51,7 @@ async function open(t: TestContext, width: number, path = `/?room=${code}`) {
     position: state.position + (Date.now() - openedAt) / 1000,
     serverTime: Date.now(),
     viewers: 2,
-    isHost: false,
+    isHost: state.isHost,
     expiresAt: Date.now() + 3600000,
   });
   await page.route('**/*', async (route) => {
@@ -59,6 +66,7 @@ async function open(t: TestContext, width: number, path = `/?room=${code}`) {
     if (url.pathname !== `/api/rooms/${code}`)
       return route.fulfill({ status: 404, json: { error: 'Unused synthetic endpoint' } });
     await held;
+    if (state.broken) return route.fulfill({ status: 503, json: { error: 'Synthetic outage.' } });
     return state.missing
       ? route.fulfill({ status: 404, json: { error: 'Synthetic room has ended.' } })
       : route.fulfill({ json: snapshot() });
@@ -94,6 +102,33 @@ test('a room that has ended leads to the forms with the reason', async (t) => {
   assert.equal(await page.locator('#room-code').inputValue(), code, 'the code can be retried');
 });
 
+test('a room that answers on a later attempt never shows the welcome page', async (t) => {
+  const { page, errors, answer, state } = await open(t, 1440, `/?room=${code}&tv=1`);
+  state.broken = true;
+  const opening = page.getByRole('heading', { name: 'Opening the room' });
+  await opening.waitFor();
+  answer();
+  await page.getByRole('alert').getByText('Synthetic outage.').waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await opening.count(), 1, 'still opening while it tries again');
+  assert.equal(await page.locator('.welcome').count(), 0);
+  assert.equal(await page.locator('.site-header').isVisible(), false);
+  state.broken = false;
+  await page.getByRole('heading', { level: 1, name: 'Friday, after hours' }).waitFor();
+  assert.equal(await opening.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('an invitation being accepted cannot be abandoned halfway', async (t) => {
+  const { page, answer } = await open(t, 1440, `/?room=${code}#host=${'a'.repeat(64)}`);
+  const back = page.getByRole('button', { name: 'Back to start' });
+  await back.waitFor();
+  await page.waitForFunction(() => !location.hash);
+  assert.equal(await back.isDisabled(), true, 'the one-time invitation is being used');
+  answer();
+  await page.getByRole('button', { name: 'Create private room' }).waitFor();
+});
+
 test('a slow room can be left before it opens', async (t) => {
   const { page, answer } = await open(t, 390);
   await page.getByRole('button', { name: 'Back to start' }).click();
@@ -102,6 +137,7 @@ test('a slow room can be left before it opens', async (t) => {
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.listening-grid').count(), 0, 'a late answer is ignored');
   assert.equal(new URL(page.url()).search, '');
+  assert.doesNotMatch(await page.title(), /invited/i, 'the start page has its own title');
 });
 
 test('the room list does not start as the welcome page', async (t) => {
@@ -113,7 +149,7 @@ test('the room list does not start as the welcome page', async (t) => {
 });
 
 test('shared links have a preview that never names the room', async (t) => {
-  const { page } = await open(t, 1440);
+  const { page, answer } = await open(t, 1440);
   const read = async (path: string) => {
     const html = await (await page.request.get(origin + path)).text();
     const meta = (key: string) =>
@@ -124,8 +160,15 @@ test('shared links have a preview that never names the room', async (t) => {
   assert.match(invited.meta('og:title') ?? '', /invited/i);
   assert.match(invited.meta('og:description') ?? '', /no account/i);
   assert.equal(invited.meta('og:site_name'), 'Afterparty');
-  assert.doesNotMatch(invited.html, /Friday, after hours/);
-  assert.doesNotMatch(invited.meta('og:title')! + invited.meta('og:description')!, /TESTROOM/);
+  assert.doesNotMatch(invited.html.split('</head>')[0], /TESTROOM/);
+  // Still general once the page itself knows the room.
+  answer();
+  await page.getByRole('heading', { level: 1, name: 'Friday, after hours' }).waitFor();
+  const tags = await page
+    .locator('meta[property^="og:"], meta[name="description"]')
+    .evaluateAll((all) => all.map((tag) => tag.getAttribute('content')).join(' '));
+  assert.match(tags, /invited/i);
+  assert.doesNotMatch(tags, /TESTROOM|Friday|Opening/);
   const home = await read('/');
   assert(home.meta('og:title') && home.meta('og:title') !== invited.meta('og:title'));
   for (const path of ['/', '/games', '/discord', '/install', '/patch-notes']) {
@@ -193,13 +236,16 @@ for (const width of [3840, 1920, 1440, 390])
     assert.deepEqual(errors, []);
   });
 
-for (const [width, height] of [
-  [3840, 2160],
-  [1920, 1080],
-  [1280, 720],
-])
-  test(`a TV shows whole upcoming songs without scrolling at ${width}x${height}`, async (t) => {
-    const { page, errors, answer } = await open(t, width, `/?room=${code}&tv=1`);
+for (const [width, height, isHost] of [
+  [3840, 2160, false],
+  [1920, 1080, false],
+  [1920, 1080, true],
+  [1280, 720, false],
+  [1280, 720, true],
+] as const)
+  test(`a TV shows whole upcoming songs at ${width}x${height} for a ${isHost ? 'host' : 'guest'}`, async (t) => {
+    const { page, errors, answer, state } = await open(t, width, `/?room=${code}&tv=1`);
+    state.isHost = isHost;
     await page.setViewportSize({ width, height });
     await page.getByRole('heading', { name: 'Opening the room' }).waitFor();
     assert.equal(await page.locator('.site-header').isVisible(), false, 'no menu flash');
@@ -250,11 +296,14 @@ test('TV mode fills the whole screen, and the video can fill it alone', async (t
 
   await button('Video only').click();
   await until('audio-stage');
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
+  assert.equal(await focused(), 'Exit fullscreen', 'the keyboard is on the visible button');
   await button('Exit fullscreen').click();
   await until('page');
   assert.equal(await filling(), 'page', 'leaving the video returns to the full TV view');
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Video only');
 
-  // Escape leaves full screen but keeps the TV layout, with a way back.
+  // What Escape does in a real browser: full screen ends, the TV layout stays.
   await page.evaluate(() => document.exitFullscreen());
   await until(null);
   await button('Full screen').click();
@@ -278,7 +327,30 @@ test('TV mode still works when the browser refuses full screen', async (t) => {
   await page.getByRole('button', { name: 'TV mode', exact: true }).click();
   await page.getByAltText('QR code to join this listening room').waitFor();
   assert.equal(await page.locator('.site-header').isVisible(), false);
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  await page.getByRole('status').getByText('Full screen is not available').waitFor();
   await page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
+  await page.locator('.site-header').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('leaving TV mode wins over a slow full screen request', async (t) => {
+  const { page, errors, answer } = await open(t, 1920);
+  answer();
+  await page.getByRole('button', { name: 'TV mode', exact: true }).waitFor();
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    const request = root.requestFullscreen.bind(root);
+    root.requestFullscreen = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await request();
+      document.body.dataset.answered = 'yes';
+    };
+  });
+  await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+  await page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
+  await page.locator('body[data-answered]').waitFor();
+  await page.waitForFunction(() => !document.fullscreenElement);
   await page.locator('.site-header').waitFor();
   assert.deepEqual(errors, []);
 });
