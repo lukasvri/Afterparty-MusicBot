@@ -1,6 +1,6 @@
 import type { CatalogSong } from './matching.ts';
 import { normalized, scoreMatch } from './matching.ts';
-import type { PublicTrack, Track } from './types.ts';
+import { NoMatchError, type PublicTrack, type Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
 import { isRadioSet } from './concert-radio.ts';
@@ -19,11 +19,12 @@ import {
   radioDiscoveryGenre,
   radioQuery,
   radioRelated,
+  radioSongMatcher,
   radioStyleCompatible,
   radioTitle,
   sameRadioRecording,
-  sameRadioSong,
   specificRadioGenre,
+  uploadMatchesCatalog,
 } from './radio.ts';
 
 export const RADIO_LIMITS = Object.freeze({
@@ -40,7 +41,10 @@ export const RADIO_LIMITS = Object.freeze({
   videoResults: 12,
 });
 /** Optional song-relationship catalog (Deezer) and its playable matcher. */
-export type RadioCatalog = Pick<RadioInput, 'similar' | 'topTracks' | 'match' | 'concert'>;
+export type RadioCatalog = Pick<
+  RadioInput,
+  'similar' | 'topTracks' | 'match' | 'concert' | 'unplayableSongs' | 'deferredSongs'
+>;
 export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist' | 'concert';
 type Stage = 'metadata' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
 type StageResult = 'unavailable' | 'skipped' | 'selected' | 'empty' | 'filtered' | 'failed';
@@ -75,6 +79,7 @@ export type RadioInput = {
   search: (query: string) => Promise<Track[]>;
   similar?: (seed: Track, alreadyKnown: (song: CatalogSong) => boolean) => Promise<CatalogSong[]>;
   topTracks?: (seed: Track) => Promise<CatalogSong[]>;
+  /** Throws NoMatchError when no upload fits; any other error is a provider failure. */
   match?: (song: CatalogSong) => Promise<Track>;
   /** Follows a whole DJ set or festival show with a set by a related performer. */
   concert?: (seed: Track, recent: PublicTrack[], excluded: string[]) => Promise<Track | null>;
@@ -82,6 +87,8 @@ export type RadioInput = {
   favoriteRecordings?: FavoriteRecording[];
   /** Catalog songs that found no acceptable upload; skipped so later picks try new songs. */
   unplayableSongs?: Set<string>;
+  /** Songs whose last lookup failed; tried again, but after songs not yet attempted. */
+  deferredSongs?: Set<string>;
   diagnose?: (diagnostic: RadioDiagnostic) => void;
   verifyContent?: RadioContentVerifier;
 };
@@ -302,6 +309,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     input.favoriteRecordings,
   );
   const known = [original, ...input.recent];
+  const alreadyHeard = radioSongMatcher(known);
   const knownStationSongs = new Set(
     station?.songs.filter((song) => known.some((track) => matchesStationRecording(song, track))) ??
       [],
@@ -384,7 +392,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       artist: `${song.artist} - Topic`,
       catalog: song,
     };
-    return known.some((track) => sameRadioSong(track, recording));
+    return alreadyHeard(recording);
   };
   const discoverCatalog = async (source: 'catalog' | 'artist-catalog', limit: number) => {
     const discover = source === 'catalog' ? input.similar : input.topTracks;
@@ -429,7 +437,10 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     const before = pool.length;
     const attemptsBefore = diagnostic.catalogMatches,
       failuresBefore = diagnostic.failedCatalogMatches;
-    for (const song of preferences.descriptors(eligible)) {
+    const failedBefore = [...(input.deferredSongs ?? [])];
+    const turn = (song: CatalogSong) => failedBefore.indexOf(descriptorKey(song));
+    const ordered = preferences.descriptors(eligible).sort((a, b) => turn(a) - turn(b));
+    for (const song of ordered) {
       if (
         diagnostic.catalogMatches >= limit ||
         diagnostic.catalogMatches >= RADIO_LIMITS.catalogMatches
@@ -439,16 +450,9 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       descriptors.add(descriptorKey(song));
       try {
         const matched = await input.match(song);
+        input.deferredSongs?.delete(descriptorKey(song));
         successfulDiscovery++;
-        const raw = { ...matched };
-        delete raw.catalog;
-        const expected = {
-          ...raw,
-          title: song.title,
-          artist: `${song.artist} - Topic`,
-          catalog: song,
-        };
-        if (scoreMatch(song, raw) < 0.85 || !sameRadioRecording(expected, raw)) {
+        if (scoreMatch(song, matched) < 0.85 || !uploadMatchesCatalog(song, matched)) {
           reject('catalog-match');
           input.unplayableSongs?.add(descriptorKey(song));
           continue;
@@ -460,9 +464,20 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
         if (!admit(matched, source, source === 'catalog') && lasting() > before)
           input.unplayableSongs?.add(descriptorKey(song));
       } catch (error) {
+        reject('catalog-match');
+        // The provider answered: no upload fits. Retrying the same songs on every
+        // pick would keep radio on the seed artist until nothing is left.
+        if (error instanceof NoMatchError) {
+          successfulDiscovery++;
+          input.deferredSongs?.delete(descriptorKey(song));
+          input.unplayableSongs?.add(descriptorKey(song));
+          continue;
+        }
         lastError = error;
         diagnostic.failedCatalogMatches++;
-        reject('catalog-match');
+        // Move to the back of the line, so an outage cannot pin the same songs.
+        input.deferredSongs?.delete(descriptorKey(song));
+        input.deferredSongs?.add(descriptorKey(song));
       }
     }
     const attempts = diagnostic.catalogMatches - attemptsBefore;
@@ -483,16 +498,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       foundAny = false;
     const eligible = station.songs.filter(
       (song) =>
-        !known.some(
-          (track) =>
-            matchesStationRecording(song, track) ||
-            sameRadioSong(track, {
-              ...original,
-              title: song.title,
-              artist: song.artist + ' - Topic',
-              catalog: song,
-            }),
-        ),
+        !known.some((track) => matchesStationRecording(song, track)) && !knownDescriptor(song),
     );
     for (const song of preferences.descriptors(eligible)) {
       if (

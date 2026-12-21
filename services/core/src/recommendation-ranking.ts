@@ -80,6 +80,13 @@ export function createRecommendationRanking(
   favorites: readonly string[] = [],
   recordings: readonly FavoriteRecording[] = [],
 ) {
+  // Ranking compares the same few names many times over.
+  const names = new Map<string, string>();
+  const artistName = (artist: string) => {
+    let name = names.get(artist);
+    if (name === undefined) names.set(artist, (name = normalized(artist)));
+    return name;
+  };
   const seedArtist = normalized(radioArtist(seed)),
     genre = radioDiscoveryGenre(seed);
   const artists = recent.slice(-5).map((track) => normalized(radioArtist(track)));
@@ -128,9 +135,9 @@ export function createRecommendationRanking(
     );
   };
   const diversity = (artist: string) =>
-    (counts.get(normalized(artist)) ?? 0) * 2 + Number(normalized(artist) === seedArtist);
+    (counts.get(artistName(artist)) ?? 0) * 2 + Number(artistName(artist) === seedArtist);
   const cooldown = (artist: string) => {
-    const name = normalized(artist);
+    const name = artistName(artist);
     return (
       Number(Boolean(name) && artists.at(-1) === name) * 2 +
       Number(Boolean(name) && artists.at(-2) === name)
@@ -139,7 +146,7 @@ export function createRecommendationRanking(
   const compareArtists = (a: string, b: string) =>
     diversity(a) - diversity(b) ||
     cooldown(a) - cooldown(b) ||
-    (exposure.get(normalized(a)) ?? 0) - (exposure.get(normalized(b)) ?? 0);
+    (exposure.get(artistName(a)) ?? 0) - (exposure.get(artistName(b)) ?? 0);
   return {
     /** Spread the existing bounded hydration budget across artists before trying another song by one artist. */
     descriptors(songs: readonly CatalogSong[]): CatalogSong[] {
@@ -149,15 +156,15 @@ export function createRecommendationRanking(
       while (pending.length) {
         pending.sort(
           (a, b) =>
-            (attemptedArtists.get(normalized(a.song.artist)) ?? 0) -
-              (attemptedArtists.get(normalized(b.song.artist)) ?? 0) ||
+            (attemptedArtists.get(artistName(a.song.artist)) ?? 0) -
+              (attemptedArtists.get(artistName(b.song.artist)) ?? 0) ||
             compareArtists(a.song.artist, b.song.artist) ||
             Number(favorite(b.song.artist, b.song.title)) -
               Number(favorite(a.song.artist, a.song.title)) ||
             a.index - b.index,
         );
         const next = pending.shift()!.song,
-          artist = normalized(next.artist);
+          artist = artistName(next.artist);
         ordered.push(next);
         attemptedArtists.set(artist, (attemptedArtists.get(artist) ?? 0) + 1);
       }
