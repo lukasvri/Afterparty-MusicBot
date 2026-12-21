@@ -136,6 +136,8 @@ test('the provider loads a mix once, then details for a few unheard songs only',
             title: `Artist ${index} - Song ${index}`,
             channel: `Artist ${index}`,
             duration: 200,
+            // yt-dlp reports null here for every song in a flat list.
+            availability: null,
           })),
         ],
       } as never;

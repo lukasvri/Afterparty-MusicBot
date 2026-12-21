@@ -278,8 +278,8 @@ const importObject = (value: unknown): Record<string, unknown> | null =>
     : null;
 const unavailablePlaylistEntry = (entry: Record<string, unknown>) =>
   entry.is_unavailable === true ||
-  (entry.availability !== undefined &&
-    !['public', 'unlisted'].includes(String(entry.availability))) ||
+  // Flat lists report null when YouTube says nothing about a song. That is not a refusal.
+  !['public', 'unlisted'].includes(String(entry.availability ?? 'public')) ||
   (typeof entry.title === 'string' &&
     /^\[?(?:deleted|private|unavailable) video\]?$/i.test(entry.title.trim()));
 

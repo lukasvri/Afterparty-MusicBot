@@ -592,3 +592,30 @@ test('Spotify cancellation waits for an abort-ignoring raw API response and neve
   await assert.rejects(pending, { name: 'AbortError' });
   assert.equal(requests, 1);
 });
+
+test('a playlist read by the extractor keeps songs whose availability is not reported', async () => {
+  const store = new Store(':memory:');
+  try {
+    const provider = new Providers(store, {});
+    const songs = ['aaaaaaaaaaa', 'bbbbbbbbbbb'];
+    provider.extract = async () =>
+      ({
+        entries: [
+          ...songs.map((id) => ({ id, title: 'Song ' + id, availability: null })),
+          { id: 'ccccccccccc', title: 'Members only', availability: 'subscriber_only' },
+        ],
+      }) as never;
+    const loaded: string[][] = [];
+    provider.video = async (ids) => {
+      loaded.push(ids);
+      return [];
+    };
+    await provider.importPlaylist(
+      'https://www.youtube.com/playlist?list=PLabcdefghijklmnop',
+      new AbortController().signal,
+    );
+    assert.deepEqual(loaded, [songs]);
+  } finally {
+    store.close();
+  }
+});
