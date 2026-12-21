@@ -160,7 +160,14 @@ diversity/cooldown policy without importing Discord favorites. Discovery and
 cached descriptors are bounded, copied and stripped of unrelated nested fields
 before they can enter matching.
 
-Deezer's public catalog supplies the song relationships. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
+For a single YouTube song, radio first reads YouTube Music's own mix for that song.
+One flat yt-dlp lookup returns up to 40 related uploads and uses no Data API search
+quota. The list is cached for 24 hours, and details load for at most 15 unheard songs
+at a time. Every upload still passes the same content, style, history and visibility
+checks. When at least four pass, the pick needs no Deezer lookups or searches.
+Themed stations, SoundCloud songs and whole sets do not use the mix.
+
+Without enough mix songs, Deezer's public catalog supplies the song relationships. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 
 When every cached similar song is already known, Core can refresh that list in
 the background. Selection continues through the existing search stages while

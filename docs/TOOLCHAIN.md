@@ -10,10 +10,10 @@ official compatibility documentation before implementing each change.
 | Area | Verified existing source | Preferred direction | Implementation gate |
 | --- | --- | --- | --- |
 | Website framework | **SvelteKit 3 + Svelte 5**, sole native website | Maintain the native implementation | Classic and React/Next/Vinext have been retired at the owner’s request; preserve API/data/security contracts |
-| Website/Core source language | **TypeScript 6.0.3** | One supported compiler generation across the project | Validate strict types, native Worker and Core audio/recovery |
+| Website/Core source language | **TypeScript 7.1.2** in Core and the website; 6.0.3 at the root for ESLint | One supported compiler generation once typescript-eslint supports 7 | Validate strict types, native Worker and Core audio/recovery |
 | Website styling | Native Svelte component CSS | Maintain one design system | Preserve Afterparty black/red identity, accessibility and touch targets |
 | Database/API | Drizzle ORM, Cloudflare tooling | Retain Drizzle for applicable database access, Workers and D1 for website hosting | Validate bindings, schema changes and authorization without touching production |
-| Core/audio | Source candidate: immutable Node.js 26.13.0 LTS, TypeScript 6, discord.js and FFmpeg | Complete installed-host acceptance in #117 | Source qualification is separate from installed hosts; preserve isolation, queue revisions, explicit intent and clock |
+| Core/audio | Source candidate: immutable Node.js 26.15.1 LTS, TypeScript 7, discord.js and FFmpeg 9.1 | Complete installed-host acceptance in #117 | Source qualification is separate from installed hosts; preserve isolation, queue revisions, explicit intent and clock |
 | Other service languages | Existing Core is TypeScript | Consider Go for independent APIs, Rust for measured low-level work, Python for automation/AI | Choose per workload, interoperability, hosting and test evidence; paused Rust work is not resumed by this decision |
 
 SvelteKit 3 was released on 1 October 2026. Its selection is an **approved
@@ -27,7 +27,7 @@ reason to add Astro to this application's runtime.
 
 ## Developer workflow and testing
 
-The repository includes an SvelteKit 3/Svelte 5/TypeScript 6 website
+The repository includes an SvelteKit 3/Svelte 5/TypeScript 7 website
 in `apps/web/`. See [the migration guide](SVELTEKIT_MIGRATION.md) for its
 locked versions, service-binding/D1 boundary, local verification and limitations.
 The native website is the sole source implementation. Installed revisions and runtime promotion remain separately verified operator decisions.
@@ -41,11 +41,11 @@ The native website is the sole source implementation. Installed revisions and ru
 | Vitest | Preferred for new Svelte component/unit tests when it gives useful framework integration. Do not replace all existing tests or add it before needed. | **Not yet adopted** |
 | Vite | Use the toolchain integrated with the chosen framework. | Used by the sole native SvelteKit build; no production cutover is implied |
 | ESLint | Retain existing checks and zero-warning discipline. | Already configured |
-| Knip | Review unused module files with explicit framework, manual test and operational entry points. | Pinned at 6.44.0; `npm run audit:unused` runs in local checks and CI. Findings require source verification before deletion. |
+| Knip | Review unused module files with explicit framework, manual test and operational entry points. | Pinned at 6.57.0; `npm run audit:unused` runs in local checks and CI. Findings require source verification before deletion. |
 | Prettier | Scope formatting to the new Svelte candidate with the Svelte plugin. | Adopted in `apps/web/` only; legacy formatting remains unchanged |
 | Wrangler and Cloudflare | Validate the actual target Workers/D1 build locally in isolation; do not enable deployment or modify secrets/DNS. | Cloudflare tooling already present; production cutover not established |
 | Drizzle ORM | Retain typed schema/data access where already suitable. Test migrations against synthetic data only. | Already present |
-| Node.js runtime | **Node 26.13.0 Lithium** entered LTS on 28 October 2026; **Node 24** remains the recorded fallback baseline. | Website CI uses Node 26. The Core source candidate pins qualified immutable Node 26.13.0. Installed-host runtime acceptance remains separate and open in #117. |
+| Node.js runtime | **Node 26.13.0 Lithium** entered LTS on 28 October 2026; **Node 24** remains the recorded fallback baseline. | Website CI uses Node 26. The Core source candidate pins immutable Node 26.15.1. Installed-host runtime acceptance remains separate and open in #117. |
 
 Practical standards:
 
@@ -70,12 +70,45 @@ Practical standards:
 
 ## Local Worker preview stability
 
-The website pins Wrangler 4.156.0 in `apps/web/package.json` and its lockfile.
+The website pins Wrangler 4.176.2 in `apps/web/package.json` and its lockfile.
 This includes the upstream transient-request dev-server fix from 4.129.1 and the
 original-cause error reporting fix from 4.132.0. The SvelteKit adapter peer range
 remains satisfied. See the [CI investigation](OPTIMIZATION_REVIEW.md#consolidated-checks-and-conservative-browser-scope-2026-10-26)
 for evidence and the distinct package-download bottleneck. This tooling update
 is separate from application-framework or production-host runtime promotion.
+
+## Toolchain refresh, 21 December 2026
+
+The owner asked for the newest release of every tool, with a stated reason for
+anything held back. Exact versions are in the manifests and lockfiles.
+
+- **FFmpeg 9.1** replaces Debian's package in Core, CI browser jobs and the
+  development container. It is the static `mwader/static-ffmpeg` build, pinned by
+  digest in `services/core/Dockerfile`. FFmpeg 9 verifies HTTPS certificates, so
+  the image sets `SSL_CERT_FILE` for its static OpenSSL. Core no longer passes
+  `-reconnect_streamed`: FFmpeg 9 then requests a finished response without a
+  known length again and repeats it forever. FFmpeg 5.1 did not.
+- **HLS retries** use `-seg_max_retry`. FFmpeg otherwise drops a whole segment,
+  about five seconds of music, after one failed request.
+- **Node 26.15.1 on Debian 13**, Node 26 type definitions and **yt-dlp 2026.12.12**.
+- **TypeScript 7.1.2** in Core and the website. svelte-check reads Svelte files
+  through `@sveltejs/ts-content-mapper`, which Svelte still labels experimental.
+- **SvelteKit adapter 9.1.0**. It writes assets to `.svelte-kit/cloudflare/client`
+  and the Worker to `.svelte-kit/cloudflare/worker`, and sets `main` itself. The
+  packaged `dist/` layout is unchanged.
+
+Held back:
+
+- Root TypeScript stays at 6.0.3 for ESLint: typescript-eslint 8.77.0 accepts only
+  `<6.1.0`.
+- Adapter 10.0.1 replaces `wrangler.jsonc` with `cloudflare.config.ts`, and Wrangler
+  cannot deploy its output. The installed website updater deploys with Wrangler,
+  so this needs its own change to the updater and the host.
+- `@snazzah/davey` stays at 0.1.12 because `@discordjs/voice` requires `^0.1.9`.
+- The undici overrides follow the major versions that discord.js and Miniflare use.
+- CI keeps Python 3.12 because the production host runs 3.12.
+
+`npm audit` reports no findings in any of the three trees.
 
 ## Compatible toolchain refresh, 30 October 2026
 

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {sharedSeekPosition,createPlaybackCorrection,canCorrectPlayback,isDuplicateSnapshot,isOlderSnapshot,roomPollUpdate,transportChanged,compensateDelivery,playbackTarget,calibratedPlaybackPosition,readSyncOffset,shouldCorrect,readSyncMode,syncRecoveryMs,roomPollMs} from '../lib/playback-sync.ts';
+import {createSilentNudge,sharedSeekPosition,createPlaybackCorrection,canCorrectPlayback,isDuplicateSnapshot,isOlderSnapshot,roomPollUpdate,transportChanged,compensateDelivery,playbackTarget,calibratedPlaybackPosition,readSyncOffset,shouldCorrect,readSyncMode,syncRecoveryMs,roomPollMs} from '../lib/playback-sync.ts';
 import {acceptsLiveState,DISCORD_LIVE_LEASE_MS,liveRoom,readLiveState,type LiveState} from '../lib/live-room.ts';
 import type {Room} from '../lib/types.ts';
 const room: Room={version:1,viewers:1,isHost:true,expiresAt:999999,code:'DISCORD1',mode:'discord',name:'Discord',current:{id:'abcdefghijk',title:'Test',artist:'Test',image:'',embeddable:true,duration:200,live:false},queue:[],playing:true,position:50,serverTime:100000,syncValidForMs:10000};
@@ -234,4 +234,31 @@ test('seek-induced buffering keeps the repeated-lag backoff; a new source forget
  correction.forget();
  assert.equal(correction.shouldCorrect(200,199.2,70000,at),false);
  assert.equal(correction.shouldCorrect(200.75,199.95,70750,at),true,'a new source is corrected without the old backoff');
+});
+test('a muted video closes a small steady lag by speed and then leaves it alone',()=>{
+ const nudge=createSilentNudge();
+ let lag=.4,rate=1,until=0,starts=0;
+ for(let now=0;now<=30000;now+=250){
+  if(rate!==1&&now>=until)rate=1;
+  if(rate===1){const plan=nudge.plan(lag,now);if(plan){starts++;rate=plan.rate;until=now+plan.ms;lag-=(plan.rate-1)*plan.ms/1000;}}
+ }
+ assert.equal(starts,1);
+ assert(Math.abs(lag)<.001,String(lag));
+});
+test('speed nudges follow the direction and ignore noise, jumps and invalid readings',()=>{
+ const run=(drift:(now:number)=>number)=>{const nudge=createSilentNudge();for(let now=0;now<=1500;now+=250){const plan=nudge.plan(drift(now),now);if(plan)return plan;}return null;};
+ assert.deepEqual(run(()=>-.5),{rate:.75,ms:2000});
+ assert.deepEqual(run(()=>.5),{rate:1.25,ms:2000});
+ assert.equal(run(()=>.05),null);
+ assert.equal(run(()=>1.5),null,'a large lag still needs a seek');
+ assert.equal(run(()=>NaN),null);
+ assert.equal(run(now=>now%500?.3:-.3),null,'alternating readings are not a lag');
+});
+test('a lag that keeps returning is nudged less and less often',()=>{
+ const nudge=createSilentNudge();let starts=0;
+ for(let now=0;now<=120000;now+=250)if(nudge.plan(.3,now))starts++;
+ assert(starts>=2&&starts<=6,String(starts));
+ nudge.forget();
+ assert.equal(nudge.plan(.3,130000),null);
+ assert(nudge.plan(.3,130500)===null&&nudge.plan(.3,131000)!==null,'a new source starts fresh');
 });

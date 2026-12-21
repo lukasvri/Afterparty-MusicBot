@@ -4,8 +4,8 @@
 
 On this repository's review branch, choose **Code > Codespaces > New with options**.
 Review billing, then select a small machine (start with 2 cores). This consumes
-account quota. The `.devcontainer` configuration uses the maintained Node 24
-Bookworm image, Python 3.11 and FFmpeg. The existing `npm run setup:cloud`
+account quota. The `.devcontainer` configuration uses the maintained Node 26
+Trixie image, Python 3.13 and the same FFmpeg 9.1 build as Core. The existing `npm run setup:cloud`
 command installs all three locked dependency trees, including `apps/web`.
 Installation failures stop setup; servers and tests do not start automatically.
 
@@ -27,7 +27,7 @@ not supply it. Open `/v3` on the candidate's forwarded port. Keep the API on
 loopback, without forwarding it publicly.
 
 Node must meet the repository's 24.17+ minimum. The image follows maintained
-Node 24 updates rather than locking an obsolete patch. Rebuild the environment
+Node 26 updates rather than locking an obsolete patch. Rebuild the environment
 to pick up image changes.
 
 Use the forwarded port 5173 for the existing website or 5174 for the SvelteKit

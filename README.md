@@ -75,8 +75,8 @@ The [native Afterparty 3 website](docs/SVELTEKIT_MIGRATION.md) is the sole
 website implementation, with listening rooms at `/`, public concerts at `/discord`,
 and native administration, games and library tools. Existing `/v3` bookmarks
 redirect to the matching native page. The source uses SvelteKit/Svelte 5 and
-TypeScript 6; Core's source image targets qualified Node 26.12.1. Actual LTS and
-host rollout remain separate acceptance requirements, and review builds do not
+TypeScript 7; Core's source image uses Node 26.15.1 LTS and FFmpeg 9.1. Host
+rollout remains a separate acceptance requirement, and review builds do not
 establish production deployment or restart Activity/Rust experiments.
 
 Use `main` for ordinary bot/web updates. The separate `beta` branch retains v3 and Discord Activity experiments. Stable queue and player fixes can be reviewed independently without the Activity SDK, routes or test configuration. See [release channels](docs/RELEASE_CHANNELS.md) for extraction and review boundaries.
@@ -166,7 +166,7 @@ The validation command requires repository-wide lint with zero warnings. Automat
 
 The website (`apps/web/`, `lib/`), Core
 (`services/core/src/`), tests and maintained Node scripts are written in
-TypeScript 6. Node.js 24.17+ runs the Node scripts directly using native type
+TypeScript 7. Node.js 24.17+ runs the Node scripts directly using native type
 stripping. ESLint loads typechecked TypeScript configuration through
 small `.mjs` adapters. Existing installer adapters remain compatible with older
 configured entry points. See [TypeScript boundaries](docs/TYPESCRIPT.md) for the

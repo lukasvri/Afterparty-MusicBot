@@ -110,6 +110,9 @@ async function fixture(
     paused?: boolean;
     stallFirstPlayer?: boolean;
     lateStartSeconds?: number;
+    /** The synthetic video advances in real time and honours its speed. */
+    movingClock?: boolean;
+    muted?: boolean;
   } = {},
 ) {
   const { host = true, initial = false, manualSampling = false, scheduledSeek = false } = options;
@@ -139,6 +142,7 @@ async function fixture(
         video('queued00002', 'City after dark', 'Night Bus'),
       ];
   let heldMutation: Promise<void> | null = null;
+  const openedAt = Date.now();
   const snapshot = (isHost: boolean): Room => ({
     code,
     version,
@@ -146,7 +150,7 @@ async function fixture(
     current: nowPlaying,
     queue,
     playing,
-    position,
+    position: position + (options.movingClock ? (Date.now() - openedAt) / 1000 : 0),
     serverTime: Date.now(),
     ...(scheduledSeek ? { playbackKey, startsAt } : {}),
     viewers: 4,
@@ -166,9 +170,16 @@ async function fixture(
       manualSampling,
       stallFirstPlayer,
       lateStartSeconds,
+      movingClock,
+      muted,
     }) => {
       if (window !== window.top) return;
       localStorage.setItem('afterparty-visitor', visitor);
+      if (muted)
+        localStorage.setItem(
+          'afterparty-audio',
+          JSON.stringify({ level: 60, muted: true, lastAudible: 60 }),
+        );
       if (initial && host) localStorage.setItem(`afterparty-host:${code}`, token);
       // Synthetic official-player boundary with a local iframe for real focus/activation.
       // No provider requests or media are used.
@@ -211,8 +222,32 @@ async function fixture(
       }
       window.YT = {
         Player: class {
-          position = 0;
-          state = 2;
+          at = performance.now();
+          base = 0;
+          rate = 1;
+          events!: { onPlaybackRateChange?: (event: { data: number }) => void };
+          rateChanged?: (event: { data: number }) => void;
+          get position() {
+            const moving = movingClock && this.state === 1;
+            return this.base + (moving ? ((performance.now() - this.at) / 1000) * this.rate : 0);
+          }
+          set position(value: number) {
+            this.base = value;
+            this.at = performance.now();
+          }
+          /** Fix the current position before the state or speed changes. */
+          settle() {
+            const now = this.position;
+            this.position = now;
+          }
+          currentState = 2;
+          get state() {
+            return this.currentState;
+          }
+          set state(value: number) {
+            this.settle();
+            this.currentState = value;
+          }
           videoId = '';
           iframe: HTMLIFrameElement;
           receive: (event: MessageEvent) => void;
@@ -220,6 +255,8 @@ async function fixture(
           constructor(container: HTMLElement, options: Record<string, unknown>) {
             calls.push({ action: 'construct' });
             (window as unknown as { __playerState: () => number }).__playerState = () => this.state;
+            (window as unknown as { __playerRate: () => number }).__playerRate = () => this.rate;
+            this.rateChanged = (options.events as typeof this.events).onPlaybackRateChange;
 
             const events = options.events as {
               onReady: () => void;
@@ -341,7 +378,12 @@ async function fixture(
           unMute() {
             this.muted = false;
           }
-          setPlaybackRate() {}
+          setPlaybackRate(rate: number) {
+            this.settle();
+            this.rate = rate;
+            calls.push({ action: 'rate', position: rate });
+            queueMicrotask(() => this.rateChanged?.({ data: rate }));
+          }
           getVolume() {
             return this.level;
           }
@@ -360,6 +402,8 @@ async function fixture(
       manualSampling,
       stallFirstPlayer: options.stallFirstPlayer,
       lateStartSeconds: options.lateStartSeconds ?? 0,
+      movingClock: options.movingClock ?? false,
+      muted: options.muted ?? false,
     },
   );
   await page.route('**/*', async (route) => {
@@ -564,6 +608,41 @@ test('a device that starts a playing video late aligns once without a shared com
     await f.close();
   }
 });
+
+for (const muted of [true, false])
+  test(`a small lag is ${muted ? 'closed unheard by speed when muted' : 'left alone while audible'}`, async (t) => {
+    const f = await fixture(t, 390, {
+      host: false,
+      lateStartSeconds: 0.4,
+      movingClock: true,
+      muted,
+    });
+    type Call = { action: string; position?: number };
+    const calls = () =>
+      f.page.evaluate(() =>
+        (window as unknown as { __audioCalls: Call[] }).__audioCalls.filter((call) =>
+          ['seek', 'rate'].includes(call.action),
+        ),
+      );
+    try {
+      await f.page.getByRole('textbox', { name: 'Room code', exact: true }).fill(code);
+      await f.page.getByRole('button', { name: 'Join room', exact: true }).click();
+      await f.page.waitForFunction(() =>
+        (window as unknown as { __audioCalls: Call[] }).__audioCalls.some(
+          (call) => call.action === 'load',
+        ),
+      );
+      await f.page.waitForTimeout(8000);
+      const made = await calls();
+      assert.equal(made.filter((call) => call.action === 'seek').length, 0, 'the buffer is kept');
+      const rates = made.filter((call) => call.action === 'rate').map((call) => call.position);
+      assert.deepEqual(rates, muted ? [1.25, 1] : []);
+      assert.deepEqual(f.writes, []);
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.close();
+    }
+  });
 
 test('adding the first video to an empty room starts its player without an extra activation', async (t) => {
   const f = await fixture(t, 1920, { initial: true, empty: true });

@@ -15,6 +15,8 @@
     readSyncMode,
     readSyncOffset,
     createPlaybackCorrection,
+    createSilentNudge,
+    MAX_NUDGE_SECONDS,
     shouldCorrect,
     syncRecoveryMs,
     SYNC_MODE_KEY,
@@ -220,6 +222,22 @@
   }
   const native = createPlayerIntent();
   const correction = createPlaybackCorrection();
+  const silentNudge = createSilentNudge();
+  let nudge: { rate: number; confirmed: boolean; timer: ReturnType<typeof setTimeout> } | null =
+    null;
+  // YouTube may refuse a speed change. Seeks then handle every lag as before.
+  let nudgeRefused = false;
+  function endNudge(restore = true) {
+    if (!nudge) return;
+    clearTimeout(nudge.timer);
+    if (!nudge.confirmed) nudgeRefused = true;
+    nudge = null;
+    if (restore) player?.setPlaybackRate(1);
+  }
+  function startNudge(plan: { rate: number; ms: number }) {
+    nudge = { rate: plan.rate, confirmed: false, timer: setTimeout(endNudge, plan.ms) };
+    player?.setPlaybackRate(plan.rate);
+  }
   let localPaused = $state(false);
   let queuedNative = $state<Array<{ identity: string; intent: PlayerIntent; sampledAt: number }>>(
     [],
@@ -241,6 +259,7 @@
   const sourceIdentity = () => `${room.code}:${room.current?.id ?? ''}`;
   const identity = () => `${sourceIdentity()}:${room.playbackKey ?? ''}`;
   function command(action: 'load' | 'cue' | 'play' | 'pause' | 'seek', position?: number) {
+    if (action !== 'play') endNudge();
     native.command(identity(), action, performance.now(), position);
   }
   function pausePlayer() {
@@ -500,6 +519,7 @@
       nativePending = null;
       if (confirmedSeek) {
         correction.forget();
+        silentNudge.forget();
         correctedAt = performance.now();
         settleUntil = correctedAt + syncRecoveryMs(syncMode);
         force = false;
@@ -525,6 +545,7 @@
     const startFromCue = audible && !lastPlaying && (playerState === 5 || playerState === -1);
     if (loaded !== key || startFromCue) {
       correction.forget();
+      silentNudge.forget();
       correctedAt = -Infinity;
       alignAfterStart = audible ? key : '';
       const replaced = loadedSource !== source;
@@ -584,6 +605,32 @@
     const correctable =
       !localPaused && canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force);
     if (!correctable || !audible || room.current.live) correction.reset();
+    // Only an unheard video may change speed. A hidden tab cannot time its end.
+    const silent =
+      audible &&
+      correctable &&
+      !force &&
+      !room.current.live &&
+      !nudgeRefused &&
+      syncMode === 'precise' &&
+      audio.muted &&
+      player.isMuted() &&
+      !document.hidden;
+    if (!silent) {
+      endNudge();
+      silentNudge.reset();
+    } else if (nudge) {
+      correction.reset();
+      return;
+    } else {
+      const drift = localPosition - player.getCurrentTime();
+      const plan = silentNudge.plan(drift, now);
+      if (plan) startNudge(plan);
+      if (Math.abs(drift) <= MAX_NUDGE_SECONDS) {
+        correction.reset();
+        return;
+      }
+    }
     if (
       !room.current.live &&
       correctable &&
@@ -698,13 +745,16 @@
               current === generation &&
               typeof event.data === 'number' &&
               event.data !== 1
-            )
-              player?.setPlaybackRate(1);
+            ) {
+              if (nudge?.rate === event.data) nudge.confirmed = true;
+              else player?.setPlaybackRate(1);
+            }
           },
           onStateChange: (event: PlayerEvent) => {
             if (disposed || current !== generation || failedSource?.key === identity()) return;
             if (typeof event.data !== 'number' || !Number.isFinite(event.data)) return;
             const recoveredFromBuffer = bufferingAt !== null && event.data === 1;
+            if (event.data !== 1) endNudge();
             if (event.data === 3 && bufferingAt === null) {
               bufferingAt = performance.now();
               notePlayerEvent('buffer-start');
@@ -765,6 +815,8 @@
   async function reload() {
     if (!enabled || loading || disposed) return;
     clearStartupTimer();
+    endNudge(false);
+    nudgeRefused = false;
     generation++;
     ready = false;
     const previous = player;
@@ -782,6 +834,7 @@
     queuedNative = [];
     native.reset('');
     correction.forget();
+    silentNudge.forget();
     correctedAt = -Infinity;
     settleUntil = 0;
     bufferingAt = null;
@@ -815,6 +868,7 @@
   });
   onDestroy(() => {
     disposed = true;
+    endNudge(false);
     clearStartupTimer();
     onPlaybackError?.(false);
     generation++;
