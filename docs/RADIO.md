@@ -213,6 +213,12 @@ or copyright-free library upload must not outrank a known related song. Catalog
 songs without an acceptable upload are remembered for the Core run, so the next
 pick tries new ones, and the window holds 50 songs from Deezer's 100-song radio.
 
+A song counts as missing only when every upload found for it could be checked. If
+a lookup failed, the song is tried again later, after songs not yet attempted, so
+an outage cannot keep radio on the same few songs. Discord radio and website rooms
+share this memory. Radio matches only uploads that also pass its own recording
+check; playlist imports keep choosing the closest match.
+
 ## Seed lifecycle
 
 Discord Core stores the original track in the server's private SQLite state. Browser rooms store it in their private room JSON. Both survive service restart. Queueing a manual song leaves the current original intact until the queued song becomes current; a direct play selection changes it immediately. Pausing, seeking or toggling radio does not change the original. An explicit Core stop clears it.

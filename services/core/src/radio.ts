@@ -1,4 +1,5 @@
 import { isRadioSet } from './concert-radio.ts';
+import type { CatalogSong } from './matching.ts';
 import type { PublicTrack, Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 
@@ -404,6 +405,17 @@ function duplicateRecording(
 export function sameRadioSong(a: RadioTrack, b: RadioTrack) {
   return duplicateRecording(recordingIdentity(a), recordingIdentity(b));
 }
+/**
+ * sameRadioSong against a list that is read once. Parsing a long history again
+ * for every candidate blocks the event loop that also sends voice packets.
+ */
+export function radioSongMatcher(known: readonly RadioTrack[]) {
+  const identities = known.map(recordingIdentity);
+  return (track: RadioTrack) => {
+    const identity = recordingIdentity(track);
+    return identities.some((item) => duplicateRecording(item, identity));
+  };
+}
 /** A vetted catalog relationship may fill missing metadata, never a conflicting style. */
 export function radioRelated(seed: RadioTrack, track: RadioTrack, relatedRecording = false) {
   const artist = artistIdentity(seed);
@@ -413,6 +425,17 @@ export function radioRelated(seed: RadioTrack, track: RadioTrack, relatedRecordi
     (Boolean(artist.artist && sameArtistIdentity(artist, artistIdentity(track))) ||
       Boolean(genre && radioGenre(track) === genre && (genre !== 'house' || radioArtist(track))) ||
       relatedRecording)
+  );
+}
+/**
+ * "Artist feat. Guest - Song" ends the credit at the separator. After the song
+ * title a separator starts a version ("Song feat. Guest - Club Mix"), which must
+ * stay so different versions never count as one recording.
+ */
+function featureCredits(title: string) {
+  const separator = /\s[-\u2013\u2014]\s/;
+  return [...title.matchAll(/\b(?:feat(?:uring)?\.?|ft\.?)\s+([^()[\]|]+)/gi)].map((match) =>
+    separator.test(title.slice(0, match.index)) ? match[1] : match[1].split(separator)[0],
   );
 }
 export function sameRadioRecording(seed: RadioTrack, candidate: RadioTrack) {
@@ -428,14 +451,10 @@ export function sameRadioRecording(seed: RadioTrack, candidate: RadioTrack) {
   const features = (track: RadioTrack) =>
     [
       ...new Set(
-        [
-          ...`${track.title}|${track.catalog?.title ?? ''}`.matchAll(
-            /\b(?:feat(?:uring)?\.?|ft\.?)\s+([^()[\]|]+)/gi,
-          ),
-        ]
-          .map((match) =>
+        [...featureCredits(track.title), ...featureCredits(track.catalog?.title ?? '')]
+          .map((credit) =>
             normalize(
-              match[1].replace(
+              credit.replace(
                 /\b(?:official(?: music)? (?:video|audio)|lyrics?|visualizer|hd|hq|4k)\b.*$/i,
                 '',
               ),
@@ -450,6 +469,15 @@ export function sameRadioRecording(seed: RadioTrack, candidate: RadioTrack) {
     labels(seed) === labels(candidate) &&
     features(seed) === features(candidate) &&
     Math.abs(seed.duration - candidate.duration) <= Math.max(12, Math.min(30, seed.duration * 0.08))
+  );
+}
+/** Whether an upload is the named catalog song, judged by its own labels only. */
+export function uploadMatchesCatalog(song: CatalogSong, upload: Track) {
+  const raw = { ...upload };
+  delete raw.catalog;
+  return sameRadioRecording(
+    { ...raw, title: song.title, artist: `${song.artist} - Topic`, catalog: song },
+    raw,
   );
 }
 /** Prefer a different artist with the same explicit genre; artist matching is a fallback when genre is unknown. */

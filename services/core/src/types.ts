@@ -82,5 +82,7 @@ export class UserError extends Error {
     this.status = status;
   }
 }
+/** A definitive answer that no upload fits a song, unlike a provider failure that may pass. */
+export class NoMatchError extends UserError {}
 
 export type SavedQueue = { id: string; name: string; createdAt: string; tracks: Track[] };

@@ -6,6 +6,7 @@ import {
   radioArtist,
   radioTitle,
   sameRadioRecording,
+  uploadMatchesCatalog,
   RADIO_HISTORY_LIMIT,
   type RadioTrack,
 } from './radio.ts';
@@ -35,7 +36,7 @@ export { normalized, scoreMatch } from './matching.ts';
 import { selectRadio, type RadioCatalog } from './radio-pipeline.ts';
 import { favoriteRecording } from './recommendation-ranking.ts';
 import { Store } from './store.ts';
-import { UserError, publicTrack, type Track } from './types.ts';
+import { NoMatchError, UserError, publicTrack, type Track } from './types.ts';
 import {
   ProviderWork,
   CORE_SEARCH_DEADLINE_MS,
@@ -169,7 +170,12 @@ export type PlaylistImportResult = {
   skipped: number;
   limited: boolean;
 };
-type SearchResult = { tracks: Track[]; complete: boolean };
+type SearchResult = {
+  tracks: Track[];
+  complete: boolean;
+  /** Some found videos could not be checked, so a missing song proves nothing. */
+  unverified?: boolean;
+};
 type SearchHydrationProgress = { verified?: (count: number) => void; failed(): void };
 const MAX_SEARCH_JOBS = 64;
 type StreamSource = { url: string; headers: string; duration: number | undefined };
@@ -551,8 +557,11 @@ export class Providers {
     count = 30,
     musicOnly = false,
     signal?: AbortSignal,
+    onUnverified?: () => void,
   ): Promise<Track[]> {
-    return (await this.searchResult(query, count, musicOnly, signal)).tracks;
+    const result = await this.searchResult(query, count, musicOnly, signal);
+    if (result.unverified) onUnverified?.();
+    return result.tracks;
   }
   async searchResult(
     query: string,
@@ -574,7 +583,10 @@ export class Providers {
     const key =
         (musicOnly ? 'search:v7:' : MANUAL_MUSIC_SEARCH_CACHE_PREFIX) +
         JSON.stringify([query.trim().normalize('NFKC').toLowerCase(), count, musicOnly]),
-      cached = this.store.get<{ at: number; tracks: Track[] } | null>(key, null);
+      cached = this.store.get<{ at: number; tracks: Track[]; unverified?: boolean } | null>(
+        key,
+        null,
+      );
     const now = Date.now();
     if (
       cached &&
@@ -588,7 +600,11 @@ export class Providers {
       cached.tracks.every(validSearchTrack) &&
       new Set(cached.tracks.map((track) => track.id)).size === cached.tracks.length
     )
-      return { tracks: cached.tracks.map(copySearchTrack), complete: true };
+      return {
+        tracks: cached.tracks.map(copySearchTrack),
+        complete: true,
+        ...(cached.unverified ? { unverified: true } : {}),
+      };
     let lookup = this.searches.get(key);
     if (!lookup) {
       if (this.searches.size >= MAX_SEARCH_JOBS)
@@ -632,16 +648,21 @@ export class Providers {
                     metadataFailed = true;
                   },
                 }
-              : undefined,
+              : {
+                  failed: () => {
+                    metadataFailed = true;
+                  },
+                },
           );
           signal.throwIfAborted();
           const complete = !partial || (!hydration.signal.aborted && !metadataFailed);
           const tracks = musicOnly ? verified : rankMusicSearch(query, verified);
+          const unverified = musicOnly && metadataFailed ? { unverified: true } : {};
           if (complete) {
             this.searchContinuations.delete(key);
             // Only empty discovery proves a negative cache entry is safe.
             if (tracks.length || (!ids.length && partial))
-              this.store.set(key, { at: Date.now(), tracks });
+              this.store.set(key, { at: Date.now(), tracks, ...unverified });
           } else if (!continuation && ids.length) {
             // Preserve the candidate order across a retry. Provider rankings can change
             // between requests. Keep only IDs in memory and write only completed results to the cache.
@@ -651,7 +672,7 @@ export class Providers {
           }
           if (!complete && hydration.signal.aborted && ids.length && !tracks.length)
             throw new UserError('The music source took too long. Try again shortly.', 504);
-          return { tracks, complete };
+          return { tracks, complete, ...unverified };
         } finally {
           clearTimeout(timer);
           clearTimeout(tail);
@@ -659,7 +680,11 @@ export class Providers {
       });
     }
     const result = await lookup.wait(signal);
-    return { tracks: result.tracks.map(copySearchTrack), complete: result.complete };
+    return {
+      tracks: result.tracks.map(copySearchTrack),
+      complete: result.complete,
+      ...(result.unverified ? { unverified: true } : {}),
+    };
   }
   private async discoverSearchIds(
     query: string,
@@ -1146,7 +1171,15 @@ export class Providers {
     return {
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
-      match: (song) => this.matchSong(song),
+      match: (song) => this.matchSong(song, true),
+      unplayableSongs:
+        this.unplayableSongs.size > 2000
+          ? (this.unplayableSongs.clear(), this.unplayableSongs)
+          : this.unplayableSongs,
+      deferredSongs:
+        this.deferredSongs.size > 2000
+          ? (this.deferredSongs.clear(), this.deferredSongs)
+          : this.deferredSongs,
       concert: (seed, recent, excluded) =>
         selectConcertRadio({
           seed,
@@ -1158,7 +1191,8 @@ export class Providers {
         }),
     };
   }
-  async matchSong(input: CatalogSong): Promise<Track> {
+  /** Radio only takes uploads that also pass its own recording check. */
+  async matchSong(input: CatalogSong, forRadio = false): Promise<Track> {
     let song = input;
     if (input.id && !input.isrc) {
       try {
@@ -1168,40 +1202,52 @@ export class Providers {
       }
     }
     const key =
-      'match:v2:' +
+      (forRadio ? 'radio-match:v1:' : 'match:v2:') +
       JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
     const cached = this.store.get<{ at: number; track: Track } | null>(key, null);
     if (cached && Date.now() - cached.at < 7 * 86400000) {
       const fresh = (await this.video([cached.track.id]))[0];
-      if (fresh && scoreMatch(song, fresh) >= 0.85)
+      if (
+        fresh &&
+        scoreMatch(song, fresh) >= 0.85 &&
+        (!forRadio || uploadMatchesCatalog(song, fresh))
+      )
         return {
           ...fresh,
           catalog: matchedCatalog(song, fresh, cached.track),
           entryId: randomUUID(),
         };
     }
+    const best = (tracks: Track[]) =>
+      tracks
+        .map((track) => ({ track, score: scoreMatch(song, track) }))
+        .filter(
+          (item) => item.score >= 0.85 && (!forRadio || uploadMatchesCatalog(song, item.track)),
+        )
+        .sort((a, b) => b.score - a.score);
+    let unverified = false;
+    const onUnverified = () => {
+      unverified = true;
+    };
     let candidates: Track[] = [];
     if (song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc))
-      candidates = await this.search(`"${song.isrc}"`, 6, true);
-    let ranked = candidates
-      .map((track) => ({ track, score: scoreMatch(song, track) }))
-      .filter((t) => t.score >= 0.85)
-      .sort((a, b) => b.score - a.score);
+      candidates = await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified);
+    let ranked = best(candidates);
     if (!ranked.length) {
       candidates = await this.search(
         `${song.artist} ${catalogTitle(song.title)} official audio`,
         12,
         true,
+        undefined,
+        onUnverified,
       );
-      ranked = candidates
-        .map((track) => ({ track, score: scoreMatch(song, track) }))
-        .filter((t) => t.score >= 0.85)
-        .sort((a, b) => b.score - a.score);
+      ranked = best(candidates);
     }
-    if (!ranked[0])
-      throw new UserError(
-        `Could not find a reliable audio match for ${song.artist} - ${song.title}.`,
-      );
+    if (!ranked[0]) {
+      const message = `Could not find a reliable audio match for ${song.artist} - ${song.title}.`;
+      // An upload that could not be checked may still be the right one later.
+      throw unverified ? new UserError(message) : new NoMatchError(message);
+    }
     const track = {
       ...ranked[0].track,
       catalog: matchedCatalog(song, ranked[0].track),
@@ -1212,6 +1258,8 @@ export class Providers {
   }
   // Catalog songs without an acceptable upload, cleared when it grows large.
   private readonly unplayableSongs = new Set<string>();
+  // Catalog songs whose last lookup failed, oldest failure first.
+  private readonly deferredSongs = new Set<string>();
   rememberRadioTrack(track: Track) {
     const history = this.store.get<RadioTrack[]>('radio-history', []);
     this.store.set(
@@ -1266,10 +1314,6 @@ export class Providers {
             )
           : this.search(query, 20, true),
       ...this.radioCatalog(),
-      unplayableSongs:
-        this.unplayableSongs.size > 2000
-          ? (this.unplayableSongs.clear(), this.unplayableSongs)
-          : this.unplayableSongs,
       favoriteRecordings: this.store.favorites().flatMap((favorite) => {
         const recording = favoriteRecording(favorite.query);
         return recording ? [recording] : [];
