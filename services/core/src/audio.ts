@@ -58,6 +58,9 @@ export class PcmDecoder {
       ...(/^https?:/.test(source.url)
         ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']
         : []),
+      // Without this FFmpeg silently drops a whole segment, about five seconds of
+      // music, after one failed request. The position would then run behind the sound.
+      ...(/^https?:[^?#]*\.m3u8(?:[?#]|$)/i.test(source.url) ? ['-seg_max_retry', '5'] : []),
       ...(source.headers ? ['-headers', source.headers] : []),
       ...(offset > 0 ? ['-ss', String(offset)] : []),
       '-i',

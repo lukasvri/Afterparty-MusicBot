@@ -324,7 +324,7 @@ test('a fast source that fails decoding resumes through the standard resolver', 
     const address = server.address();
     assert(address && typeof address !== 'string');
     t.providers.extract = async (args) => {
-      const mode = args.includes('youtube:player_client=visionos') ? 'fast' : 'standard';
+      const mode = args.includes('youtube:player_skip=js') ? 'fast' : 'standard';
       attempts.push(mode);
       return {
         id: song.id,

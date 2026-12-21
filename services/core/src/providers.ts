@@ -183,6 +183,8 @@ type RetainedStreamSource = { at: number; source: StreamSource; forStartup?: tru
 export type PlaybackSourceMode = 'standard' | 'startup' | 'seek' | 'skip';
 const STREAM_SOURCE_TTL_MS = 5 * 60_000;
 const FAST_YOUTUBE_SOURCE_MS = 4_000;
+const FAST_YOUTUBE_FAILURES = 3;
+const FAST_YOUTUBE_PAUSE_MS = 10 * 60_000;
 const DIRECT_START_LOOKUP_MS = 6_000;
 const DIRECT_START_SOURCE_MS = 15_000;
 const YOUTUBE_HLS_FORMAT = 'bestaudio[protocol*=m3u8]';
@@ -194,8 +196,24 @@ const VIDEO_EXTRACT_ARGS = [
   '--js-runtimes',
   'node',
 ];
+// YouTube's HLS playlist needs no player JavaScript challenge. Skipping it saves
+// a Node process and about a quarter of the wait before a song can start.
+const FAST_YOUTUBE_ARGS = [
+  ...VIDEO_EXTRACT_ARGS,
+  '--extractor-args',
+  'youtube:player_skip=js',
+  '-f',
+  YOUTUBE_HLS_FORMAT,
+];
+/** Keep a signed link for seeks only while it outlives the whole recording. */
+function streamSourceLifetime(source: StreamSource, now: number) {
+  const expires = /[/?&]expire[/=](\d{10})(?=[/&]|$)/.exec(source.url)?.[1];
+  if (!expires || !source.duration) return STREAM_SOURCE_TTL_MS;
+  const spare = Number(expires) * 1000 - now - source.duration * 1000 - STREAM_SOURCE_TTL_MS;
+  return Math.max(STREAM_SOURCE_TTL_MS, spare);
+}
 const streamSourceTtl = (entry: RetainedStreamSource) =>
-  entry.forStartup ? DIRECT_START_SOURCE_MS : STREAM_SOURCE_TTL_MS;
+  entry.forStartup ? DIRECT_START_SOURCE_MS : streamSourceLifetime(entry.source, entry.at);
 function streamSourceKey(track: Track) {
   return JSON.stringify([
     track.source ?? 'youtube',
@@ -277,13 +295,15 @@ export class Providers {
   // Private same-entry sources for playback. Media URLs never enter the queue or store.
   private streamSources = new Map<string, RetainedStreamSource>();
   private readonly fastYouTubeStartup: boolean;
+  private fastYouTubeFailures = 0;
+  private fastYouTubePausedUntil = 0;
   constructor(store: Store, env: NodeJS.ProcessEnv = process.env) {
     this.store = store;
     this.key = env.YOUTUBE_API_KEY ?? '';
     this.spotifyId = env.SPOTIFY_CLIENT_ID ?? '';
     this.spotifySecret = env.SPOTIFY_CLIENT_SECRET ?? '';
     this.deezerMetadata = env.DEEZER_METADATA === '1';
-    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP === '1';
+    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP !== '0';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
     this.recommendations = new Recommendations(store);
   }
@@ -925,22 +945,22 @@ export class Providers {
   }
   private async prepareDirectStart(id: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (this.key || this.fastYouTubeStartup || this.videoLookups.has(id)) return;
+    if (this.key || this.videoLookups.has(id)) return;
     const cached = this.store.get<{ at: number } | null>('metadata:v6:' + id, null);
     if (cached && Date.now() - cached.at < 86400000) return;
 
     const deadline = AbortSignal.timeout(DIRECT_START_LOOKUP_MS);
     try {
       const request = signal ? AbortSignal.any([deadline, signal]) : deadline;
+      const fast = this.fastYouTubeReady();
       const data = await this.extract(
         [
-          ...VIDEO_EXTRACT_ARGS,
-          '-f',
-          YOUTUBE_STREAM_FORMAT,
+          ...(fast ? FAST_YOUTUBE_ARGS : [...VIDEO_EXTRACT_ARGS, '-f', YOUTUBE_STREAM_FORMAT]),
           'https://www.youtube.com/watch?v=' + id,
         ],
         request,
         true,
+        fast ? 'metadata' : 'media',
       );
       signal?.throwIfAborted();
       if (
@@ -1061,6 +1081,16 @@ export class Providers {
     const retained = this.retainedStreamSource(track, streamSourceKey(track), Date.now());
     return retained !== undefined && !retained.forStartup;
   }
+  private fastYouTubeReady() {
+    return this.fastYouTubeStartup && Date.now() >= this.fastYouTubePausedUntil;
+  }
+  /** A YouTube change must not add the fast attempt's wait to every song. */
+  private noteFastYouTube(worked: boolean) {
+    this.fastYouTubeFailures = worked ? 0 : this.fastYouTubeFailures + 1;
+    if (this.fastYouTubeFailures < FAST_YOUTUBE_FAILURES) return;
+    this.fastYouTubeFailures = 0;
+    this.fastYouTubePausedUntil = Date.now() + FAST_YOUTUBE_PAUSE_MS;
+  }
   private retainStreamSource(key: string, entry: RetainedStreamSource) {
     this.streamSources.set(key, entry);
     while (this.streamSources.size > 2)
@@ -1100,7 +1130,7 @@ export class Providers {
         }
       : undefined;
     if (
-      this.fastYouTubeStartup &&
+      this.fastYouTubeReady() &&
       (mode === 'startup' || mode === 'skip') &&
       track.source !== 'soundcloud' &&
       !track.live &&
@@ -1110,19 +1140,13 @@ export class Providers {
       const deadline = AbortSignal.timeout(FAST_YOUTUBE_SOURCE_MS);
       try {
         const candidate = await this.extract(
-          [
-            ...VIDEO_EXTRACT_ARGS,
-            '--extractor-args',
-            'youtube:player_client=visionos',
-            '-f',
-            YOUTUBE_HLS_FORMAT,
-            target!,
-          ],
+          [...FAST_YOUTUBE_ARGS, target!],
           AbortSignal.any([signal, deadline]),
           true,
-          'media',
+          'metadata',
           recordTiming,
         );
+        this.noteFastYouTube(true);
         if (
           !deadline.aborted &&
           candidate.id === track.id &&
@@ -1141,6 +1165,7 @@ export class Providers {
           (!deadline.aborted && !(error instanceof UserError && error.status === 502))
         )
           throw error;
+        this.noteFastYouTube(false);
       }
     }
     if (signal.aborted) throw new UserError('The request was cancelled.');
