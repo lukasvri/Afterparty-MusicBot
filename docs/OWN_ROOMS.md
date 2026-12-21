@@ -56,8 +56,16 @@ calibration there. See [native player rules](AFTERPARTY_EXPERIENCE.md#native-pla
 Search stays available while the library, playlist preview or room settings are
 open. On wide screens these tools sit beside search. Saved evenings stay on this
 device and can be edited or imported/exported; they are not account-synchronized.
-TV mode gives video and guest QR sharing more space, with dynamic sizing for
-1080p, QHD and 4K.
+TV mode fills the whole screen with the video, a guest QR code and the next
+songs, sized for 1080p, QHD and 4K. **Video only** fills the screen with just the
+video, and leaving it returns to TV mode. After Escape, or when opening a link
+with `tv=1`, choose **Full screen**: browsers only allow it after a click. A
+browser that refuses full screen still shows the TV layout.
+
+The queue shows covers and its total time. A `+` after the total means that a
+live stream or unknown length is not counted. Shared links show a general
+invitation when pasted in chat apps. The preview never contains the room's name,
+code or music.
 
 ## Persistence and updates
 

@@ -73,6 +73,12 @@ Preserve package and container names, data paths, environment variables, older b
 
 Keep translation lookup strings and call sites aligned. Historical release entries retain their original wording. Stored server names are not automatically migrated. The canonical source repository is [`lukasvri/Afterparty-MusicBot`](https://github.com/lukasvri/Afterparty-MusicBot).
 
+## Link previews
+
+`public/afterparty-share.png` (1200x630) is the picture chat apps show for every
+link. The root layout owns its tags and the home route owns the invitation text.
+Keep both general: previews are public, so they must not name a room or its music.
+
 ## Application identity on Discord
 
 The source controls bot help, idle activity and public interface wording. Discord's application display name, bot username and server nicknames are configured separately.

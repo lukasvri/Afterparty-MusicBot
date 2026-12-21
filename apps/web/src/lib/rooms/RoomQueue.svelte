@@ -4,6 +4,8 @@
   import type { Room, Video } from '../../../../../lib/types.ts';
   import { time } from '../../../../../lib/types.ts';
   import Icon from '#lib/ui/Icon.svelte';
+  import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import { queueTime } from './queue-time.ts';
   let {
     room,
     client,
@@ -15,6 +17,7 @@
   } = $props();
   const id = $props.id();
   let panel: HTMLElement;
+  const total = $derived(queueTime(room.queue));
   async function act(
     event: MouseEvent,
     video: Video,
@@ -52,18 +55,23 @@
 
 {#snippet recording(video: Video, index: number)}
   <span class="track-number">{String(index + 1).padStart(2, '0')}</span>
+  <span class="cover">
+    <TrackThumbnail image={video.image} />
+    <span class="duration">{video.live ? 'LIVE' : time(video.duration)}</span>
+  </span>
   <div class="track-info">
     <strong title={video.title}>{video.title}</strong><span title={video.artist}>
       {video.artist}
     </span>
   </div>
-  <span class="duration">{video.live ? 'LIVE' : time(video.duration)}</span>
 {/snippet}
 
 <section class="queue-panel" aria-labelledby={`${id}-title`} bind:this={panel}>
   <div class="section-heading">
     <h2 id={`${id}-title`} tabindex="-1">Up next</h2>
-    <span class="count">{room.queue.length}</span>
+    <div class="queue-size">
+      {#if total}<span>{total}</span>{/if}<span class="count">{room.queue.length}</span>
+    </div>
   </div>
   {#if room.queue.length}
     <ol class="queue-list">
@@ -147,11 +155,33 @@
   }
   .queue-track {
     display: grid;
-    grid-template-columns: 18px minmax(0, 1fr) auto 44px;
-    gap: 10px;
+    grid-template-columns: 18px auto minmax(0, 1fr) 44px;
+    gap: 12px;
     min-height: 72px;
     padding: 12px 0;
     align-items: center;
+  }
+  .queue-size {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .cover {
+    position: relative;
+    display: block;
+  }
+  .cover .duration {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: #0c0d10e6;
+    color: var(--text);
+    font-size: 11px;
+    line-height: 1.4;
   }
   .track-info {
     min-width: 0;

@@ -3,6 +3,7 @@
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import TheaterToggle from '#lib/ui/TheaterToggle.svelte';
+  import TvModeActions from '#lib/ui/TvModeActions.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
   import { onMount } from 'svelte';
@@ -44,6 +45,7 @@
   let theater = $state(false);
   let tick = $state(0);
   let tv = $state(false);
+  let player = $state<RoomAudio>();
   let playerFailed = $state(false);
   function toggleTV() {
     tv = !tv;
@@ -157,9 +159,11 @@
           bind:active={theater}
           controls="concert-player"
         />{/if}
-      {#if view.guildId}<button class="button secondary" aria-pressed={tv} onclick={toggleTV}>
-          {tv ? 'Exit TV mode' : 'TV mode'}
-        </button>{/if}
+      {#if view.guildId}<TvModeActions
+          active={tv}
+          onToggle={toggleTV}
+          onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
+        />{/if}
       {#if concert?.current}<button
           class="button primary"
           aria-expanded={invitationExpanded || tv}
@@ -222,6 +226,7 @@
           {#if concert?.current}
             {#if browserPlayerAvailable && view.audioRoom}
               {#key view.guildId}<RoomAudio
+                  bind:this={player}
                   room={view.audioRoom}
                   position={target.position}
                   playing={target.playing}

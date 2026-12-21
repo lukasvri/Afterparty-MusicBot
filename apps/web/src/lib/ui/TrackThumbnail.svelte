@@ -1,8 +1,6 @@
-<script lang="ts">
-  import Icon from './Icon.svelte';
-  let { image }: { image: string } = $props();
-  let failed = $state('');
-  const source = $derived.by(() => {
+<script lang="ts" module>
+  /** Only plain web or same-origin covers are ever requested. */
+  export function coverSource(image: string): string {
     if (!image) return '';
     if (image.startsWith('/') && !image.startsWith('//') && !image.includes('\\')) return image;
     try {
@@ -13,7 +11,14 @@
     } catch {
       return '';
     }
-  });
+  }
+</script>
+
+<script lang="ts">
+  import Icon from './Icon.svelte';
+  let { image }: { image: string } = $props();
+  let failed = $state('');
+  const source = $derived(coverSource(image));
 </script>
 
 <span

@@ -57,6 +57,7 @@
     color: var(--text);
     font:
       16px/1.8 Inter,
+      'Inter Fallback',
       system-ui,
       sans-serif;
   }

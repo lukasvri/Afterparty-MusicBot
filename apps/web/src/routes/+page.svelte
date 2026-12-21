@@ -3,10 +3,12 @@
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import TheaterToggle from '#lib/ui/TheaterToggle.svelte';
+  import TvModeActions from '#lib/ui/TvModeActions.svelte';
   import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
 
   import { onMount, tick as afterRender, type Snippet } from 'svelte';
+  import { page } from '$app/state';
   import { createRoomClient, type RoomClientState } from '#lib/rooms/room-client.ts';
   import Icon from '#lib/ui/Icon.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
@@ -15,8 +17,14 @@
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
   import RoomQueue from '#lib/rooms/RoomQueue.svelte';
+  import SongProgress from '#lib/rooms/SongProgress.svelte';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import { time } from '../../../../lib/types.ts';
+
+  // The server knows from the address what is being opened, so a shared link never
+  // shows the welcome page while its room loads.
+  const opened = page.url.searchParams;
+  const openedRoom = opened.get('room')?.toUpperCase() ?? '';
 
   let client = $state<ReturnType<typeof createRoomClient>>();
   let view = $state<RoomClientState>({
@@ -32,11 +40,12 @@
     receivedAt: 0,
   });
   let roomName = $state(''),
-    roomCode = $state(''),
+    roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : ''),
     query = $state(''),
     invitationExpanded = $state(false);
   let panel = $state<'queue' | 'discover' | 'library'>('queue');
-  let directory = $state(false),
+  let opening = $state(Boolean(openedRoom));
+  let directory = $state(opened.get('view') === 'rooms'),
     publicRoom = $state(false),
     displayName = $state('');
   let importing = $state(false),
@@ -44,7 +53,8 @@
     invitationError = $state('');
   let theater = $state(false);
   let tick = $state(0);
-  let tv = $state(false);
+  let tv = $state(opened.get('tv') === '1');
+  let player = $state<RoomAudio>();
   let welcomeScene = $state(false);
   function focusRoomField(id: 'room-name' | 'room-code') {
     const field = document.getElementById(id);
@@ -71,6 +81,13 @@
         ?.focus({ preventScroll: true });
   }
   const room = $derived(view.room);
+  // Decided from the address already, so a TV never flashes the menu while opening.
+  const tvLayout = $derived(tv && !directory && (Boolean(room) || opening));
+  // A link preview is public. It says what the link is for, never which room it opens.
+  const sharedTitle = openedRoom ? 'You’re invited to listen together' : 'Your music. Your people.';
+  const sharedText = openedRoom
+    ? 'Open the room and hear the same song at the same moment. No account needed.'
+    : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
   const target = $derived.by(() => {
     void tick;
     void view.room;
@@ -80,7 +97,6 @@
   });
   onMount(() => {
     displayName = browserStorage.get('afterparty-display-name') ?? '';
-    directory = new URL(location.href).searchParams.get('view') === 'rooms';
     client = createRoomClient();
     const unsubscribe = client.subscribe((value) => {
       const changedRoom = value.room && value.room.code !== view.room?.code;
@@ -100,7 +116,6 @@
         rememberRoom();
     });
     const initialUrl = new URL(location.href);
-    tv = initialUrl.searchParams.get('tv') === '1';
     const initial = initialUrl.searchParams.get('room');
     welcomeScene = !initial;
     const access = new URLSearchParams(initialUrl.hash.slice(1));
@@ -112,7 +127,11 @@
       initialUrl.hash = '';
       history.replaceState(history.state, '', initialUrl);
     }
-    if (initial) void client.join(initial, invitation);
+    if (initial)
+      void client.join(initial, invitation).finally(() => {
+        opening = false;
+        welcomeScene ||= !view.room;
+      });
     const timer = setInterval(() => {
       tick++;
     }, 250);
@@ -165,6 +184,7 @@
     }
   }
   function leave() {
+    opening = false;
     welcomeScene = true;
     tv = false;
     client?.leave();
@@ -212,11 +232,14 @@
 {/snippet}
 
 <svelte:head>
-  <title>{room ? `${room.name} · Afterparty` : 'Your music. Your people. · Afterparty'}</title>
-  <meta
-    name="description"
-    content="A listening room for your people. Find a song, build a queue and listen together with Afterparty."
-  />
+  <title>
+    {room
+      ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
+      : `${sharedTitle} · Afterparty`}
+  </title>
+  <meta name="description" content={sharedText} />
+  <meta property="og:title" content={sharedTitle} />
+  <meta property="og:description" content={sharedText} />
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
@@ -225,7 +248,7 @@
   class={[
     'app-shell app-page',
     {
-      'tv-mode': tv && !directory && Boolean(room),
+      'tv-mode': tvLayout && Boolean(room),
       'theater-mode': theater && !directory && !tv && Boolean(room?.current),
     },
   ]}
@@ -236,7 +259,7 @@
     onMusic={goListening}
     onRooms={toggleDirectory}
     onHome={goHome}
-    hidden={tv && !directory && Boolean(room)}
+    hidden={tvLayout}
   />
 
   <div class="workspace">
@@ -255,7 +278,14 @@
           />
         </div>
       {/if}
-      {#if !room && !directory}
+      {#if !room && !directory && opening}
+        <PageToolbar title="Opening the room" description="Finding the music and the queue." />
+        <div class="opening-room" role="status">
+          <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
+          <p>Joining your people…</p>
+          <button class="button secondary" onclick={leave}>Back to start</button>
+        </div>
+      {:else if !room && !directory}
         <PageToolbar title="Music" description="Create a listening room or join your people." />
         <section class="welcome">
           <div class="welcome-hero">
@@ -353,9 +383,11 @@
                 bind:active={theater}
                 controls="room-player"
               />{/if}
-            <button class="button secondary" aria-pressed={tv} onclick={toggleTV}>
-              {tv ? 'Exit TV mode' : 'TV mode'}
-            </button>
+            <TvModeActions
+              active={tv}
+              onToggle={toggleTV}
+              onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
+            />
             <button class="button secondary" onclick={leave}>Leave room</button><button
               class="button primary invite"
               aria-expanded={invitationExpanded || tv}
@@ -377,6 +409,21 @@
               showToggle={false}
               id="room-invitation"
             />{/key}
+          {#if tvLayout && room.queue.length}
+            <section class="tv-next" aria-labelledby="tv-next-title">
+              <h2 id="tv-next-title">Up next</h2>
+              <ol>
+                {#each room.queue.slice(0, 5) as video, index (`${video.entryId ?? video.id}:${index}`)}
+                  <li>
+                    <TrackThumbnail image={video.image} />
+                    <div>
+                      <strong>{video.title}</strong><span>{video.artist}</span>
+                    </div>
+                  </li>
+                {/each}
+              </ol>
+            </section>
+          {/if}
         </div>
         {#snippet roomControls()}
           <section class="room-settings" aria-labelledby="settings-title">
@@ -567,6 +614,9 @@
                       <h2>{room.current.title}</h2>
                       <p>{room.current.artist}</p>
                     </div>
+                    <div class="playback-progress">
+                      <SongProgress song={room.current} position={target.position} />
+                    </div>
                     <div class="transport">
                       <button
                         class="button secondary next-track"
@@ -585,6 +635,7 @@
                   </div>{/if}
               {/snippet}
               {#key room.code}<RoomAudio
+                  bind:this={player}
                   {room}
                   autoStart
                   settings={roomControls}
@@ -776,7 +827,7 @@
         </button>
       </nav>
     {/if}
-    <AppFooter hidden={tv && !directory && Boolean(room)} />
+    <AppFooter hidden={tvLayout} />
   </div>
 </div>
 
@@ -785,6 +836,20 @@
     display: none;
   }
 
+  .opening-room .record {
+    color: var(--text);
+  }
+  .opening-room {
+    min-height: min(56vh, 620px);
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--muted);
+  }
   .welcome {
     max-width: none;
     padding-top: clamp(12px, 2vh, 36px);
@@ -1122,7 +1187,12 @@
     margin-top: 4px;
     font-size: 13px;
   }
+  .playback-progress {
+    order: 1;
+    flex: 1 0 100%;
+  }
   .playback-footer .permission-note {
+    order: 2;
     width: 100%;
     margin: 0;
   }
@@ -1218,6 +1288,8 @@
   }
   .tv-mode .playback-footer {
     padding: 8px 0;
+    /* The progress line must fit in the height the video leaves. */
+    row-gap: 4px;
   }
   .mobile-music-nav {
     display: none;
@@ -1292,6 +1364,57 @@
   .tv-mode .room-share {
     grid-column: 2;
     grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--tv-gap);
+  }
+  /* Takes only the space the video leaves. Songs that do not fit wrap into a
+     hidden second column, so a row is never cut in half. */
+  .tv-next {
+    flex: 1;
+    min-height: 0;
+    contain: size;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tv-next h2 {
+    margin: 0;
+    font-size: var(--tv-body);
+    color: var(--muted);
+  }
+  .tv-next ol {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-flow: column wrap;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tv-next li {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--tv-body);
+  }
+  .tv-next li > div {
+    min-width: 0;
+  }
+  .tv-next strong,
+  .tv-next li > div > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.45;
+  }
+  .tv-next li > div > span {
+    color: var(--muted);
   }
   .tv-mode .listening-grid {
     grid-column: 1;
@@ -1329,6 +1452,9 @@
     }
     .tv-mode .room-share {
       margin-block: 16px;
+    }
+    .tv-next {
+      display: none;
     }
     .tv-mode .listening-grid {
       margin-bottom: 20px;

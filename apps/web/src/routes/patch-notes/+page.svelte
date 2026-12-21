@@ -3,6 +3,7 @@
   import releases from '../../../../../lib/releases.json';
   import { legacyUpdates } from '../../../../../lib/legacy-updates.ts';
 
+  const RECENT = 6;
   const updates = [...releases, ...legacyUpdates];
 </script>
 
@@ -12,35 +13,51 @@
     <a href="https://github.com/lukasvri/Afterparty-MusicBot/releases">Release archive ↗</a>
   </p>
   <div class="timeline">
-    {#each updates as update, index (update.version)}
-      <article id={`v${update.version}`}>
-        <div class="stamp">
-          <span>v{update.version}</span>
-          <time
-            datetime={update.version.includes('.')
-              ? update.date
-              : update.date.startsWith('14')
-                ? '2026-10-14'
-                : '2026-10-13'}
-          >
-            {update.date}
-          </time>
-          {#if index === 0}<small>LATEST RECORDED BUILD</small>{/if}
-        </div>
-        <div>
-          <h2>{update.title}</h2>
-          <ul>
-            {#each update.items as item}<li>{item}</li>{/each}
-          </ul>
-        </div>
-      </article>
-    {/each}
+    {#snippet entries(list: typeof updates)}
+      {#each list as update (update.version)}
+        <article id={`v${update.version}`}>
+          <div class="stamp">
+            <span>v{update.version}</span>
+            <time
+              datetime={update.version.includes('.')
+                ? update.date
+                : update.date.startsWith('14')
+                  ? '2026-10-14'
+                  : '2026-10-13'}
+            >
+              {update.date}
+            </time>
+            {#if update === updates[0]}<small>LATEST RECORDED BUILD</small>{/if}
+          </div>
+          <div>
+            <h2>{update.title}</h2>
+            <ul>
+              {#each update.items as item}<li>{item}</li>{/each}
+            </ul>
+          </div>
+        </article>
+      {/each}
+    {/snippet}
+    {@render entries(updates.slice(0, RECENT))}
+    <details class="older">
+      <summary>Show {updates.length - RECENT} older updates</summary>
+      {@render entries(updates.slice(RECENT))}
+    </details>
   </div>
 </PublicPage>
 
 <style>
   .timeline {
     margin-top: 44px;
+  }
+  .older {
+    border-top: 1px solid var(--line);
+  }
+  .older summary {
+    cursor: pointer;
+    padding: 20px 0;
+    color: var(--text);
+    font-weight: 650;
   }
   article {
     display: grid;
