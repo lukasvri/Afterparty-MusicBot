@@ -237,7 +237,7 @@ test('a cold direct concert uses one extraction and keeps the media URL private'
     ]);
     assert.equal(t.engine.current?.id, song.id);
     assert.equal(t.engine.current?.concert, true);
-    assert.deepEqual(profiles, ['media']);
+    assert.deepEqual(profiles, ['metadata']);
     assert(!JSON.stringify(t.engine.snapshot()).includes(source));
     assert(!JSON.stringify(t.store.get('recovery', null)).includes(source));
   } finally {
@@ -474,6 +474,7 @@ for (const rejectPlayback of [false, true])
           return {
             id,
             is_live: false,
+            protocol: 'm3u8_native',
             url: `http://127.0.0.1:${address.port}/${id}`,
             duration: 200,
           };

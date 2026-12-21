@@ -55,9 +55,9 @@ export class PcmDecoder {
       '-loglevel',
       'error',
       '-nostdin',
-      ...(/^https?:/.test(source.url)
-        ? ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2']
-        : []),
+      // Never add reconnect_streamed: FFmpeg 9 then requests a response without a known
+      // length again after its normal end, and the same music repeats forever.
+      ...(/^https?:/.test(source.url) ? ['-reconnect', '1', '-reconnect_delay_max', '2'] : []),
       // Without this FFmpeg silently drops a whole segment, about five seconds of
       // music, after one failed request. The position would then run behind the sound.
       ...(/^https?:[^?#]*\.m3u8(?:[?#]|$)/i.test(source.url) ? ['-seg_max_retry', '5'] : []),

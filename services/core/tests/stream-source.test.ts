@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -172,3 +173,103 @@ test('one failed HLS segment request is retried instead of dropping its music', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('HTTPS audio plays only when the certificate is trusted', async (context) => {
+  const dir = mkdtempSync(join(tmpdir(), 'afterparty-tls-'));
+  const key = join(dir, 'key.pem'),
+    cert = join(dir, 'cert.pem');
+  const ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg';
+  try {
+    const made = spawnSync('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost'],
+      ...['-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert],
+    ]);
+    const version = String(spawnSync(ffmpeg, ['-version']).stdout);
+    const major = Number(/^ffmpeg version n?(\d+)/.exec(version)?.[1]);
+    // Older releases do not verify unless asked to, and only OpenSSL builds read SSL_CERT_FILE.
+    if (made.status !== 0 || !(major >= 9) || !version.includes('--enable-openssl'))
+      return context.skip('needs FFmpeg 9 built with OpenSSL');
+    const audio = spawnSync(ffmpeg, [
+      ...['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', '-f', 'wav', 'pipe:1'],
+    ]).stdout;
+    const server = createSecureServer(
+      { key: readFileSync(key), cert: readFileSync(cert) },
+      (_request, response) => response.writeHead(200, { 'Content-Type': 'audio/wav' }).end(audio),
+    );
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert(address && typeof address !== 'string');
+    const original = process.env.SSL_CERT_FILE;
+    const play = async () => {
+      const url = `https://localhost:${address.port}/audio.wav`;
+      const decoder = new PcmDecoder({ url, headers: '' }, 0, undefined);
+      try {
+        return (await decoder.frame()) !== null;
+      } catch {
+        return false;
+      } finally {
+        decoder.stop();
+      }
+    };
+    try {
+      process.env.SSL_CERT_FILE = cert;
+      assert.equal(await play(), true, 'the trusted certificate was refused');
+      if (original === undefined) delete process.env.SSL_CERT_FILE;
+      else process.env.SSL_CERT_FILE = original;
+      assert.equal(await play(), false, 'an unknown certificate was accepted');
+    } finally {
+      if (original === undefined) delete process.env.SSL_CERT_FILE;
+      else process.env.SSL_CERT_FILE = original;
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const drop of [false, true])
+  test(`a ${drop ? 'dropped connection resumes' : 'response without a length ends'} without repeating music`, async () => {
+    const audio = spawnSync(process.env.FFMPEG_PATH ?? 'ffmpeg', [
+      ...['-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=duration=3'],
+      ...['-c:a', 'libmp3lame', '-f', 'mp3', 'pipe:1'],
+    ]).stdout;
+    let requests = 0;
+    const server = createServer((request, response) => {
+      requests++;
+      if (!drop) {
+        response.writeHead(200, { 'Content-Type': 'audio/mpeg' });
+        response.write(audio);
+        return response.end();
+      }
+      const start = Number(/bytes=(\d+)-/.exec(request.headers.range ?? '')?.[1] ?? 0);
+      response.writeHead(start ? 206 : 200, {
+        'Content-Type': 'audio/mpeg',
+        'Accept-Ranges': 'bytes',
+        'Content-Length': audio.length - start,
+        ...(start && { 'Content-Range': `bytes ${start}-${audio.length - 1}/${audio.length}` }),
+      });
+      if (requests > 1) return response.end(audio.subarray(start));
+      response.write(audio.subarray(0, audio.length >> 1));
+      setTimeout(() => response.destroy(), 100);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    assert(address && typeof address !== 'string');
+    const decoder = new PcmDecoder(
+      { url: `http://127.0.0.1:${address.port}/song.mp3`, headers: '' },
+      0,
+      undefined,
+    );
+    try {
+      let frames = 0;
+      // Stop well past the real end so that a repeat fails instead of running forever.
+      while (frames < 500 && (await decoder.frame())) frames++;
+      assert(Math.abs(frames / 50 - 3) < 0.2, `${frames / 50} s of 3 s were played`);
+      assert.equal(requests, drop ? 2 : 1);
+    } finally {
+      decoder.stop();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });

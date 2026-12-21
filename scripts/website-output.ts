@@ -13,8 +13,8 @@ export const localWebsiteConfig = {
 
 /** Package already-built native bytes using the signed installer's stable layout. */
 export function writeWebsiteOutput(root: string, options: { config?: typeof localWebsiteConfig; hostingConfigFile?: string; updatePanelAssets?: Record<string, string> } = {}) {
-  const bundle = resolve(root, "apps/web/.svelte-kit/v3-artifact"), assets = resolve(root, "apps/web/.svelte-kit/cloudflare");
-  if (!existsSync(resolve(bundle, "_worker.js")) || !existsSync(assets)) throw new Error("Build and bundle the native website before packaging.");
+  const bundle = resolve(root, "apps/web/.svelte-kit/v3-artifact"), assets = resolve(root, "apps/web/.svelte-kit/cloudflare/client");
+  if (!existsSync(resolve(bundle, "index.js")) || !existsSync(assets)) throw new Error("Build and bundle the native website before packaging.");
   const hosting = options.hostingConfigFile ?? (existsSync(resolve(root, ".openai/hosting.local.json")) ? ".openai/hosting.local.json" : ".openai/hosting.json");
   const hostingBytes = readFileSync(resolve(root, hosting));
   const selected = JSON.parse(hostingBytes.toString());
@@ -26,11 +26,9 @@ export function writeWebsiteOutput(root: string, options: { config?: typeof loca
   rmSync(output, { recursive: true, force: true });
   mkdirSync(server, { recursive: true });
   cpSync(assets, resolve(output, "client"), { recursive: true });
-  // Generated Worker source is never part of the public static asset directory.
-  rmSync(resolve(output, "client/_worker.js"), { recursive: true, force: true });
   for (const entry of readdirSync(bundle)) {
     if (["README.md", "wrangler.jsonc"].includes(entry)) continue;
-    cpSync(resolve(bundle, entry), resolve(server, entry === "_worker.js" ? "index.js" : entry), { recursive: true });
+    cpSync(resolve(bundle, entry), resolve(server, entry), { recursive: true });
   }
   writeWebsiteConfig(root, options.config);
   mkdirSync(resolve(output, ".openai"), { recursive: true });

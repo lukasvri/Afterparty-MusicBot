@@ -162,7 +162,8 @@ async function decode(
       child.stdin.on('error', (error: NodeJS.ErrnoException) => {
         // FFmpeg can finish the requested clip before consuming a longer input's tail.
         // A broken input pipe alone is harmless; success still requires code zero and valid PCM.
-        if (error.code !== 'EPIPE') fail();
+        // Windows reports the same broken pipe as EOF.
+        if (error.code !== 'EPIPE' && error.code !== 'EOF') fail();
       });
       child.stdout.on('error', fail);
       child.stdout.on('data', (chunk: Buffer) => {
