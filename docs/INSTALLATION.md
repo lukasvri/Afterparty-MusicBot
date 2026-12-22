@@ -199,12 +199,13 @@ Useful commands:
 | `/queue` | View the queue, turn pages, and play a song next or remove it |
 | `/now-playing` | Bring up the player |
 | `/favorites` | Manage favorites |
+| `/guess start` | Play [Guess the Song](GUESS_IN_DISCORD.md) in your voice channel |
 | `/help` | Show the bot's help |
 
 Bot descriptions, help, player controls and standard replies use English.
-The 17 registered commands are `/play`, `/pause`, `/resume`, `/skip`, `/stop`,
+The 18 registered commands are `/play`, `/pause`, `/resume`, `/skip`, `/stop`,
 `/disconnect`, `/queue`, `/now-playing`, `/favorites`, `/concert`, `/help`,
-`/vote-skip`, `/history`, `/volume`, `/seek`, `/fseek` and `/cleanup`.
+`/vote-skip`, `/history`, `/volume`, `/seek`, `/fseek`, `/cleanup` and `/guess`.
 Use optional `next`, `now` and `shuffle` fields on `/play` instead of separate
 advanced-play commands. Playback controls also remain on the player and in admin.
 

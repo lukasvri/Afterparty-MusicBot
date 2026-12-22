@@ -1,0 +1,34 @@
+# Guess the Song in Discord
+
+[Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Browser game sources](GUESS_CATALOG_SOURCES.md)
+
+`/guess start` starts a game in your voice channel. `/guess stop` or the **End game** button ends it.
+
+| Option | Choices |
+| --- | --- |
+| `songs` | Dance and EDM (default), Pop and rock hits, Norwegian favourites, a mix of everything, or songs this server has played |
+| `rounds` | 3 to 20, normally 10 |
+
+## A round
+
+1. The bot plays a song from somewhere after its intro. A card in the text channel shows four titles.
+2. Everybody in the voice channel has 20 seconds and one answer. A right answer gives 1000 points at once and falls to 100 at the end. The round ends early when everybody has answered.
+3. The card shows the right song, who had it and the scores for seven seconds. The next song is already loaded.
+
+A song that cannot be found or gives no sound is replaced without counting as a round. A game nobody answers ends after three rounds.
+
+## What happens to the music
+
+The music plays on until the first song is ready, and continues at the same place after the game. If it was paused, it stays paused. Songs added meanwhile wait in the queue. Pause, skip and seek are refused during a game, and `/stop` ends the game before it ends the music. Leaving the voice channel or the sleep timer ends both.
+
+The song of a round is never put in the queue, the player message, the history, radio or the website, so nothing outside the card can give it away.
+
+## Where the songs come from
+
+`services/core/src/voice-quiz-songs.json` holds titles, artists and lengths, no audio and no video links. Core matches a song to a YouTube upload the way it matches a Spotify link and plays it the way `/play` does. Matches are remembered for a week. **Songs this server has played** uses the uploads from the history and needs no search, but at least eight different songs.
+
+The game therefore stands exactly where the rest of the bot's YouTube playback stands. It grants no rights to the recordings, and the operator is responsible for how the bot is used. The game in the browser is different: it would have to deliver separate audio files, so it still needs [approved recordings](GUESS_CATALOG_SOURCES.md).
+
+## Checks
+
+`services/core/tests/voice-quiz.test.ts` plays whole games through the real command and button handlers, with FFmpeg decoding a local file. It covers secrecy, scoring, replacement of broken songs, the return of the music and lost connections. A real Discord channel is a separate check.

@@ -25,6 +25,19 @@ const REVISION_ACTIONS = new Set([
   'snapshot-load',
 ]);
 
+/** These act on music that is silent while a game has the voice channel. */
+const PLAYBACK_ACTIONS = new Set([
+  'pause',
+  'resume',
+  'skip',
+  'next',
+  'jump',
+  'unskip',
+  'seek',
+  'seek-relative',
+  'replay',
+]);
+
 function replayTrack(track: Track): Track {
   // Restoring history or a saved queue is an explicit selection, so automatic
   // radio exclusions must not discard the chosen recording later in the queue.
@@ -230,6 +243,11 @@ export class Commands {
       !e.connected
     )
       throw new UserError('Start the bot in a Discord voice channel first.', 409);
+    if (e.lent && PLAYBACK_ACTIONS.has(action))
+      throw new UserError(
+        'Guess the Song is playing. The music continues after the game, or when you use `/guess stop`.',
+        409,
+      );
     switch (action) {
       case 'enqueue': {
         if (
@@ -258,6 +276,11 @@ export class Commands {
         await e.skip(Number(input.number ?? 1));
         break;
       case 'stop':
+        // The game first. Whoever wants silence stops the music that comes back.
+        if (e.lent) {
+          e.guest?.stop();
+          break;
+        }
         this.cancelSleep();
         e.stop();
         break;

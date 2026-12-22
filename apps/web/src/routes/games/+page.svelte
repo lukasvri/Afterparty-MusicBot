@@ -328,6 +328,22 @@
           That first note. The scramble for the title. The friend who somehow knows every song.
           Bring them all.
         </p>
+        <section class="discord-game" aria-labelledby="discord-game">
+          <div>
+            <span class="step">IN DISCORD</span>
+            <h2 id="discord-game">Play with real songs now.</h2>
+            <p>
+              Join a voice channel with your friends and send <code>/guess start</code>. The bot
+              plays a song, and the first to press the right title gets the most points.
+            </p>
+          </div>
+          <ul>
+            <li>Dance and EDM</li>
+            <li>Pop and rock hits</li>
+            <li>Norwegian favourites</li>
+            <li>Songs your server has played</li>
+          </ul>
+        </section>
         <div class="entry-grid">
           <section class="entry-card">
             <span class="step">01 / YOUR PEOPLE</span>
@@ -594,6 +610,10 @@
                         ? 'Load songs or choose a category with recordings that fit your game.'
                         : 'Your host needs to load songs or choose another category.'}
                   </p>
+                  {#if view.data?.sourceState !== 'loading'}<p>
+                      In Discord the songs are ready: join a voice channel and send
+                      <code>/guess start</code>.
+                    </p>{/if}
                   {#if view.data?.canManage && view.data.canPrepare && view.data.sourceState !== 'ready'}<button
                       disabled={disabled || view.data.sourceState === 'loading'}
                       onclick={() => void act('prepare')}
@@ -931,12 +951,64 @@
     font-size: 18px;
     line-height: 1.75;
   }
+  .discord-game {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 16px 40px;
+    max-width: 1160px;
+    margin-top: 40px;
+    padding: var(--panel-space);
+    border: 1px solid var(--red);
+    border-radius: var(--panel-radius);
+    background: var(--surface);
+  }
+  .discord-game h2 {
+    margin: 12px 0;
+    font-size: var(--panel-title);
+    line-height: 1.2;
+    letter-spacing: -0.04em;
+  }
+  .discord-game p {
+    max-width: 560px;
+    margin: 0;
+    color: var(--muted);
+    font-size: clamp(15px, 0.6vw, 24px);
+    line-height: 1.75;
+  }
+  .discord-game ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .discord-game li {
+    padding: 8px 14px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: var(--control-font);
+  }
+  code {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--surface-raised);
+    color: #f2eff5;
+    white-space: nowrap;
+  }
   .entry-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     max-width: 1160px;
-    margin-top: 40px;
+    margin-top: 24px;
     gap: 24px;
+  }
+  @media (max-width: 760px) {
+    .discord-game {
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: 24px;
+    }
   }
   .entry-card {
     padding: var(--panel-space);

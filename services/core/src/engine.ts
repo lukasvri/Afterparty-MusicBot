@@ -42,6 +42,8 @@ export function positionFromSegments(segments: Segment[], duration: number) {
       }
     : { track: null, position: 0 };
 }
+/** A game that plays in the voice channel instead of the music. */
+type Guest = { stop(): void };
 type Recovery = { track: Track; position: number; paused: boolean };
 /** The same song again. A start position counts once, so this begins at the beginning. */
 export function playAgain(track: Track): Track {
@@ -117,6 +119,11 @@ export class Engine extends EventEmitter {
   private heldEntry = '';
   private startFailures = 0;
   private restoringEntry: string | null = null;
+  /** Set from the moment a game is announced. Ending playback or leaving the channel ends it. */
+  guest: Guest | null = null;
+  /** The game has the voice channel. The music keeps its place and nothing may start it. */
+  lent = false;
+  private radioWasWaiting = false;
   /** Playback that lost its voice connection. The next start continues it. */
   private suspension: Recovery | null = null;
   constructor(store: Store, providers: Providers, sink: Sink) {
@@ -347,9 +354,55 @@ export class Engine extends EventEmitter {
     this.connected = connected;
     if (!connected) {
       this.queueGeneration++;
+      // The bot was sent away. The music a game had interrupted ends like any other.
+      if (this.lent) this.suspension = null;
       this.stop(false);
     }
     this.changed();
+  }
+  /** Silences the music for a game and keeps it for afterwards. */
+  lend(guest: Guest) {
+    const { position, track } = this.playbackClock(),
+      playing = track ?? this.current,
+      paused = this.paused && !this.autoPaused;
+    this.radioWasWaiting = this.radioWaiting;
+    if (playing) {
+      this.adoptTrack(playing);
+      this.checkpoint();
+    }
+    this.stop(false);
+    if (playing) this.suspension = { track: playing, position, paused };
+    this.bitrate = audioBitrate(this.channelBitrate, this.settings.audioBitrateKbps);
+    this.guest = guest;
+    this.lent = true;
+    this.changed();
+  }
+  /** The game is over, so the music goes on. Does nothing once the engine has ended the game. */
+  takeBack(guest: Guest) {
+    if (this.guest !== guest) return;
+    const { lent } = this;
+    this.guest = null;
+    this.lent = false;
+    if (!lent || !this.connected) return;
+    if (this.suspension || this.queue.length) {
+      const paused = this.suspension?.paused === true;
+      // With an empty channel the music waits, and starts when somebody returns.
+      this.autoPaused = this.nobodyListening && !paused;
+      void this.startNext(paused || this.nobodyListening);
+    } else if (this.radioWasWaiting) this.waitForRadio();
+    else this.changed();
+  }
+  private endGuest() {
+    const { guest } = this;
+    this.guest = null;
+    this.lent = false;
+    guest?.stop();
+  }
+  /** The volume now, lower while people speak if that is chosen. */
+  level() {
+    return this.ducking
+      ? Math.min(this.volume, this.settings.turnDownVolumeWhenPeopleSpeakTarget)
+      : this.volume;
   }
   /** Voice was lost, not stopped. Keep the song at its position for a later return. */
   suspend() {
@@ -364,6 +417,7 @@ export class Engine extends EventEmitter {
         paused: this.paused && !this.autoPaused,
       };
     }
+    this.endGuest();
     this.setConnection(false);
   }
   /** False once the suspended song was stopped or something else started. */
@@ -422,6 +476,7 @@ export class Engine extends EventEmitter {
     this.mixer?.invalidateNext();
     this.persist();
     this.changed();
+    if (this.lent) return fresh.length;
     if (immediate) void this.skip();
     else if (!this.current && this.connected) {
       if (this.queue[0] === tracks[0]) primeStartupSource?.();
@@ -783,10 +838,7 @@ export class Engine extends EventEmitter {
         initialFrames: buffered?.frames,
         offset,
         bitrate: this.bitrate,
-        volume: () =>
-          this.ducking
-            ? Math.min(this.volume, this.settings.turnDownVolumeWhenPeopleSpeakTarget)
-            : this.volume,
+        volume: () => this.level(),
         crossfade: () => this.settings.crossfade,
         next: (from) => this.preparedNext(from, signal),
         nextUnchanged: () => this.plannedNext === this.nextEntry(mixer.main.track),
@@ -818,7 +870,7 @@ export class Engine extends EventEmitter {
     }
   }
   async startNext(paused = false) {
-    if (!this.connected) return;
+    if (!this.connected || this.lent) return;
     if (this.suspension) {
       this.hold(this.suspension.track);
       this.requeue(this.suspension);
@@ -1056,6 +1108,7 @@ export class Engine extends EventEmitter {
       this.queue = [];
       this.store.set('recovery', null);
     }
+    this.suspension = null;
   }
   private rememberCleared() {
     const held = this.interrupted();
@@ -1100,6 +1153,8 @@ export class Engine extends EventEmitter {
   }
   stop(clear = true) {
     if (clear) this.rememberCleared();
+    // An ordinary change of song does not end a game that is still finding its first one.
+    if (clear || !this.connected) this.endGuest();
     this.leaveCurrent();
     this.generation++;
     if (clear) this.queueGeneration++;

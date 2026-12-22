@@ -1,5 +1,8 @@
 # Authorized Guess the Song catalog preparation
 
+This page is about the game in the browser. [Guess the Song in Discord](GUESS_IN_DISCORD.md)
+uses the bot's ordinary playback and none of the sources below.
+
 `prepareOperatorGuessInventory` is a provider-neutral, trusted server injection
 for at most eight preapproved recordings. It returns the existing `GuessCatalog`
 and `GuessMediaSource` interfaces plus `dispose()` to release the prepared bytes.

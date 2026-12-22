@@ -61,6 +61,19 @@ export function playerEmbed(bot: DiscordBot) {
     track = state.current,
     queue: QueueEntry[] = bot.engine.queue ?? [];
   const embed = new EmbedBuilder();
+  if (!track && bot.engine.lent)
+    return embed
+      .setColor(brand.red)
+      .setAuthor({ name: 'Afterparty' })
+      .setTitle('Guess the Song is playing')
+      .setDescription(
+        [
+          queue.length ? `${queueSummary(queue)} waiting.` : '',
+          'The music continues where it stopped when the game is over.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
   if (!track && bot.engine.suspended)
     return embed
       .setColor(brand.loading)
@@ -303,6 +316,11 @@ export function helpEmbed(admin: string) {
           '`/concert url` shares a YouTube concert in Discord and on the website. Ordinary `/play` stays private to Discord.',
       },
       {
+        name: 'Guess the Song',
+        value:
+          '`/guess start` plays songs in the voice channel. Press the right title before the others.\nChoose dance music, hits, Norwegian songs or what this server has played.',
+      },
+      {
         name: 'Settings',
         value: admin ? `[Open web admin](${admin})` : 'Ask the bot owner for the website URL.',
       },
@@ -399,6 +417,7 @@ export function playerComponents(bot: DiscordBot) {
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
+  if (bot.engine.lent) return [];
   if (bot.engine.radioWaiting && !bot.engine.queue.length)
     return [
       new ActionRowBuilder<ButtonBuilder>().addComponents(

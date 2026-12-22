@@ -42,6 +42,10 @@ YouTube video uses the official embedded player. SoundCloud provides audio; Spot
 
 Screenshots show a local preview with synthetic API responses, in English. They illustrate the interface, not a connected production bot.
 
+## Guess the Song in Discord
+
+Join a voice channel and type `/guess start`. The bot plays part of a song, and everybody presses one of four titles: the faster, the more points. Choose dance music, hits, Norwegian songs, a mix, or the songs your server has played. The music that was playing continues where it stopped. See [how it works](docs/GUESS_IN_DISCORD.md).
+
 ## Synthetic game preview
 
 The `2.3.0-alpha.1` source adds **Games / Guess the Song** for existing private
