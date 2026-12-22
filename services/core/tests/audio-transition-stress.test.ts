@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { FRAME_BYTES, Mixer, PcmDecoder, encodeOpus, type Prepared } from '../src/audio.ts';
+import {
+  ENCODER_LEAD_FRAMES,
+  FRAME_BYTES,
+  Mixer,
+  PcmDecoder,
+  encodeOpus,
+  type Prepared,
+} from '../src/audio.ts';
 import { deferred } from './deferred.ts';
 
 function fake(id: string, frame: () => Promise<Buffer | null>, stopped = () => {}): Prepared {
@@ -199,7 +206,7 @@ test('real FFmpeg transition after seek and queue replacement plays only the int
     );
     assert.equal(decoded.status, 0, String(decoded.stderr));
     // Remaining tails 2.8s + 3.4s honor the saved 1s overlap: 5.2s, or 260 frames.
-    assert.equal(decoded.stdout.length, 260 * FRAME_BYTES);
+    assert.equal(decoded.stdout.length, (ENCODER_LEAD_FRAMES + 260) * FRAME_BYTES);
     assert.deepEqual(segments, [
       { id: 'first', offset: 1.2 },
       { id: 'wanted', offset: 0.6 },

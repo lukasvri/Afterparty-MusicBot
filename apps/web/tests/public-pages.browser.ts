@@ -196,3 +196,38 @@ for (const [width, height] of [
     },
   );
 }
+
+test('a page whose files are missing during an update loads again, but not forever', async (context) => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  context.after(() => browser.close());
+  for (const missing of [2, Infinity]) {
+    const page = await (await browser.newContext()).newPage();
+    let loads = 0;
+    await page.clock.install();
+    await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+    await page.route('**/afterparty-app/**', (route) =>
+      loads <= missing ? route.fulfill({ status: 404, body: '' }) : route.fallback(),
+    );
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) loads++;
+    });
+    await page.goto(`${origin}/games`);
+    for (let i = 0; i < 12 && loads <= missing; i++) {
+      await page.waitForLoadState('load');
+      await page.clock.runFor(41_000);
+      await page.waitForTimeout(150);
+    }
+    if (missing === 2) {
+      await page.locator('html[data-motion]').waitFor({ state: 'attached' });
+      await page.clock.runFor(120_000);
+      await page.waitForTimeout(150);
+      assert.equal(loads, 3, 'a page that works stays where it is');
+      assert(await page.evaluate(() => document.styleSheets.length > 0));
+    } else assert.equal(loads, 6, 'a lasting fault does not reload the page without end');
+    await page.context().close();
+  }
+});
