@@ -65,7 +65,8 @@
     the people in the bot’s voice channel and in the channel with the game’s message. Rooms are
     private by default; choosing public visibility lists the room. Shared concert playback and
     concert history can appear on the public website. Ordinary Discord music and private member
-    details are filtered from the public concert feed.
+    details are filtered from the public concert feed. Reactions in rooms and concerts are shown to
+    everyone listening, without a name.
   </p>
   <p>
     Discord processes bot interactions and optional sign-in. The website hosting platform and

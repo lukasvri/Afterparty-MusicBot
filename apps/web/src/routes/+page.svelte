@@ -689,7 +689,8 @@
                     {#if !room.isHost}<p class="permission-note">
                         The host controls playback. Everyone can add to the queue.
                       </p>{/if}
-                  </div>{/if}
+                  </div>
+                  {#if !tvLayout}<ReactionBar {room} subscribe={client?.onReaction} />{/if}{/if}
               {/snippet}
               {#key room.code}<RoomAudio
                   bind:this={player}
@@ -729,10 +730,6 @@
                 <summary>Room settings</summary>{@render roomControls()}
               </details>
             {/if}
-            {#if !tvLayout}{#key room.code}<ReactionBar
-                  {room}
-                  subscribe={client?.onReaction}
-                />{/key}{/if}
             <div class="player-extras">
               {#key room.code}<RoomSocial {room} />{/key}
             </div>

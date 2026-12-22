@@ -59,22 +59,29 @@ export class Recommendations {
       value: { artist: string; related: string[] } | null;
     } | null>(cacheKey, null);
     if (cached && Date.now() - cached.at < POSITIVE_CACHE_MS) return cached.value;
-    let value: { artist: string; related: string[] } | null = null;
+    let value: { artist: string; related: string[] } | null = null,
+      outage: unknown;
     for (const name of names.slice(0, 4)) {
       const wanted = normalized(name);
       if (!wanted) continue;
       value = (await this.open?.related(name).catch(() => null)) ?? null;
       if (value?.related.length) break;
-      const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
-        (item) => typeof item.name === 'string' && normalized(item.name) === wanted,
-      );
-      if (typeof found?.id !== 'number' || !Number.isSafeInteger(found.id)) continue;
-      const related = (await this.deezer(`artist/${found.id}/related`, { limit: '20' }))
-        .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
-        .filter((item) => item && item.length <= 100);
-      value = { artist: found.name as string, related };
-      break;
+      try {
+        const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
+          (item) => typeof item.name === 'string' && normalized(item.name) === wanted,
+        );
+        if (typeof found?.id !== 'number' || !Number.isSafeInteger(found.id)) continue;
+        const related = (await this.deezer(`artist/${found.id}/related`, { limit: '20' }))
+          .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
+          .filter((item) => item && item.length <= 100);
+        value = { artist: found.name as string, related };
+        break;
+      } catch (error) {
+        // The open catalog can still know the next name.
+        outage ??= error;
+      }
     }
+    if (!value && outage) throw outage;
     this.store.set(cacheKey, { at: Date.now(), value });
     return value;
   }
@@ -154,15 +161,34 @@ export class Recommendations {
     // The catalog must know this artist (and, for related songs, this song)
     // before its relationships can steer radio.
     const wanted = normalized(artist);
+    let answered = false;
     const open = this.open
       ? await (
           method === 'similar'
             ? this.open.similar(artist, title)
             : appleArtistSongs(artist, this.request)
-        ).catch(() => [])
+        ).then(
+          (songs) => {
+            answered = true;
+            return songs;
+          },
+          () => [],
+        )
       : [];
     const songsAround = this.usable(method, open, wanted);
     if (songsAround.length) return songsAround;
+    return this.deezerCatalog(method, artist, title).catch((error: unknown) => {
+      // Deezer going away must not make every pick ask the open catalog again.
+      if (answered) return [];
+      throw error;
+    });
+  }
+  private async deezerCatalog(
+    method: Method,
+    artist: string,
+    title: string,
+  ): Promise<CatalogSong[]> {
+    const wanted = normalized(artist);
     // A confirmed song may credit more artists or an older name ("Karpe Diem"
     // is "Karpe" on Deezer); without a title to confirm, the artist must be exact.
     const sameArtist = (name: string) => {

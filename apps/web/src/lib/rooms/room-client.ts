@@ -534,6 +534,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       live.measure = schedule(measure, 10000);
     };
     connect();
+    // Measured while the stream opens, so its first message can start the music.
+    if (live.source) void sampleClock(target, live);
     live.measure = schedule(measure, 10000);
   };
   const read = async (target: Session, clearError = false, duringMutation = false) => {

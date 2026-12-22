@@ -333,6 +333,9 @@
                 />
               </div>
             </div>
+            {#if !tv && view.audioRoom?.current && view.audioLive}
+              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} />
+            {/if}
             {#if !browserPlayerAvailable || playerFailed}
               <details class="concert-recovery">
                 <summary>Discord playback controls</summary>
@@ -358,10 +361,9 @@
               Controls update the shared Discord concert. The bot must already be connected to a
               voice channel.
             </p>
-            {#if view.audioRoom?.current && view.audioLive}
+            {#if !tv && view.audioRoom?.current && view.audioLive}
               {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}
-                <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} {tv} />
-                {#if !tv}<RoomSocial room={view.audioRoom} />{/if}
+                <RoomSocial room={view.audioRoom} />
               {/key}
             {/if}
           {:else}
@@ -384,6 +386,9 @@
                 bind:expanded={invitationExpanded}
                 showToggle={false}
               />{/key}
+            {#if tv && view.audioRoom?.current && view.audioLive}
+              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
+            {/if}
           </div>{/if}
         <section class="concert-workspace" aria-label="Concert music tools">
           {#if view.adding}<button

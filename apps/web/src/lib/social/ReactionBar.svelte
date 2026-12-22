@@ -21,7 +21,7 @@
   const answers: Record<ReactionResult, string> = {
     sent: '',
     'sign-in': '',
-    busy: 'That was a lot of love. Try again in a moment.',
+    busy: 'So much love right now. Try again in a moment.',
     off: 'The host has turned reactions off.',
     failed: 'That one did not get through.',
   };
@@ -55,7 +55,7 @@
     result = await send(room, emoji, id);
   }
   /** Every device puts the same reaction in the same place. */
-  const place = (id: string) => (parseInt(id.slice(0, 4), 16) || 0) % 88;
+  const place = (id: string) => (parseInt(id.slice(0, 4), 16) || 0) % 101;
 </script>
 
 {#if eligible}
@@ -70,7 +70,7 @@
           </button>{/each}
       </div>{/if}
     <div class="stage" aria-hidden="true">
-      {#each floating as reaction (reaction.id)}<span style:left={`${place(reaction.id)}%`}>
+      {#each floating as reaction (reaction.id)}<span style:--place={place(reaction.id) / 100}>
           {reaction.emoji}
         </span>{/each}
     </div>
@@ -122,6 +122,7 @@
   .stage span {
     position: absolute;
     top: 0;
+    left: calc(var(--place) * (100% - 1.4em));
     font-size: 26px;
     line-height: 1;
     animation: rise 2.6s ease-out both;
@@ -132,10 +133,10 @@
     border: 0;
   }
   .tv .stage {
-    height: calc(var(--tv-body) * 5);
+    height: calc(var(--tv-body) * 7);
   }
   .tv .stage span {
-    font-size: calc(var(--tv-body) * 2);
+    font-size: calc(var(--tv-body) * 3);
   }
   p {
     grid-column: 1 / -1;
@@ -148,6 +149,22 @@
   }
   a {
     text-decoration: underline;
+  }
+  /* A phone has no room beside the buttons, so they float through the whole row. */
+  @media (max-width: 650px) {
+    .reaction-bar:not(.tv) {
+      position: relative;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .buttons {
+      justify-content: space-between;
+    }
+    .reaction-bar:not(.tv) .stage {
+      position: absolute;
+      inset: 0;
+      height: auto;
+      pointer-events: none;
+    }
   }
   @keyframes rise {
     0% {

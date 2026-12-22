@@ -18,7 +18,13 @@ import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
 import { QuizHttp } from './quiz-http.ts';
 import { verifyTicket } from './tickets.ts';
-import { LIVE_SNAPSHOT_INTERVAL_MS, readRoomLead, roomStartLead } from './protocol.ts';
+import {
+  LIVE_SNAPSHOT_INTERVAL_MS,
+  ROOM_START_LEAD_MS,
+  readRoomLead,
+  roomStartLead,
+} from './protocol.ts';
+const LOST_STREAM_MS = 15000;
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(
     createHash('sha256').update(a).digest(),
@@ -93,12 +99,16 @@ export async function createServers(engine: Engine, commands: Commands, options:
   rooms.radioCatalog = () => engine.providers.radioCatalog();
   const roomClients = new Map<ServerResponse, string>();
   const roomLeads = new Map<ServerResponse, number | null>();
+  // Somebody who just lost the stream is most likely on the way back, and hears of a start later.
+  const lostStreams = new Map<string, number>();
   rooms.startLead = (room) =>
-    roomStartLead(
-      [...roomClients].flatMap(([client, code]) =>
-        code === room ? [roomLeads.get(client) ?? null] : [],
-      ),
-    );
+    Date.now() - (lostStreams.get(room) ?? 0) < LOST_STREAM_MS
+      ? ROOM_START_LEAD_MS
+      : roomStartLead(
+          [...roomClients].flatMap(([client, code]) =>
+            code === room ? [roomLeads.get(client) ?? null] : [],
+          ),
+        );
   const roomState = (code: string, joining = false) => ({
     ...rooms.snapshot(code),
     viewers: [...roomClients.values()].filter((value) => value === code).length + (joining ? 1 : 0),
@@ -293,6 +303,11 @@ export async function createServers(engine: Engine, commands: Commands, options:
         response.once('close', () => {
           eventClients.delete(response);
           eventGuilds.delete(response);
+          if (code) {
+            for (const [room, at] of lostStreams)
+              if (Date.now() - at >= LOST_STREAM_MS) lostStreams.delete(room);
+            lostStreams.set(code, Date.now());
+          }
           roomClients.delete(response);
           roomLeads.delete(response);
         });

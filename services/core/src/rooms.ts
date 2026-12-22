@@ -45,7 +45,7 @@ export class Rooms extends EventEmitter {
   radioCatalog: () => RadioCatalog = () => ({});
   /** How long a new video has to wait for the devices in this room. */
   startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
-  private endings = new Set<ReturnType<typeof setTimeout>>();
+  private endings = new Map<string, ReturnType<typeof setTimeout>>();
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
   private skipping = new Set<string>();
@@ -238,55 +238,64 @@ export class Rooms extends EventEmitter {
       )
       .all(this.now());
     await Promise.all(
-      rows.map(async (value) => {
+      rows.map((value) => {
         const room = JSON.parse(String(value.data)) as Saved;
         this.expectEnding(room);
-        if (
-          this.advancing.has(room.code) ||
-          !(
-            finished(room.state, room.updatedAt, this.now()) ||
-            prefetchDue(room.state, room.updatedAt, this.now())
-          )
-        )
-          return;
-        this.advancing.add(room.code);
-        const input = {
-          action: finished(room.state, room.updatedAt, this.now()) ? 'next' : 'radio-prefetch',
-          actorHash: room.ownerHash,
-          version: room.version,
-        };
-        try {
-          await this.control(room.code, input);
-        } catch {
-          // Failed radio lookup must not leave a finished track looping. CAS preserves newer commands.
-          if (!this.stopped)
-            try {
-              this.mutate(room.code, input);
-            } catch {
-              /* a newer command or closure won */
-            }
-        } finally {
-          this.advancing.delete(room.code);
-        }
+        return this.advance(room);
       }),
     );
+  }
+  private async advance(room: Saved) {
+    if (
+      this.advancing.has(room.code) ||
+      !(
+        finished(room.state, room.updatedAt, this.now()) ||
+        prefetchDue(room.state, room.updatedAt, this.now())
+      )
+    )
+      return;
+    this.advancing.add(room.code);
+    const input = {
+      action: finished(room.state, room.updatedAt, this.now()) ? 'next' : 'radio-prefetch',
+      actorHash: room.ownerHash,
+      version: room.version,
+    };
+    try {
+      await this.control(room.code, input);
+    } catch {
+      // Failed radio lookup must not leave a finished track looping. CAS preserves newer commands.
+      if (!this.stopped)
+        try {
+          this.mutate(room.code, input);
+        } catch {
+          /* a newer command or closure won */
+        }
+    } finally {
+      this.advancing.delete(room.code);
+    }
   }
   /** The regular check comes twice a second. A song that ends before the next one is timed. */
   private expectEnding(room: Saved) {
     const { current } = room.state;
+    if (!room.state.playing || this.endings.has(room.code)) return;
     if (!current || current.live || !current.duration) return;
     const left = (current.duration - this.position(room, this.now())) * 1000;
     if (left <= 0 || left >= ROOM_CHECK_MS) return;
     const ending = setTimeout(() => {
-      this.endings.delete(ending);
-      void this.tick().catch(() => {});
+      this.endings.delete(room.code);
+      try {
+        // Only this room, as it is now: it can have been paused or closed meanwhile.
+        void this.advance(this.load(room.code));
+      } catch {
+        /* The room is gone. */
+      }
     }, left + 5);
     ending.unref();
-    this.endings.add(ending);
+    this.endings.set(room.code, ending);
   }
   dispose() {
     this.stopped = true;
-    for (const ending of this.endings) clearTimeout(ending);
+    for (const ending of this.endings.values()) clearTimeout(ending);
     this.endings.clear();
     this.removeAllListeners();
   }

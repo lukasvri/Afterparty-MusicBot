@@ -1479,14 +1479,14 @@ export class Providers {
   }
   /**
    * A song that YouTube does not have can still be on Audius or SoundCloud. Anyone can upload
-   * there, so only the artist's own page counts. SoundCloud needs the slow extractor and is
+   * there, so the account must carry the artist's name, and Audius must have confirmed it. SoundCloud needs the slow extractor and is
    * asked for one song at a time, never for each song in a list.
    */
   private async matchElsewhere(song: CatalogSong, alone: boolean): Promise<Track | null> {
     const query = `${song.artists?.[0] ?? song.artist} ${catalogTitle(song.title)}`,
       artist = normalized(song.artists?.[0] ?? song.artist).replace(/ /g, '');
     for (const search of [
-      () => this.audius.search(query, 10),
+      () => this.audius.search(query, 10, undefined, true),
       ...(alone ? [() => this.soundcloud(`sc:${query}`, 5, 5)] : []),
     ]) {
       const found = (await search().catch(() => [])).find(

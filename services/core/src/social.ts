@@ -115,8 +115,8 @@ export class Social extends EventEmitter {
       reactionKey = key + ':' + playback.playbackKey;
     let token: string | undefined;
     if (input.action === 'join') {
-      this.budget('joins', 30);
-      this.budget(key + ':joins', 12);
+      this.budget('joins', 120);
+      this.budget(key + ':joins', 60);
       const payload = Buffer.from(
         JSON.stringify({ scope: key, id: randomUUID(), expires: now + 1800000 }),
       ).toString('base64url');

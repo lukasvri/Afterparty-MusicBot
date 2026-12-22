@@ -8,7 +8,7 @@ Create a browser room from the welcome screen, search for music and share its li
 
 The creator receives a private host credential. Keep it safe: a room code identifies the room, but does not grant host control. Normal shared links and QR codes contain the room code only.
 
-Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
+Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. A song the host moves stays where it was put. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
 
 Host credentials and preferences are saved locally. When browser storage is blocked, the current page keeps them in memory and offers a private recovery-link download. Keep that link to recover control after a reload. Invitation and recovery links contain private credentials; ordinary room links do not.
 
@@ -27,7 +27,7 @@ Early skips share an in-flight radio lookup instead of starting a duplicate sear
 A press on play, pause or next reaches Core in one request. A new video waits until everybody can hear its first
 second: every device tells the live stream how late its own player starts (`lead`, in milliseconds), and Core waits
 for the slowest one plus the time the news needs, between 0.6 and 1.5 seconds. One device without a measurement
-means the full time. A song that ends between Core's half-second checks is followed by a timer.
+means the full time, and so does a device that lost its stream in the last 15 seconds. A song that ends between Core's half-second checks is followed by a timer.
 
 ## Reactions
 

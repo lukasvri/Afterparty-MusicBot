@@ -1170,6 +1170,10 @@ test('votes order the queue only when the host wants it, and radio stays last', 
       'a new song waits last',
     );
     assert.equal(rooms.snapshot('TESTROOM').voteOrder, true);
+    // What the host places stays there, whatever the guests vote for.
+    act({ action: 'move', videoId: 'ddddddddddd', to: 0, actorHash: host });
+    assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }), 'dbca');
+    assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }, 'e'), 'dbac');
     assert(!JSON.stringify(rooms.snapshot('TESTROOM')).includes('b'.repeat(64)));
   } finally {
     rooms.dispose();
@@ -1185,6 +1189,44 @@ test('a start waits for the slowest device, and the full time for an unknown one
   assert.equal(roomStartLead([0]), 600);
   for (const value of [null, '', '-1', '1e3', '12345']) assert.equal(readRoomLead(value), null);
   assert.equal(readRoomLead('480'), 480);
+});
+
+test('many rooms ending together each move on once, with one timer each', async (t) => {
+  const store = new Store(':memory:');
+  const rooms = fixtureRadioOwner(new Rooms(store));
+  const codes = Array.from({ length: 12 }, (_, i) => `TESTRM${String(i).padStart(2, '0')}`);
+  try {
+    for (const [i, code] of codes.entries())
+      rooms.import({
+        code,
+        name: 'Test',
+        owner_hash: 'a'.repeat(64),
+        state: {
+          current: video,
+          queue: [{ ...video, id: 'bbbbbbbbbbb' }],
+          playing: true,
+          position: 59.95 - i * 0.02,
+          radio: false,
+        },
+        version: 1,
+        updated_at: Date.now(),
+        expires_at: Date.now() + 60000,
+      });
+    const ticks = t.mock.method(rooms, 'tick');
+    let moved = 0;
+    const all = new Promise<void>((resolve) => {
+      rooms.on('change', () => {
+        if (++moved === codes.length) resolve();
+      });
+    });
+    await rooms.tick();
+    await all;
+    assert.equal(ticks.mock.callCount(), 1);
+    for (const code of codes) assert.equal(rooms.snapshot(code).version, 2);
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
 });
 
 test('a song that ends between two checks is followed at once', async () => {

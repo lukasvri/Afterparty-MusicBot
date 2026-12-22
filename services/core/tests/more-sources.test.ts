@@ -6,6 +6,7 @@ import { OpenCatalog } from '../src/open-catalog.ts';
 import { listedSongs } from '../src/playlist-songs.ts';
 import { Providers } from '../src/providers.ts';
 import { favoriteRecording } from '../src/recommendation-ranking.ts';
+import { Recommendations } from '../src/recommendations.ts';
 import { SpotifyCatalog, spotifyRef } from '../src/spotify.ts';
 import { Store } from '../src/store.ts';
 import { publicTrack, type Track } from '../src/types.ts';
@@ -281,4 +282,31 @@ test('songs from a listener’s own Spotify list are matched without asking Spot
   }
   assert.equal(listedSongs(Array(201).fill(good)), null);
   assert.equal(listedSongs('x'), null);
+});
+
+test('radio still works when Deezer is gone, and does not ask again for every pick', async () => {
+  const store = new Store(':memory:');
+  const asked: string[] = [];
+  const open = {
+    similar: async () => {
+      asked.push('similar');
+      return [];
+    },
+    related: async (name: string) =>
+      name === 'Known DJ' ? { artist: name, related: ['Friend'] } : null,
+  } as unknown as OpenCatalog;
+  const gone = async () => new Response(null, { status: 403 });
+  const catalog = new Recommendations(store, gone, open);
+  try {
+    assert.deepEqual(await catalog.relatedPerformers(['Some Festival', 'Known DJ']), {
+      artist: 'Known DJ',
+      related: ['Friend'],
+    });
+    const seed = { ...audiusTrack(song)!, source: 'youtube' as const };
+    assert.deepEqual(await catalog.similar(seed), []);
+    assert.deepEqual(await catalog.similar(seed), []);
+    assert.equal(asked.length, 1);
+  } finally {
+    store.close();
+  }
 });

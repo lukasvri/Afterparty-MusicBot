@@ -32,6 +32,8 @@ export type RoomPlayback = {
   approvalRequired?: boolean;
   /** The songs with most votes play first. */
   voteOrder?: boolean;
+  /** Songs the host has placed. Votes move the others around them. */
+  placed?: string[];
   requests?: RoomVideo[];
   history?: RoomVideo[];
   votes?: Record<string, string[]>;
@@ -214,7 +216,11 @@ export function changeRoom(
   const sortByVotes = () => {
     if (!state.voteOrder) return;
     const rank = (track: RoomVideo) => (track.radio ? -1 : (state.votes?.[track.id]?.length ?? 0));
-    state.queue.sort((a, b) => rank(b) - rank(a));
+    const isPlaced = (track: RoomVideo) => state.placed?.includes(track.id) === true;
+    const others = state.queue
+      .filter((track) => !isPlaced(track))
+      .sort((a, b) => rank(b) - rank(a));
+    state.queue = state.queue.map((track) => (isPlaced(track) ? track : others.shift()!));
   };
   if (action === 'add' || action === 'play-video') {
     if (!valid(video))
@@ -281,6 +287,7 @@ export function changeRoom(
   else if (action === 'vote-order') {
     if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
     state.voteOrder = input.enabled;
+    delete state.placed;
     sortByVotes();
   } else if (action === 'radio' || action === 'approval') {
     if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
@@ -340,7 +347,10 @@ export function changeRoom(
         to = Number(input.to);
       if (!Number.isInteger(to) || to < 0 || to >= state.queue.length)
         throw new UserError('Invalid queue position.');
-      state.queue.splice(to, 0, state.queue.splice(from, 1)[0]);
+      const [moved] = state.queue.splice(from, 1);
+      state.queue.splice(to, 0, moved);
+      if (state.voteOrder)
+        state.placed = [...(state.placed ?? []).filter((id) => id !== moved.id), moved.id];
     }
   } else if (action === 'undo') {
     if (!state.undoQueue) throw new UserError('There is no queue change to undo.');
@@ -390,6 +400,8 @@ export function changeRoom(
     const retained = new Set([...state.queue, ...(state.undoQueue ?? [])].map((v) => v.id));
     for (const id of Object.keys(state.votes)) if (!retained.has(id)) delete state.votes[id];
   }
+  if (state.placed)
+    state.placed = state.placed.filter((id) => state.queue.some((track) => track.id === id));
   if (!state.playing) delete state.startsAt;
   else if (
     typeof input.now === 'number' &&

@@ -106,13 +106,22 @@ export class Audius {
   private tracks(value: unknown) {
     return (Array.isArray(value) ? value : []).flatMap((item) => audiusTrack(item) ?? []);
   }
-  async search(query: string, count: number, signal?: AbortSignal): Promise<Track[]> {
+  /** With `verified`, only from accounts that Audius itself has confirmed. */
+  async search(
+    query: string,
+    count: number,
+    signal?: AbortSignal,
+    verified = false,
+  ): Promise<Track[]> {
     const found = await this.read(
       'tracks/search',
       { query: query.slice(0, 200), limit: String(Math.min(20, count * 2)) },
       signal,
     );
-    return this.tracks(found).slice(0, count);
+    const items = Array.isArray(found) ? found : [];
+    return this.tracks(
+      verified ? items.filter((item) => object(object(item).user).is_verified === true) : items,
+    ).slice(0, count);
   }
   async resolve(link: string, limit: number): Promise<Track[]> {
     const page = audiusUrl(link);
