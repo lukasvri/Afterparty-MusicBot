@@ -7,12 +7,12 @@ import { writeWebsiteOutput, writeWebsiteConfig, localWebsiteConfig } from "./we
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "afterparty-native-output-"));
-  for (const path of ["drizzle", "private", "apps/web/.svelte-kit/v3-artifact", "apps/web/.svelte-kit/cloudflare/client", "apps/web/.svelte-kit/cloudflare/worker", "dist/client"])
+  for (const path of ["drizzle", "private", "apps/web/.svelte-kit/v3-artifact", "apps/web/.cloudflare/output/v1/workers/default/assets", "apps/web/.cloudflare/output/v1/workers/default/bundle", "dist/client"])
     mkdirSync(join(root, path), { recursive: true });
   writeFileSync(join(root, "apps/web/.svelte-kit/v3-artifact/index.js"), "export default {fetch(){return new Response('native')}};");
   writeFileSync(join(root, "apps/web/.svelte-kit/v3-artifact/README.md"), "review metadata");
-  writeFileSync(join(root, "apps/web/.svelte-kit/cloudflare/worker/index.js"), "unbundled private Worker source");
-  writeFileSync(join(root, "apps/web/.svelte-kit/cloudflare/client/app.js"), "native client fixture");
+  writeFileSync(join(root, "apps/web/.cloudflare/output/v1/workers/default/bundle/index.js"), "unbundled private Worker source");
+  writeFileSync(join(root, "apps/web/.cloudflare/output/v1/workers/default/assets/app.js"), "native client fixture");
   writeFileSync(join(root, "dist/client/stale.js"), "retired UI");
   writeFileSync(join(root, "private/hosting.local.json"), JSON.stringify({ d1: "DB", r2: null, project_id: "synthetic-private-project" }));
   for (const name of ["0000.sql", "0001.sql"]) writeFileSync(join(root, "drizzle", name), "-- synthetic migration\n");

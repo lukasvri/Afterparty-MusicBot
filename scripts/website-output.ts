@@ -13,7 +13,7 @@ export const localWebsiteConfig = {
 
 /** Package already-built native bytes using the signed installer's stable layout. */
 export function writeWebsiteOutput(root: string, options: { config?: typeof localWebsiteConfig; hostingConfigFile?: string; updatePanelAssets?: Record<string, string> } = {}) {
-  const bundle = resolve(root, "apps/web/.svelte-kit/v3-artifact"), assets = resolve(root, "apps/web/.svelte-kit/cloudflare/client");
+  const bundle = resolve(root, "apps/web/.svelte-kit/v3-artifact"), assets = resolve(root, "apps/web/.cloudflare/output/v1/workers/default/assets");
   if (!existsSync(resolve(bundle, "index.js")) || !existsSync(assets)) throw new Error("Build and bundle the native website before packaging.");
   const hosting = options.hostingConfigFile ?? (existsSync(resolve(root, ".openai/hosting.local.json")) ? ".openai/hosting.local.json" : ".openai/hosting.json");
   const hostingBytes = readFileSync(resolve(root, hosting));

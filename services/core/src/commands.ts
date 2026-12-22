@@ -158,7 +158,10 @@ export class Commands {
       input.queueRevision !== e.revision()
     )
       throw new UserError('The queue has changed. Refresh and try again.', 409);
-    if (['pause', 'resume', 'skip', 'enqueue', 'seek'].includes(action) && !e.connected)
+    if (
+      ['pause', 'resume', 'skip', 'next', 'jump', 'unskip', 'enqueue', 'seek'].includes(action) &&
+      !e.connected
+    )
       throw new UserError('Start the bot in a Discord voice channel first.', 409);
     switch (action) {
       case 'enqueue': {
@@ -189,6 +192,10 @@ export class Commands {
         break;
       case 'stop':
         e.stop();
+        break;
+      case 'restore-cleared':
+        if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
+        e.enqueue(e.cleared.slice(0, e.settings.playlistLimit).map(replayTrack));
         break;
       case 'disconnect':
         e.stop();

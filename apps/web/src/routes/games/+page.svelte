@@ -969,7 +969,7 @@
     max-width: 400px;
   }
   .entry-card button {
-    margin-top: 14px;
+    margin-top: 18px;
     justify-content: space-between;
   }
   .entry-card input {
@@ -1222,11 +1222,6 @@
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-  .toggle input {
-    width: 18px;
-    min-height: 18px;
-    accent-color: #ff263e;
   }
   .start-bar {
     display: flex;
@@ -1702,44 +1697,31 @@
     }
   }
   @media (min-width: 1200px) {
+    /* The same shape as the music page: a line across, then two equal cards. */
     .welcome {
       max-width: none;
-      min-height: calc(100svh - 380px);
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 34ch);
       column-gap: clamp(32px, 4vw, 100px);
-      align-content: center;
-      padding-block: 32px;
+      align-items: end;
+      padding-top: 0;
     }
     .welcome > h2 {
-      grid-column: 1;
-      grid-row: 1;
-      font-size: clamp(64px, 4.7vw, 140px);
+      margin: 0;
+      font-size: clamp(56px, 6.2vw, 184px);
     }
     .welcome .intro {
-      grid-column: 1;
-      grid-row: 2;
-      font-size: clamp(18px, 0.7vw, 26px);
+      font-size: clamp(17px, 1.1vw, 28px);
+      line-height: 1.55;
     }
-    .welcome .how-it-works {
-      grid-column: 1;
-      grid-row: 3;
-      flex-wrap: wrap;
-      font-size: clamp(12px, 0.5vw, 18px);
-    }
-    .welcome > .notice {
+    .welcome .how-it-works,
+    .welcome > .notice,
+    .entry-grid {
       grid-column: 1 / -1;
     }
     .entry-grid {
-      grid-column: 2;
-      grid-row: 1 / 4;
-      grid-template-columns: minmax(0, 1fr);
-      align-self: center;
-      justify-self: end;
-      width: 100%;
-      max-width: 800px;
-      margin: 0;
-      gap: 18px;
+      max-width: none;
+      margin-top: clamp(28px, 3vw, 64px);
     }
     .entry-card h2 {
       font-size: var(--panel-title);
@@ -1758,7 +1740,7 @@
       gap: 32px;
     }
     .welcome {
-      padding-top: 15px;
+      padding-top: 0;
     }
     .welcome > h2 {
       font-size: clamp(48px, 9vw, 72px);

@@ -209,6 +209,86 @@ for (const [width, height] of [
   });
 }
 
+test('a manager can read every queued title beside its buttons, and the status tells the truth', async () => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    let playing = true,
+      current: ReturnType<typeof track> | null = track('current0001', 'Together after midnight');
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith('/api/')) return route.continue();
+      if (url.pathname === '/api/discord/queue')
+        return route.fulfill({
+          json: {
+            canManage: true,
+            state: {
+              revision: 'synthetic-queue',
+              queue: [
+                track('queued00001', 'A long shared concert title that must remain readable'),
+              ],
+              voteCounts: { queued00001: 12 },
+              requests: [],
+              skipVotes: 0,
+            },
+          },
+        });
+      if (url.pathname === '/api/discord')
+        return route.fulfill({
+          json: {
+            state: {
+              guildId,
+              guildName: 'Synthetic stage',
+              ready: true,
+              connected: true,
+              playing,
+              position: 20,
+              volume: 60,
+              current,
+              queue: [],
+              queueRevision: 'synthetic-transport',
+              lastSeen: Date.now(),
+              online: true,
+              playbackKey: current ? 'synthetic-playback' : null,
+            },
+          },
+        });
+      return route.fulfill({ json: { authenticated: false, guilds: [] } });
+    });
+    const url = `${origin}/discord?guildId=${guildId}`;
+    await page.goto(url);
+    await page.getByText('Live in Discord', { exact: true }).waitFor();
+    const row = page.locator('.concert-queue ol li');
+    await row.getByRole('button', { name: /^Remove / }).waitFor();
+    for (const width of [1440, 1280, 1000, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const layout = await row.evaluate((item) => ({
+        title: item.querySelector('.track-info')!.getBoundingClientRect().width,
+        inside: item.scrollWidth <= item.clientWidth,
+      }));
+      assert(
+        layout.title >= (width === 320 ? 120 : 150) && layout.inside,
+        JSON.stringify({ width, ...layout }),
+      );
+    }
+    playing = false;
+    await page.goto(url);
+    await page.getByText('Paused in Discord', { exact: true }).waitFor();
+    // Private Discord music keeps the bot connected without a shared concert.
+    current = null;
+    await page.goto(url);
+    await page.getByText('Ready in Discord', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Live in Discord', { exact: true }).count(), 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 for (const width of [1440, 390])
   test(`concert search and lazy library additions without duplicate transport at ${width}px`, async () => {
     const manifest = JSON.parse(

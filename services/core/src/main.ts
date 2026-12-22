@@ -15,6 +15,7 @@ import { Publisher } from './publisher.ts';
 import { Guilds } from './guilds.ts';
 import { DiscordOAuth } from './oauth.ts';
 import { Metrics } from './metrics.ts';
+import { networkReachable } from './network.ts';
 const env = process.env,
   shadow = env.CORE_MODE === 'shadow',
   root = env.DATA_DIR ?? './data',
@@ -56,6 +57,7 @@ async function ensure(id: string) {
     const own = id === defaultId;
     const data = own ? store : new Store(join(root, 'guilds', id, 'core.sqlite'));
     const player = own ? engine : new Engine(data, new Providers(data), new DiscordSink());
+    player.online = networkReachable;
     const controls = own ? commands : new Commands(player);
     const bot = new DiscordBot(
       player,
@@ -118,6 +120,9 @@ client.on(Events.InteractionCreate, (i) => {
 client.on(Events.VoiceStateUpdate, (before, after) =>
   guilds.sessions.get(after.guild.id)?.bot.voiceState(before, after),
 );
+client.on(Events.ShardReconnecting, () => {
+  for (const s of guilds.sessions.values()) s.bot.gatewayLost();
+});
 client.on(Events.GuildCreate, (g) => {
   void ensure(g.id).catch(() => console.warn('En Discord-server kunne ikke startes.'));
 });

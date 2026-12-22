@@ -7,7 +7,8 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('../..', import.meta.url)) } },
   plugins: [
     sveltekit({
-      adapter: adapter(),
+      // Keep existing local databases where earlier versions stored them.
+      adapter: adapter({ persistState: { path: '.wrangler/state' } }),
       appDir: 'afterparty-app',
       files: { assets: '../../public' },
       csrf: { trustedOrigins: [] },

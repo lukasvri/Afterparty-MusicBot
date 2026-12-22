@@ -4,9 +4,10 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   type Message,
 } from 'discord.js';
-import { UserError } from './types.ts';
+import { UserError, type Track } from './types.ts';
 import type { DiscordBot } from './discord.ts';
 import { concertLink } from './concert-links.ts';
 import { numericSettingBounds } from './settings.ts';
@@ -22,12 +23,15 @@ export function progressBar(position: number, duration: number) {
 /** Upload noise that says nothing about the song itself. */
 const noise =
   /\s*[([](?:official\s*)?(?:music\s*)?(?:video|audio|visuali[sz]er|lyrics?(?:\s*video)?|hd|hq|4k|remastered(?:\s*\d{4})?)[)\]]/gi;
+/** Shortens text for Discord without leaving half an emoji at the end. */
+export const cut = (text: string, max: number) =>
+  text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 /** Markdown-safe single line, bounded for embed fields. Song titles drop upload noise. */
 export function plain(text: string, max = 80, song = true) {
   let line = String(text ?? '');
   if (song) line = line.replace(noise, '').replace(/\[.*?\]/g, '');
   line = line.replace(/\s+/g, ' ').trim();
-  const short = line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
+  const short = line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
   return short.replace(/([\\*_`~|[\]])/g, '\\$1');
 }
 const trackUrl = (track: { source?: string; url?: string; id: string }) =>
@@ -49,23 +53,43 @@ export function playerEmbed(bot: DiscordBot) {
     track = state.current,
     queue: QueueEntry[] = bot.engine.queue ?? [];
   const embed = new EmbedBuilder();
+  if (!track && bot.engine.suspended)
+    return embed
+      .setColor(brand.loading)
+      .setAuthor({ name: 'Afterparty' })
+      .setTitle('Voice connection lost')
+      .setDescription(
+        'The music continues where it stopped when the bot is back, or when you use `/play`. Use `/stop` to end it.',
+      );
+  const last = bot.engine.historyEntries?.at(-1);
   if (!track)
     return embed
       .setColor(brand.idle)
       .setAuthor({ name: 'Afterparty' })
       .setTitle('Playback finished')
       .setDescription(
-        bot.engine.lastError
-          ? 'Could not play this track. Try another one with `/play`.'
-          : 'The queue is empty. Add something with `/play`.',
+        [
+          last ? `Last song: **${plain(last.title, 100)}**` : '',
+          bot.engine.lastError ? 'Could not play the latest track.' : '',
+          !queue.length && bot.engine.cleared?.length
+            ? 'The stopped songs can be brought back until something else plays.'
+            : '',
+          queue.length
+            ? `${queueSummary(queue)} waiting. Press **Continue** or use \`/play\`.`
+            : `The queue is empty. Add something with \`/play\`.`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
       );
-  const status = bot.engine.loading
-    ? 'Loading'
-    : state.buffering
-      ? 'Buffering'
-      : state.playing
-        ? 'Now playing'
-        : 'Paused';
+  const status = bot.engine.waitingForNetwork
+    ? 'Waiting for the network'
+    : bot.engine.loading
+      ? 'Loading'
+      : state.buffering
+        ? 'Buffering'
+        : state.playing
+          ? 'Now playing'
+          : 'Paused';
   embed
     .setColor(
       bot.engine.loading || state.buffering
@@ -114,14 +138,64 @@ export function playerEmbed(bot: DiscordBot) {
     .setFooter({ text: `Afterparty · ${sourceName(track)}` })
     .setThumbnail(track.image || null);
 }
+/** The page that really exists for a requested one, since the queue changes underneath. */
+function queuePage(length: number, page: number, size: number) {
+  const { min, max } = numericSettingBounds.defaultQueuePageSize,
+    pageSize = Math.max(min, Math.min(max, Math.floor(size) || 10)),
+    pages = Math.max(1, Math.ceil(length / pageSize));
+  return { pageSize, pages, current: Math.max(1, Math.min(pages, Math.floor(page) || 1)) };
+}
+/** Page buttons and removal for the private queue view. */
+export function queueComponents(bot: DiscordBot, page = 1, size = 10) {
+  const queue: Track[] = bot.engine.queue ?? [],
+    { pageSize, pages, current } = queuePage(queue.length, page, size),
+    first = (current - 1) * pageSize,
+    songs = queue.slice(first, first + pageSize);
+  const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
+  // Discord allows 25 choices in one menu. Without a voice connection nothing can be removed.
+  for (let from = 0; bot.engine.connected && from < songs.length; from += 25)
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`krutt:queue-remove:${current}:${pageSize}:${from}`)
+          .setPlaceholder(
+            from ? `Remove song ${first + from + 1} or later` : 'Remove a song from the queue',
+          )
+          .addOptions(
+            songs.slice(from, from + 25).map((song, i) => ({
+              label: cut(`${first + from + i + 1}. ${song.title}`, 100),
+              description: cut(song.artist ?? '', 100) || undefined,
+              value: song.entryId,
+            })),
+          ),
+      ),
+    );
+  if (pages > 1)
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`krutt:queue-page:${current - 1}:${pageSize}`)
+          .setLabel('Previous')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(current === 1),
+        new ButtonBuilder()
+          .setCustomId(`krutt:queue-page:${current + 1}:${pageSize}`)
+          .setLabel('Next')
+          .setStyle(ButtonStyle.Secondary)
+          .setDisabled(current === pages),
+      ),
+    );
+  return rows;
+}
+export const queueView = (bot: DiscordBot, page = 1, size = 10) => ({
+  embeds: [queueEmbed(bot, page, size)],
+  components: queueComponents(bot, page, size),
+});
 /** A readable page of the queue for /queue and the Queue button. */
 export function queueEmbed(bot: DiscordBot, page = 1, size = 10) {
   const e = bot.engine,
     queue: QueueEntry[] = e.queue ?? [],
-    { min, max } = numericSettingBounds.defaultQueuePageSize,
-    pageSize = Math.max(min, Math.min(max, Math.floor(size) || 10)),
-    pages = Math.max(1, Math.ceil(queue.length / pageSize)),
-    current = Math.max(1, Math.min(pages, Math.floor(page) || 1));
+    { pageSize, pages, current } = queuePage(queue.length, page, size);
   const embed = new EmbedBuilder().setColor(brand.red).setAuthor({ name: 'Afterparty · Queue' });
   const playing = e.current;
   const lines = queue.slice((current - 1) * pageSize, current * pageSize).map((t, i) => {
@@ -164,7 +238,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Play',
         value:
-          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.',
+          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.',
       },
       {
         name: 'Control',
@@ -174,7 +248,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Queue and library',
         value:
-          '`/queue` `/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
+          '`/queue` shows the songs and removes the one you choose.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
       },
       {
         name: 'Concerts',
@@ -225,6 +299,9 @@ const icons: Record<string, string> = {
   loop: '🔁',
   shuffle: '🔀',
   favorite: '⭐',
+  again: '🔁',
+  continue: '▶️',
+  restore: '↩️',
 };
 const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
   new ButtonBuilder()
@@ -255,6 +332,23 @@ export function playerComponents(bot: DiscordBot) {
       new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
     );
   return [playback, extras];
+}
+/** One way back into the music from the finished card. */
+export function finishedComponents(bot: DiscordBot) {
+  const cleared = bot.engine.cleared?.length ?? 0;
+  if (cleared && !bot.engine.suspended && !bot.engine.queue.length)
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`),
+      ),
+    ];
+  const waiting = bot.engine.queue.length > 0;
+  if (bot.engine.suspended || (!waiting && !bot.engine.historyEntries?.length)) return [];
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      waiting ? control('continue', 'Continue') : control('again', 'Play again'),
+    ),
+  ];
 }
 /** Secondary actions are private to the person opening the menu. */
 export function playerMoreComponents(bot: DiscordBot) {
@@ -291,9 +385,25 @@ export class PlayerMessage {
   }
   private notice = '';
   private noticeUntil = 0;
+  private noticeKind = '';
+  /** A short public line above the player. An empty text takes away a line of the same kind. */
+  tell(text: string, kind: 'failure' | 'vote' | 'empty', ms = 30000): Promise<unknown> {
+    if (!text && this.noticeKind !== kind) return Promise.resolve();
+    this.noticeKind = text && kind;
+    this.notice = text;
+    this.noticeUntil = text ? Date.now() + ms : 0;
+    return this.update(true).catch(() => {});
+  }
   async confirmQueue(count: number, concert: boolean): Promise<void> {
-    this.notice = `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
+    const { lastAdded: song, queue } = this.bot.engine;
+    // The card already shows a song that starts at once, so only a waiting one has a number.
+    const place = song ? queue.findIndex((t) => t.entryId === song.entryId) + 1 : 0;
+    this.notice =
+      count === 1 && song
+        ? `✓ Added **${plain(song.title, 100) || 'Untitled track'}**${place ? ` · number ${place} in the queue` : ''}.`
+        : `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
     this.noticeUntil = Date.now() + 15000;
+    this.noticeKind = '';
     await this.update(true, true);
   }
   update(force = false, bringToBottom = false): Promise<void> {
@@ -344,7 +454,7 @@ export class PlayerMessage {
         const payload = {
           content: Date.now() < this.noticeUntil ? this.notice : '',
           embeds: [playerEmbed(bot)],
-          components: bot.engine.current ? playerComponents(bot) : [],
+          components: bot.engine.current ? playerComponents(bot) : finishedComponents(bot),
           allowedMentions: { parse: [] as never[] },
         };
         const fingerprint = JSON.stringify(payload);

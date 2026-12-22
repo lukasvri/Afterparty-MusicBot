@@ -98,4 +98,14 @@
       max-width: none;
     }
   }
+  @media (max-width: 650px) {
+    .page-actions,
+    .page-actions :global(.room-actions) {
+      width: 100%;
+      gap: 8px;
+    }
+    .page-actions :global(.button) {
+      flex: 1 1 auto;
+    }
+  }
 </style>

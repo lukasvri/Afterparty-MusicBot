@@ -116,7 +116,7 @@ export const settingGroups: readonly SettingGroup[] = [
         key: 'leaveIfNoListeners',
         label: 'Leave when no listeners remain',
         toggle: true,
-        help: 'Disconnect when everyone else leaves the voice channel.',
+        help: 'Pause when everyone else leaves the voice channel, and disconnect after one minute.',
       },
       {
         key: 'turnDownVolumeWhenPeopleSpeak',

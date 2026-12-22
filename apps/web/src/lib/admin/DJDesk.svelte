@@ -374,9 +374,6 @@
     line-height: 1.5;
   }
   .radio input {
-    width: 18px;
-    height: 18px;
-    accent-color: #ff4058;
     flex: 0 0 auto;
   }
   .actions,

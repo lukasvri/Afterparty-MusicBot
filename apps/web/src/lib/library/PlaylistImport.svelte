@@ -357,13 +357,6 @@
     min-height: 44px;
     cursor: pointer;
   }
-  .track input {
-    accent-color: var(--red);
-    flex-shrink: 0;
-    width: 22px;
-    height: 22px;
-    min-height: 22px;
-  }
   .track span {
     min-width: 0;
   }

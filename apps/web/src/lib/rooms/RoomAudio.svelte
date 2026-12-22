@@ -666,6 +666,13 @@
           )
         : shouldCorrect(localPosition, player.getCurrentTime(), now, correctedAt, force, syncMode))
     ) {
+      // The viewer may have scrubbed since the last position sample. Share that
+      // jump before treating it as drift. A forced sync follows the room instead.
+      const scrub = force ? null : native.time(observation());
+      if (scrub) {
+        void nativeIntent(scrub);
+        return;
+      }
       // seekTo starts playback from a cued state. Re-cue a paused target so a
       // clock correction never masquerades as a deliberate native Play action.
       if (!audible && player.getPlayerState() !== 2) {
@@ -927,8 +934,10 @@
           referrerpolicy="no-referrer"
           onerror={() => (brokenCover = cover)}
         />
+        <img class="cover" src={cover} alt="" decoding="async" referrerpolicy="no-referrer" />
+      {:else}
+        <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
       {/if}
-      <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
       <button class="button primary" onclick={activate} disabled={loading}>
         <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
       </button>
@@ -1085,6 +1094,14 @@
     /* Dark enough for the text above it, whatever the cover looks like. */
     filter: blur(28px) brightness(0.28);
     transform: scale(1.15);
+  }
+  .audio-prompt > .cover {
+    width: min(44%, 560px);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border: 1px solid #ffffff1f;
+    border-radius: var(--radius);
+    box-shadow: 0 12px 40px #0009;
   }
   .player-status {
     display: flex;

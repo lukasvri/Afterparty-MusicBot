@@ -278,13 +278,6 @@
     align-items: flex-start;
     gap: 12px;
   }
-  .statements input {
-    width: 20px;
-    min-height: 20px;
-    flex: 0 0 20px;
-    margin-top: 2px;
-    accent-color: #ff263e;
-  }
   .help {
     font-size: 13px;
   }
