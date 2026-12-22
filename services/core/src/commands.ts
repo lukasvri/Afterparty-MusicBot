@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConcertQueue } from './concert-queue.ts';
-import { Engine } from './engine.ts';
+import { Engine, playAgain } from './engine.ts';
+import { startTime } from './places.ts';
 import { youtubeId } from './providers.ts';
 import { UserError, type Track, type Settings, type SavedQueue } from './types.ts';
 import { validSettingValue } from './settings.ts';
@@ -27,7 +28,7 @@ const REVISION_ACTIONS = new Set([
 function replayTrack(track: Track): Track {
   // Restoring history or a saved queue is an explicit selection, so automatic
   // radio exclusions must not discard the chosen recording later in the queue.
-  const selected = { ...track, entryId: randomUUID(), radio: false };
+  const selected = { ...playAgain(track), radio: false };
   delete selected.radioRelatedTo;
   return selected;
 }
@@ -81,6 +82,10 @@ export class Commands {
     };
     if (startup) e.on('state', abortStopped);
     let prime: (() => void) | undefined;
+    let missing = 0,
+      unchecked = 0;
+    let open!: (first?: Track) => void;
+    const opening = new Promise<Track | undefined>((resolve) => (open = resolve));
     const found = e.providers
       .resolve(
         query,
@@ -90,22 +95,48 @@ export class Commands {
             }
           : undefined,
         startup?.signal,
+        {
+          first: open,
+          skipped: (without, untried) => {
+            missing = without;
+            unchecked = untried;
+          },
+        },
       )
+      .finally(() => open())
       .then(
         (tracks) => ({ tracks }),
         (error) => ({ error }),
       );
-    this.pendingAdds++;
+    e.addsOnTheirWay = ++this.pendingAdds;
     const result = this.enqueueTail
       .catch(() => {})
       .then(async () => {
-        const outcome = await found;
-        if ('error' in outcome) throw outcome.error;
-        const tracks = outcome.tracks.map((t) => ({
+        const own = (t: Track): Track => ({
           ...t,
           requestedBy: author,
           concert: options.concert === true,
-        }));
+        });
+        // Matching a long list takes a while. Its first song can already play meanwhile.
+        const first = await opening;
+        let started = false;
+        if (
+          first &&
+          !options.shuffle &&
+          !options.moderated &&
+          !options.concert &&
+          epoch === e.queueGeneration &&
+          e.connected &&
+          !e.current &&
+          !e.queue.length
+        )
+          started = e.enqueue([own(first)]) > 0;
+        e.listOnItsWay = started;
+        const outcome = await found.finally(() => (e.listOnItsWay = false));
+        if ('error' in outcome) throw outcome.error;
+        const tracks = outcome.tracks.slice(started ? 1 : 0).map(own);
+        const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
+        if (start && !tracks[0].live && start < tracks[0].duration) tracks[0].offset = start;
         if (
           options.concert &&
           (!tracks.length || tracks.some((t) => t.source !== 'youtube' || !t.embeddable))
@@ -120,10 +151,18 @@ export class Commands {
             const j = Math.floor(Math.random() * (i + 1));
             [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
           }
-        const count =
-          options.moderated && this.concertQueue.request(tracks)
-            ? tracks.length
-            : e.enqueue(tracks, options.next, options.immediate, prime);
+        let count: number;
+        if (started) {
+          // Every other song can be the first one again, under another link.
+          const others = tracks.filter((t) => t.id !== first!.id);
+          count = 1 + (others.length ? e.enqueue(others) : 0);
+        } else
+          count =
+            options.moderated && this.concertQueue.request(tracks)
+              ? tracks.length
+              : e.enqueue(tracks, options.next, options.immediate, prime);
+        e.lastMissing = missing;
+        e.lastUnchecked = unchecked;
         this.note(
           options.concert ? 'Added a concert to Discord and Afterparty' : 'Added music to Discord',
         );
@@ -134,7 +173,7 @@ export class Commands {
       return await result;
     } finally {
       if (startup) e.off('state', abortStopped);
-      this.pendingAdds--;
+      e.addsOnTheirWay = --this.pendingAdds;
     }
   }
   /** Stops the music at a moment that also holds when the bot restarts before it. */
@@ -224,7 +263,12 @@ export class Commands {
         break;
       case 'restore-cleared':
         if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
-        e.enqueue(e.cleared.slice(0, e.settings.playlistLimit).map(replayTrack));
+        e.enqueue(
+          // Undoing a stop returns to the same place in the song.
+          e.cleared
+            .slice(0, e.settings.playlistLimit)
+            .map((track) => ({ ...replayTrack(track), offset: track.offset })),
+        );
         break;
       case 'disconnect':
         this.cancelSleep();
@@ -241,7 +285,7 @@ export class Commands {
         if (scope !== 'admin' || !this.diagnostic) throw new UserError('Access denied.', 403);
         return this.diagnostic();
       case 'replay':
-        await e.seek(e.current?.offset ?? 0);
+        await e.seek(0);
         break;
       case 'unskip': {
         const previous = e.stepBack();

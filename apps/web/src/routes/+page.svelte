@@ -6,6 +6,7 @@
   import TvModeActions from '#lib/ui/TvModeActions.svelte';
   import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import Ambience from '#lib/ui/Ambience.svelte';
 
   import { onMount, tick as afterRender, type Snippet } from 'svelte';
   import { page } from '$app/state';
@@ -20,6 +21,7 @@
   import SongProgress from '#lib/rooms/SongProgress.svelte';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import { time } from '../../../../lib/types.ts';
+  import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
@@ -90,7 +92,7 @@
     void view.room;
     void view.receivedAt;
     void view.connection;
-    return client?.playback() ?? { position: 0, playing: false, stale: false };
+    return client?.playback() ?? { position: 0, playing: false, stale: false, startsIn: 0 };
   });
   onMount(() => {
     let answered = false;
@@ -155,6 +157,24 @@
       rememberRoom();
     }
   }
+  // A set chosen on the front page that could not be added to its new room yet.
+  let waiting = $state<{ set: ConcertRecording; code: string }>();
+  const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
+  async function startSet(set: ConcertRecording) {
+    if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
+    panel = 'queue';
+    rememberRoom();
+    await addSet(set);
+  }
+  async function addSet(set: ConcertRecording) {
+    waiting = undefined;
+    const code = view.room?.code;
+    try {
+      await addTracks([set.videoId]);
+    } catch {
+      if (code && view.room?.code === code) waiting = { set, code };
+    }
+  }
   function rememberRoom() {
     if (!view.room) return;
     directory = false;
@@ -190,6 +210,7 @@
   }
   function leave() {
     opening = false;
+    waiting = undefined;
     welcomeScene = true;
     tv = false;
     client?.leave();
@@ -258,6 +279,7 @@
     },
   ]}
 >
+  {#if room?.current && !directory}<Ambience image={room.current.image} />{/if}
   <AppHeader
     active={directory ? 'rooms' : 'music'}
     roomCode={room?.code}
@@ -299,9 +321,13 @@
           <div class="welcome-hero">
             <div class="welcome-copy">
               <p class="welcome-statement">
-                Good music needs<br />good company<span class="red">.</span>
+                Good music needs <span class="together">good company</span><span class="red">
+                  .
+                </span>
               </p>
-              <p class="intro">Play music and video together. One room, one shared soundtrack.</p>
+              <p class="intro">
+                Play music and video together. One room, one shared soundtrack. No account needed.
+              </p>
             </div>
             <div class="welcome-stage">
               {#if welcomeScene}{@render scenery('welcome')}{/if}
@@ -362,12 +388,19 @@
                 </button>
               </form>
             </div>
+            <div class="welcome-shelf">
+              {#if welcomeScene}
+                {#await import('#lib/library/FestivalShelf.svelte') then { default: FestivalShelf }}
+                  <FestivalShelf
+                    busy={!client || view.busy || view.connection === 'connecting'}
+                    onStart={startSet}
+                  />
+                {:catch}
+                  <!-- The forms above work without it. -->
+                {/await}
+              {/if}
+            </div>
           </div>
-          <ul class="welcome-foot" aria-label="Why Afterparty">
-            <li><Icon name="check" size={14} />You choose who joins</li>
-            <li><Icon name="check" size={14} />Shared in real time</li>
-            <li><Icon name="check" size={14} />No account needed</li>
-          </ul>
         </section>
       {:else if room}
         {#snippet roomPageActions()}
@@ -383,18 +416,18 @@
             />
             <button class="button secondary" onclick={leave}>
               <span>Leave <span class="phone-hidden">room</span></span>
-            </button><button
-              class="button primary invite"
-              aria-expanded={invitationExpanded || tv}
-              aria-controls="room-invitation"
-              onclick={() => (invitationExpanded = !invitationExpanded)}
-            >
-              <Icon name="link" /><span>Invite <span class="phone-hidden">friends</span></span><span
-                class="room-code phone-hidden"
+            </button>{#if !tv}<button
+                class="button primary invite"
+                aria-expanded={invitationExpanded}
+                aria-controls="room-invitation"
+                onclick={() => (invitationExpanded = !invitationExpanded)}
               >
-                {room.code}
-              </span>
-            </button>
+                <Icon name="link" /><span>
+                  Invite <span class="phone-hidden">friends</span>
+                </span><span class="room-code phone-hidden">
+                  {room.code}
+                </span>
+              </button>{/if}
           </div>
         {/snippet}
         <div class="room-heading">
@@ -642,6 +675,7 @@
                   footer={transportFooter}
                   position={target.position}
                   playing={target.playing}
+                  clock={() => client?.playback() ?? target}
                   canControl={room.isHost && view.connection === 'connected'}
                   controlBusy={view.busy}
                   onIntent={async (intent) => {
@@ -783,7 +817,20 @@
           </div>
         </div>
       {/if}
-      {#if view.error}<div class="error-message" role="alert">
+      {#if waitingSet && room && view.connection === 'connected'}<div
+          class="error-message"
+          role="alert"
+        >
+          <span>{waitingSet.artist} could not be added yet. {view.error}</span><button
+            class="button secondary"
+            disabled={view.busy || importing}
+            onclick={() => waitingSet && void addSet(waitingSet)}
+          >
+            Add the set again
+          </button><button class="button secondary" onclick={() => (waiting = undefined)}>
+            Dismiss
+          </button>
+        </div>{:else if view.error}<div class="error-message" role="alert">
           <span>{view.error}</span>{#if room}<button
               class="button secondary"
               onclick={() => {
@@ -857,9 +904,9 @@
   /* The forms and the stage share one row, so their edges line up. */
   .welcome-hero {
     display: grid;
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
     column-gap: 24px;
-    row-gap: clamp(28px, 3vw, 64px);
+    row-gap: clamp(24px, 2.2vw, 56px);
   }
   .welcome-copy {
     grid-column: 1 / -1;
@@ -870,13 +917,16 @@
     gap: 20px 48px;
   }
   .welcome-statement {
-    font-size: clamp(56px, 6.2vw, 184px);
+    font-size: clamp(52px, 4.9vw, 150px);
     font-weight: 750;
     line-height: 1.02;
     letter-spacing: -0.065em;
   }
+  .together {
+    white-space: nowrap;
+  }
   .welcome .intro {
-    max-width: 24ch;
+    max-width: none;
     font-size: clamp(17px, 1.25vw, 30px);
     line-height: 1.55;
   }
@@ -932,41 +982,17 @@
     line-height: 1.5;
     min-height: 36px;
   }
-  .welcome-foot {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 28px 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .welcome-foot li {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--muted);
-    font-size: clamp(12px, 0.55vw, 16px);
-    font-weight: 600;
-    letter-spacing: normal;
-  }
-  .welcome-foot li :global(svg) {
-    color: var(--red);
-  }
-  /* On a wide screen the picture would otherwise stretch the forms far past their content. */
-  @media (min-width: 1600px) {
-    .welcome-hero {
-      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    }
+  .welcome-shelf {
+    grid-column: 1 / -1;
+    min-width: 0;
+    padding-top: clamp(8px, 0.6vw, 20px);
   }
   @media (max-width: 1100px) {
     .welcome-hero {
       grid-template-columns: minmax(0, 1fr);
     }
     .welcome-stage {
-      grid-row: 3;
+      grid-row: 4;
     }
   }
   @media (max-width: 650px) {
@@ -991,17 +1017,12 @@
     .room-forms > form + form .button {
       margin-top: 18px;
     }
-    .welcome-foot {
-      gap: 8px;
-    }
-    .welcome-foot li {
-      padding: 6px 12px;
-    }
   }
   .next-track {
     flex-shrink: 0;
   }
   .app-shell {
+    isolation: isolate;
     background: var(--app-background);
   }
   .workspace {
@@ -1172,14 +1193,26 @@
   }
   .player-extras :global(.room-social) {
     margin: 0;
-    padding: 18px 20px;
+    padding: 14px 20px;
     border: 0;
     border-top: 1px solid var(--line);
     border-radius: 0;
     background: transparent;
   }
+  .player-extras :global(.social-heading) {
+    padding: 0;
+  }
+  .player-extras :global(.social-heading p) {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .player-extras :global(.social-body) {
+    padding: 18px 0 6px;
+  }
   .player-extras :global(.social-heading h2) {
-    font-size: 16px;
+    margin: 0 0 2px;
+    font-size: 14px;
+    letter-spacing: normal;
   }
   .player-extras :global(.social-heading .eyebrow) {
     display: none;
@@ -1196,6 +1229,16 @@
   .now-playing:has(:global(.fullscreen-fallback)) {
     z-index: 1000;
   }
+  /* A TV shows the music. The settings are one press away, outside TV mode. */
+  .tv-mode {
+    --tv-control-space: clamp(262px, 13.65vw, 524px);
+  }
+  .tv-mode :global(.player-status) {
+    background: transparent;
+    padding-inline: 0;
+  }
+  .tv-mode :global(.local-sync),
+  .tv-mode :global(.control-scope),
   .tv-mode .room-side,
   .tv-mode .player-extras,
   .tv-mode .room-settings-empty {

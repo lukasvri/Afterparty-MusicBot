@@ -196,7 +196,7 @@ Useful commands:
 | --- | --- |
 | `/play` | Add ordinary Discord music |
 | `/concert url` | Add a public concert video |
-| `/queue` | View the queue, turn pages and remove a song |
+| `/queue` | View the queue, turn pages, and play a song next or remove it |
 | `/now-playing` | Bring up the player |
 | `/favorites` | Manage favorites |
 | `/help` | Show the bot's help |

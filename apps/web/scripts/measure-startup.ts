@@ -117,8 +117,16 @@ try {
               );
           });
       await page.waitForLoadState('networkidle');
+      // The front page shows the covers of its eight festival sets, and nothing else from outside.
+      const covers = blockedProviderRequests.filter((url) =>
+        /^https:\/\/i\.ytimg\.com\/vi\/[\w-]{11}\/mqdefault\.jpg$/.test(url),
+      );
+      assert(
+        covers.length <= (scenario === 'welcome' ? 8 : 0),
+        `${covers.length} covers on ${scenario}`,
+      );
       assert.deepEqual(
-        blockedProviderRequests,
+        blockedProviderRequests.filter((url) => !covers.includes(url)),
         scenario === 'playing-room' ? ['https://www.youtube.com/iframe_api'] : [],
         'Only a room with a current video attempts the official player API; all external requests remain blocked',
       );

@@ -73,6 +73,24 @@ export function createPlayerIntent() {
     playing: boolean;
     kind: 'load' | 'cue' | 'seek';
   } | null = null;
+  /** Where our own seek took the player from and to, until the player has settled there. */
+  let move: { from: number; to: number; at: number; playing: boolean } | null = null;
+  /** A position that is neither the old nor the new one belongs to a person. */
+  const elsewhere = (value: Observation) => {
+    if (!move || !value.gesture || ![1, 2, 3].includes(value.state)) return false;
+    const passed = move.playing ? Math.max(0, value.now - move.at) / 1000 : 0,
+      near = (place: number) =>
+        value.position > place - POSITION_ACK_TOLERANCE &&
+        value.position < place + passed + POSITION_ACK_TOLERANCE;
+    return !near(move.from) && !near(move.to);
+  };
+  const scrubbed = (value: Observation): PlayerIntent => {
+    expectedPosition = null;
+    positionUntil = 0;
+    move = null;
+    sample = { position: value.position, at: value.now, state: value.state };
+    return { action: 'seek', position: value.position };
+  };
   const reset = (key: string) => {
     identity = key;
     state = -1;
@@ -81,10 +99,13 @@ export function createPlayerIntent() {
     positionUntil = 0;
     pendingLocalPause = null;
     expectedPosition = null;
+    move = null;
   };
   return {
     reset,
     hasPendingLocalPause: () => pendingLocalPause !== null,
+    /** The player confirmed our latest move, so any other jump belongs to a person. */
+    settled: (now: number) => !expectedPosition && now >= positionUntil,
     command(
       key: string,
       action: 'load' | 'cue' | 'play' | 'pause' | 'seek',
@@ -98,6 +119,11 @@ export function createPlayerIntent() {
         expected = target === state ? null : { state: target, until: now + 3000 };
       }
       if (action === 'load' || action === 'cue' || action === 'seek') {
+        // Without a known place before the move, the old position cannot be recognised.
+        move =
+          action === 'seek' && sample && Number.isFinite(position)
+            ? { from: sample.position, to: position!, at: sample.at, playing: state === 1 }
+            : null;
         sample = null;
         expectedPosition = Number.isFinite(position)
           ? {
@@ -191,6 +217,7 @@ export function createPlayerIntent() {
             Math.abs(value.position - expectedPosition.position),
             Math.abs(value.position - target),
           ) < POSITION_ACK_TOLERANCE;
+        if (!acknowledged && elsewhere(value)) return scrubbed(value);
         if (acknowledged || value.now >= expectedPosition.until) expectedPosition = null;
         sample = { position: value.position, at: value.now, state: value.state };
         return null;
@@ -199,9 +226,11 @@ export function createPlayerIntent() {
         if (previous && Math.abs(value.position - previous.position) < 1.5) {
           sample = { position: value.position, at: value.now, state: value.state };
           positionUntil = 0;
-        }
+          move = null;
+        } else if (elsewhere(value)) return scrubbed(value);
         return null;
       }
+      move = null;
       sample = { position: value.position, at: value.now, state: value.state };
       if (
         !previous ||

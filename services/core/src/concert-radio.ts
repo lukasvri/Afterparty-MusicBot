@@ -21,6 +21,8 @@ export type ConcertRadioInput = {
   search: (query: string) => Promise<Track[]>;
   relatedPerformers: (names: string[]) => Promise<{ artist: string; related: string[] } | null>;
   verifyContent: RadioContentVerifier;
+  /** Performers without a fitting set, tried again after everybody else. */
+  barren?: Set<string>;
 };
 
 // Song loops and albums are long but are not performances.
@@ -46,7 +48,11 @@ export function setPerformers(track: Pick<Track, 'title' | 'artist'>): string[] 
  * artists; YouTube supplies their sets, which must still pass the AI check.
  */
 export async function selectConcertRadio(input: ConcertRadioInput): Promise<Track | null> {
-  const performers = await input.relatedPerformers(setPerformers(input.seed));
+  const own = setPerformers(input.seed);
+  // The catalog knows few smaller performers. Their own other sets are the next best thing.
+  const performers =
+    (await input.relatedPerformers(own).catch(() => null)) ??
+    (own[0] ? { artist: own[0], related: own.slice(1, 3) } : null);
   if (!performers) return null;
   const played = new Set([
     input.seed.id,
@@ -58,12 +64,16 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
   );
   const fresh = (name: string) =>
     !heard.some((title) => ` ${title} `.includes(` ${normalized(name)} `));
-  // Related performers not heard recently first; the seed's performer last.
+  const last = (name: string) =>
+    heard.findLastIndex((title) => ` ${title} `.includes(` ${normalized(name)} `));
+  const empty = (name: string) => Number(input.barren?.has(normalized(name)) ?? false);
+  // Related performers not heard recently first, then the one heard longest ago.
   const names = [
     ...performers.related.filter(fresh),
-    ...performers.related.filter((name) => !fresh(name)),
-    performers.artist,
-  ];
+    ...[...performers.related.filter((name) => !fresh(name)), performers.artist].sort(
+      (a, b) => last(a) - last(b),
+    ),
+  ].sort((a, b) => empty(a) - empty(b));
   let searches = 0,
     checks = 0;
   for (const name of names) {
@@ -96,6 +106,7 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
       if ((await input.verifyContent(track).catch(() => 'unknown')) !== 'not-observed') continue;
       return { ...track, radioRelatedTo: input.seed.id };
     }
+    input.barren?.add(wanted);
   }
   return null;
 }

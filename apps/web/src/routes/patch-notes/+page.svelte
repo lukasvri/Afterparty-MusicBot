@@ -4,7 +4,7 @@
   import releases from '../../../../../lib/releases.json';
   import { legacyUpdates } from '../../../../../lib/legacy-updates.ts';
 
-  const RECENT = 6;
+  const RECENT = 4;
   const updates = [...releases, ...legacyUpdates];
   let older: HTMLDetailsElement;
   // Not every browser opens a closed section for a link that points into it.

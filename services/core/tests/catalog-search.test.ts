@@ -25,7 +25,7 @@ const track = (index: number): Track => ({
   genres: ['house'],
 });
 const key = (query: string, count: number, musicOnly: boolean) =>
-  (musicOnly ? 'search:v7:' : 'search:v8:') +
+  (musicOnly ? 'search:v8:music:' : 'search:v9:') +
   JSON.stringify([query.trim().normalize('NFKC').toLowerCase(), count, musicOnly]);
 
 test('authenticated catalog separates thirty public search results from twenty music-only radio candidates', async () => {
@@ -268,7 +268,7 @@ test('fresh API and extractor metadata preserve explicit AI evidence while old c
       p = new Providers(store, {});
     let hydrated = 0;
     store.set('metadata:v5:' + id(0), { at: Date.now(), track: track(0) });
-    store.set('search:v7:' + JSON.stringify(['evidence', 30, false]), {
+    store.set('search:v8:music:' + JSON.stringify(['evidence', 30, false]), {
       at: Date.now(),
       tracks: [track(0)],
     });

@@ -246,3 +246,36 @@ test('queued scrubs follow observed progress without trusting stale or unrelated
   const pause = { action: 'pause' } as const;
   assert.equal(refreshQueuedSeek(pause, 121.2, 1200, 180), pause);
 });
+
+test('a scrub during our own small correction is a scrub, not a pause for everybody', () => {
+  for (const at of [2020, 2060, 2400]) {
+    const bridge = createPlayerIntent(),
+      { identity } = observation();
+    bridge.reset(identity);
+    bridge.state(observation({ now: 1000, position: 10 }));
+    bridge.time(observation({ now: 1900, position: 10.9 }));
+    bridge.command(identity, 'seek', 2000, 11.4);
+    // At 2060 and 2400 the player has already reported our own move once.
+    if (at > 2050) assert.equal(bridge.time(observation({ now: 2050, position: 11.4 })), null);
+    assert.deepEqual(bridge.time(observation({ state: 2, now: at, position: 42 })), {
+      action: 'seek',
+      position: 42,
+    });
+  }
+});
+
+test('an old position reported after our own long seek never moves the room back', () => {
+  const bridge = createPlayerIntent(),
+    { identity } = observation();
+  bridge.reset(identity);
+  bridge.state(observation({ now: 1000, position: 10 }));
+  bridge.time(observation({ now: 1900, position: 10.9 }));
+  bridge.command(identity, 'seek', 2000, 120);
+  assert.equal(bridge.time(observation({ now: 2050, position: 11 })), null);
+  assert.equal(bridge.time(observation({ now: 2600, position: 11.6 })), null);
+  assert.equal(bridge.time(observation({ now: 2700, position: 120.4 })), null);
+  // A second move before the first is confirmed leaves nothing to compare with.
+  bridge.command(identity, 'seek', 3000, 200);
+  bridge.command(identity, 'seek', 3010, 300);
+  assert.equal(bridge.time(observation({ now: 3050, position: 200 })), null);
+});

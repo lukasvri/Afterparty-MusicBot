@@ -1798,7 +1798,7 @@ test('invalid, wrong-room, expired and Discord stream frames never replace a val
   f.client.destroy();
 });
 
-test('a failed clock resample retires live playback and a closed stream retries without transport mutations', async () => {
+test('repeated failed clock samples retire live playback and a closed stream retries without transport mutations', async () => {
   let now = 100,
     failClock = false;
   const snapshot: Room = {
@@ -1825,7 +1825,14 @@ test('a failed clock resample retires live playback and a closed stream retries 
   sources[0].send({ ...snapshot, version: 2, serverTime: 1100 });
   failClock = true;
   now = 10101;
+  sources[0].send({ ...snapshot, version: 3, serverTime: 11100 });
   f.scheduled[f.delays.findIndex((delay) => delay === 10000)]();
+  await flush();
+  assert.equal(f.state.connection, 'connected', 'one failed check keeps a clock measured recently');
+  assert.equal(f.client.playback()?.playing, true);
+  now = 60200;
+  sources[0].send({ ...snapshot, version: 4, serverTime: 61200 });
+  f.scheduled[f.delays.findLastIndex((delay) => delay === 10000)]();
   await flush();
   assert.equal(f.state.connection, 'reconnecting');
   assert.equal(f.client.playback()?.playing, false);

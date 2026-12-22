@@ -1172,6 +1172,18 @@
       font-size: var(--tv-body);
       padding: clamp(10px, 0.521vw, 20px) clamp(16px, 0.833vw, 32px);
     }
+    [data-tv-idle] .tv-mode {
+      cursor: none;
+    }
+    .tv-mode .page-actions {
+      transition: opacity 0.3s ease;
+    }
+    /* A remote control moves the focus, so what it stands on stays in view. */
+    [data-tv-idle] .tv-mode .page-actions:not(:has(:focus-visible)) {
+      opacity: 0;
+      /* The tap that wakes the buttons must not press one nobody could see. */
+      pointer-events: none;
+    }
     .tv-mode .local-sync,
     .tv-mode .clock-phase {
       font-size: var(--tv-body);

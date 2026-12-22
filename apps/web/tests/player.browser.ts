@@ -142,7 +142,7 @@ async function fixture(
         video('queued00002', 'City after dark', 'Night Bus'),
       ];
   let heldMutation: Promise<void> | null = null;
-  const openedAt = Date.now();
+  let openedAt = Date.now();
   const snapshot = (isHost: boolean): Room => ({
     code,
     version,
@@ -256,6 +256,9 @@ async function fixture(
             calls.push({ action: 'construct' });
             (window as unknown as { __playerState: () => number }).__playerState = () => this.state;
             (window as unknown as { __playerRate: () => number }).__playerRate = () => this.rate;
+            (window as unknown as { __slip: (seconds: number) => void }).__slip = (seconds) => {
+              this.position += seconds;
+            };
             this.rateChanged = (options.events as typeof this.events).onPlaybackRateChange;
 
             const events = options.events as {
@@ -409,6 +412,12 @@ async function fixture(
   await page.route('**/*', async (route) => {
     const request = route.request(),
       url = new URL(request.url());
+    // The front page shows covers of festival sets. Any other outside address is an error.
+    if (
+      url.origin === 'https://i.ytimg.com' &&
+      /^\/vi\/[\w-]{11}\/mqdefault\.jpg$/.test(url.pathname)
+    )
+      return route.abort();
     if (url.origin !== origin) {
       external.push(url.origin);
       return route.abort();
@@ -455,6 +464,7 @@ async function fixture(
       else if (input.action === 'play') playing = true;
       else if (input.action === 'seek') {
         position = input.position;
+        openedAt = Date.now();
         if (scheduledSeek) {
           playbackKey = `seek-instance-${version}`;
           startsAt = playing ? Date.now() + 1500 : undefined;
@@ -581,7 +591,7 @@ test('joining a playing room starts the guest video without another activation o
 });
 
 test('a device that starts a playing video late aligns once without a shared command', async (t) => {
-  const f = await fixture(t, 390, { host: false, lateStartSeconds: 2 });
+  const f = await fixture(t, 390, { host: false, lateStartSeconds: 2, movingClock: true });
   type Call = { action: string; position?: number };
   const calls = () =>
     f.page.evaluate(() =>
@@ -597,7 +607,7 @@ test('a device that starts a playing video late aligns once without a shared com
         (call) => call.action === 'seek',
       ),
     );
-    await f.page.waitForTimeout(1000);
+    await f.page.waitForTimeout(3000);
     const [load, ...seeks] = await calls();
     assert.equal(load.action, 'load');
     assert.equal(seeks.length, 1, 'one startup alignment, not a correction loop');
@@ -610,7 +620,7 @@ test('a device that starts a playing video late aligns once without a shared com
 });
 
 for (const muted of [true, false])
-  test(`a small lag is ${muted ? 'closed unheard by speed when muted' : 'left alone while audible'}`, async (t) => {
+  test(`the rest after a start is closed once by speed and remembered (${muted ? 'muted' : 'audible'})`, async (t) => {
     const f = await fixture(t, 390, {
       host: false,
       lateStartSeconds: 0.4,
@@ -636,13 +646,112 @@ for (const muted of [true, false])
       const made = await calls();
       assert.equal(made.filter((call) => call.action === 'seek').length, 0, 'the buffer is kept');
       const rates = made.filter((call) => call.action === 'rate').map((call) => call.position);
-      assert.deepEqual(rates, muted ? [1.25, 1] : []);
+      // The first start on a device aims half a second ahead, and this one needs 0.4.
+      assert.deepEqual(rates, [0.75, 1]);
+      const lead = await f.page.evaluate(() =>
+        JSON.parse(localStorage.getItem('afterparty-player-lead-v1') ?? '{}'),
+      );
+      assert(Math.abs(lead.load - 0.4) < 0.1, `learned ${lead.load}`);
+      // Later on, only a video nobody hears may change speed for a small lag.
+      await f.page.evaluate(() =>
+        (window as unknown as { __slip: (seconds: number) => void }).__slip(-0.3),
+      );
+      await f.page.waitForTimeout(5000);
+      const later = (await calls()).slice(made.length).map((call) => call.position);
+      assert.deepEqual(later, muted ? [1.25, 1] : []);
       assert.deepEqual(f.writes, []);
       assert.deepEqual(f.errors, []);
     } finally {
       await f.close();
     }
   });
+
+// Before the player confirms the start, while it is measured, and after our own small correction.
+for (const wait of [0, 300, 900])
+  test(`a scrub ${wait} ms after the start is neither undone nor learned as a slow device`, async (t) => {
+    const f = await fixture(t, 1440, { initial: true, movingClock: true });
+    let release = () => {};
+    try {
+      const native = f.page.frameLocator('.audio-stage iframe');
+      const seek = native.getByRole('button', { name: 'Seek video', exact: true });
+      await seek.waitFor();
+      release = f.holdNextMutation();
+      const target = await f.page.evaluate(() => {
+        const made = (window as unknown as { __audioCalls: { position?: number }[] }).__audioCalls;
+        return made.find((call) => call.position !== undefined)!.position! + 4;
+      });
+      await seek.evaluate((button, position) => {
+        Object.assign((button as HTMLElement).dataset, {
+          action: 'seek-event',
+          position: String(position),
+        });
+      }, target);
+      await f.page.waitForTimeout(wait);
+      const before = await f.page.evaluate(
+        () => (window as unknown as { __audioCalls: unknown[] }).__audioCalls.length,
+      );
+      await seek.click();
+      await f.page.waitForTimeout(3000);
+      assert.deepEqual(
+        f.writes.map((write) => write.action),
+        ['seek'],
+      );
+      const { made, lead } = await f.page.evaluate(() => ({
+        made: (window as unknown as { __audioCalls: { action: string; position?: number }[] })
+          .__audioCalls,
+        lead: JSON.parse(localStorage.getItem('afterparty-player-lead-v1') ?? '{}'),
+      }));
+      assert.deepEqual(
+        made.slice(before).filter((call) => call.action === 'seek' && call.position! < target),
+        [],
+        'the video stays where the host put it',
+      );
+      assert(lead.load === undefined || Math.abs(lead.load - 0.25) < 0.3, JSON.stringify(lead));
+      release();
+      await f.page
+        .locator('.player-status')
+        .filter({ hasText: 'Updating shared playback' })
+        .waitFor({ state: 'detached' });
+      assert.deepEqual(f.errors, []);
+    } finally {
+      release();
+      await f.close();
+    }
+  });
+
+test('a video paused by a locked phone can go on with one press', async (t) => {
+  const f = await fixture(t, 390, { host: false, movingClock: true });
+  const native = (action: string, hidden: boolean) =>
+    f.page.evaluate(
+      ([action, hidden]) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (action)
+          (window as unknown as { __nativeVideo: (action: string) => void }).__nativeVideo(action);
+      },
+      [action, hidden] as [string, boolean],
+    );
+  const state = () =>
+    f.page.evaluate(() => (window as unknown as { __playerState: () => number }).__playerState());
+  try {
+    await f.page.getByRole('textbox', { name: 'Room code', exact: true }).fill(code);
+    await f.page.getByRole('button', { name: 'Join room', exact: true }).click();
+    await f.page.waitForFunction(
+      () => (window as unknown as { __playerState?: () => number }).__playerState?.() === 1,
+    );
+    await native('pause', true);
+    await f.page.waitForTimeout(3000);
+    await native('', false);
+    const go = f.page.getByRole('button', { name: 'Continue listening', exact: true });
+    await go.click();
+    await go.waitFor({ state: 'detached' });
+    assert.equal(await state(), 1);
+    assert.deepEqual(f.writes, [], 'nobody else is affected');
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
 
 test('adding the first video to an empty room starts its player without an extra activation', async (t) => {
   const f = await fixture(t, 1920, { initial: true, empty: true });
@@ -2121,6 +2230,8 @@ for (const [width, height] of [
         await f.page.keyboard.press('Escape');
         await f.page.locator('.fullscreen-fallback').waitFor({ state: 'hidden' });
         const settings = f.page.getByText('Room settings', { exact: true });
+        assert.equal(await settings.isVisible(), false, 'a TV shows the music, not its settings');
+        await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await settings.focus();
         await f.page.keyboard.press('m');
         await settings.click();
@@ -2132,7 +2243,6 @@ for (const [width, height] of [
           await f.page.getByRole('slider', { name: 'Volume on this device' }).count(),
           0,
         );
-        await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await f.page.getByText('Playback diagnostics', { exact: true }).click();
         const diagnostics = await f.page.locator('.playback-diagnostics pre').innerText();
         assert(!diagnostics.includes(code) && !diagnostics.includes(current.id));

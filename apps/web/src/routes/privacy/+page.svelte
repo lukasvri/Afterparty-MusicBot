@@ -37,9 +37,9 @@
       such as IP addresses and request metadata.
     </li>
     <li>
-      <strong>Device storage:</strong> your browser can retain language, volume, display name, visitor
-      ID, room host credentials and saved evening settings in local storage. These remain until you clear
-      the site’s browser data or remove them through the interface.
+      <strong>Device storage:</strong> your browser can retain language, volume, playback timing, display
+      name, visitor ID, room host credentials and saved evening settings in local storage. These remain
+      until you clear the site’s browser data or remove them through the interface.
     </li>
     <li>
       <strong>Copyright requests:</strong> the <a href="/copyright">notice preparation form</a> keeps
@@ -68,11 +68,11 @@
     Cloudflare provide website delivery and database infrastructure; the bot’s operator runs the
     audio engine and its local databases. Searches, requested links and playback requests are sent
     to the media or metadata providers needed for that feature, including YouTube/Google, Spotify
-    and SoundCloud. Embedded YouTube players and thumbnails make requests from your browser. Music
-    rooms load the YouTube player automatically when a video is available, including when you join
-    using a room link or add the first song. Your browser may require a further tap to allow sound.
-    Display fonts are served by the website. Media providers may process connection data under their
-    own policies.
+    and SoundCloud. Embedded YouTube players and thumbnails make requests from your browser,
+    including the festival pictures on the front page. Music rooms load the YouTube player
+    automatically when a video is available, including when you join using a room link or add the
+    first song. Your browser may require a further tap to allow sound. Display fonts are served by
+    the website. Media providers may process connection data under their own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data

@@ -4,11 +4,17 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
-## v3.0.0-alpha.6: Festival library and cleaner starts in Discord
+## v3.0.0-alpha.6: Festival sets, tighter sync and a radio that keeps going
 
 2026-12-22
 
+- Start a festival set straight from the front page, on a calmer page that also looks better on a TV.
+- Everyone in a room hears the same moment more closely. Each device learns how fast it starts, and a locked phone offers to go on.
+- Radio keeps playing: it tries again when it finds nothing, follows the lead artist and skips remakes, mashups and sped-up copies.
+- Search and Spotify links choose the right recording more often. The first song of a long playlist starts at once, and songs without a match are counted.
+- The Discord player has a Previous button, moves in long sets and says when an added song starts. Choose a song in the queue to play it next.
 - One search covers more than 1,100 full festival sets, now with pictures. In Discord, /play suggests them too, and an empty queue leads to them.
+- Continue a long set where you left it: /play in Discord suggests it first. YouTube links with a start time begin there.
 - Music in Discord is back at full strength at once after a pause, a skip or a new song, instead of fading up from near silence.
 - A song that ends or is skipped stops cleanly, without leftover sound.
 - The website loads a page again by itself if it opens in the middle of an update. This remains a preview release.

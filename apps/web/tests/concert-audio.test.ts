@@ -167,6 +167,40 @@ test('expired, duplicate and out-of-order frames cannot rewind or extend the aud
   }
 });
 
+test('a stream that goes silent without an error is opened again', async () => {
+  const f = fixture();
+  try {
+    await flush();
+    f.streams[0].emit(frame());
+    f.setTime(8000);
+    f.intervals[1]();
+    assert.equal(f.audio.playback().playing, false);
+    f.retries.at(-1)!();
+    await flush();
+    assert.equal(f.streams.length, 2);
+    assert.equal(f.streams[0].closed, true);
+    f.streams[1].emit(frame({ sequence: 9, serverTime: wall + 8000, position: 28 }));
+    assert.equal(f.audio.playback().playing, true);
+    assert.equal(f.audio.playback().position, 28);
+    // Also when the new one never says anything at all.
+    f.setTime(16000);
+    f.intervals[1]();
+    f.retries.at(-1)!();
+    await flush();
+    assert.equal(f.streams.length, 3);
+    const before = f.retries.length;
+    f.setTime(60000);
+    f.intervals[1]();
+    assert.equal(f.retries.length, before);
+    f.setTime(77000);
+    f.intervals[1]();
+    f.intervals[1]();
+    assert.equal(f.retries.length, before + 1);
+  } finally {
+    f.audio.destroy();
+  }
+});
+
 test('clock calibration failure never authorizes playback from a stream or bridge timestamp', async () => {
   const f = fixture();
   try {

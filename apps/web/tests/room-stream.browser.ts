@@ -1045,7 +1045,7 @@ test(
       const afterScrub = await sample(host.page);
       assert.equal(
         afterScrub.calls.filter((call) => call === 'seek').length,
-        0,
+        steady[0].calls.filter((call) => call === 'seek').length,
         'a native scrub acknowledgement must not force another timeline jump',
       );
       assert.deepEqual(

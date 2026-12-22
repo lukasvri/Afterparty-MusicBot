@@ -12,6 +12,7 @@ import {
 } from './recommendation-ranking.ts';
 import {
   createRadioRanker,
+  leadArtist,
   isRadioMusic,
   isRadioTitle,
   radioArtist,
@@ -39,12 +40,20 @@ export const RADIO_LIMITS = Object.freeze({
   discoverySearches: 2,
   candidates: 60,
   videoResults: 12,
+  videoWaitMs: 4000,
   mixEnough: 4,
 });
 /** Optional song-relationship catalog (Deezer) and its playable matcher. */
 export type RadioCatalog = Pick<
   RadioInput,
-  'mix' | 'similar' | 'topTracks' | 'match' | 'concert' | 'unplayableSongs' | 'deferredSongs'
+  | 'mix'
+  | 'widerMix'
+  | 'similar'
+  | 'topTracks'
+  | 'match'
+  | 'concert'
+  | 'unplayableSongs'
+  | 'deferredSongs'
 >;
 export type RadioSource =
   'mix' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist' | 'concert';
@@ -84,6 +93,8 @@ export type RadioInput = {
    * search is needed. Only entries that pass `eligible` get their details loaded.
    */
   mix?: (seed: Track, eligible: (entry: Track) => boolean) => Promise<Track[]>;
+  /** The mixes of the first songs in that mix: one hop, only when nothing else is left. */
+  widerMix?: (seed: Track, eligible: (entry: Track) => boolean) => Promise<Track[]>;
   similar?: (seed: Track, alreadyKnown: (song: CatalogSong) => boolean) => Promise<CatalogSong[]>;
   topTracks?: (seed: Track) => Promise<CatalogSong[]>;
   /** Throws NoMatchError when no upload fits; any other error is a provider failure. */
@@ -91,6 +102,8 @@ export type RadioInput = {
   /** Follows a whole DJ set or festival show with a set by a related performer. */
   concert?: (seed: Track, recent: PublicTrack[], excluded: string[]) => Promise<Track | null>;
   favorites?: string[];
+  /** Radio songs people skipped lately. They lower the artist, never block it. */
+  skipped?: PublicTrack[];
   favoriteRecordings?: FavoriteRecording[];
   /** Catalog songs that found no acceptable upload; skipped so later picks try new songs. */
   unplayableSongs?: Set<string>;
@@ -276,7 +289,9 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     original.music === false ||
     original.aiGenerated === true ||
     metadataAiGenerated(original.title, original.artist) === true ||
-    (!artist && !specificRadioGenre(seed))
+    (!artist &&
+      !specificRadioGenre(seed) &&
+      !(input.mix && (original.source ?? 'youtube') === 'youtube'))
   ) {
     diagnostic.outcome = 'insufficient-metadata';
     return finish(null, null);
@@ -316,6 +331,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     input.recent,
     input.favorites,
     input.favoriteRecordings,
+    input.skipped,
   );
   const known = [original, ...input.recent];
   const alreadyHeard = radioSongMatcher(known);
@@ -344,6 +360,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     ...(artist ? [{ source: 'artist' as const, query: `${artist} music audio` }] : []),
   ]
     .filter((query) => !station || query.source === 'genre')
+    .filter(() => Boolean(artist || radioDiscoveryGenre(seed)))
     .slice(0, RADIO_LIMITS.discoverySearches);
   const reject = (reason: Rejection) => {
     diagnostic.rejected[reason]++;
@@ -433,13 +450,12 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       if (source === 'artist-catalog' && normalized(song.artist) !== normalized(artist))
         return false;
       const key = descriptorKey(song);
-      if (
-        descriptors.has(key) ||
-        localDescriptors.has(key) ||
-        input.unplayableSongs?.has(key) ||
-        knownDescriptor(song)
-      )
+      if (descriptors.has(key) || localDescriptors.has(key) || input.unplayableSongs?.has(key))
         return false;
+      if (knownDescriptor(song)) {
+        reject('recording');
+        return false;
+      }
       localDescriptors.add(key);
       return true;
     });
@@ -502,8 +518,8 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
   // Rooms need embeddable videos and Discord does not, so their answers differ.
   const mixKey = (id: string) =>
     `mix:${input.requireEmbeddable ? 'embed:' : ''}${original.id}:${id}`;
-  const discoverMix = async () => {
-    if (!input.mix) return;
+  const discoverMix = async (load = input.mix) => {
+    if (!load) return;
     const eligible = (entry: Track) =>
       isRadioMusic(entry) &&
       !ids.has(entry.id) &&
@@ -511,7 +527,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       !alreadyHeard(entry);
     let found: Track[];
     try {
-      found = await input.mix(original, eligible);
+      found = await load(original, eligible);
     } catch (error) {
       lastError = error;
       diagnostic.stages.mix = 'failed';
@@ -625,7 +641,16 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       diagnostic.stages[source] = status;
   }
 
-  pool.sort(preferences.compare);
+  const previous = input.recent.at(-1);
+  const sameArtist = (track: Track) =>
+    previous && leadArtist(radioArtist(track)) === leadArtist(radioArtist(previous));
+  if (!station && input.widerMix && pool.every((item) => sameArtist(item.track)))
+    await discoverMix(input.widerMix);
+  // An upload whose AI check gave no answer waits behind the ones not yet asked about.
+  const checkKey = (track: Track) => 'check:' + track.id;
+  const uncertain = (item: (typeof pool)[number]) =>
+    Number(input.deferredSongs?.has(checkKey(item.track)) ?? false);
+  pool.sort((a, b) => uncertain(a) - uncertain(b) || preferences.compare(a, b));
   const checks = new Map<string, boolean>();
   const contentAllowed = async (track: Track) => {
     const key = `${track.source ?? 'youtube'}:${track.id}`;
@@ -639,10 +664,13 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       /* unavailable is not approval */
     }
     const allowed = disclosure === 'not-observed';
+    input.deferredSongs?.delete(checkKey(track));
     if (!allowed) {
       reject('content');
-      if (disclosure === 'unknown') diagnostic.contentUnavailable++;
-      else input.unplayableSongs?.add(mixKey(track.id));
+      if (disclosure === 'unknown') {
+        diagnostic.contentUnavailable++;
+        input.deferredSongs?.add(checkKey(track));
+      } else input.unplayableSongs?.add(mixKey(track.id));
     }
     checks.set(key, allowed);
     return allowed;
@@ -693,8 +721,16 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     if (!video && (selected.source ?? 'youtube') === 'youtube' && artist) {
       diagnostic.videoSearches++;
       try {
+        // A song is already chosen. Silence is worse than audio without its video.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const tooLate = new Promise<never>((_, giveUp) => {
+          timer = setTimeout(() => giveUp(new Error('late')), RADIO_LIMITS.videoWaitMs);
+        });
         const found = (
-          await input.search(`${artist} "${title.replace(/"/g, '')}" official music video`)
+          await Promise.race([
+            input.search(`${artist} "${title.replace(/"/g, '')}" official music video`),
+            tooLate,
+          ]).finally(() => clearTimeout(timer))
         ).slice(0, RADIO_LIMITS.videoResults);
         diagnostic.videoCandidates = found.length;
         video = found.map(eligibleVideo).find((track) => track !== null);
@@ -710,6 +746,10 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
       diagnostic.musicVideo = 'filtered';
     }
     return finish({ ...(video ?? selected), radioRelatedTo: original.id }, chosen.source);
+  }
+  if (!artist && !specificRadioGenre(seed)) {
+    diagnostic.outcome = 'insufficient-metadata';
+    return finish(null, null);
   }
   diagnostic.outcome =
     !successfulDiscovery && lastError

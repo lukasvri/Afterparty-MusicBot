@@ -381,11 +381,11 @@ test('extra controls stay in a private menu and preserve all secondary actions',
     'krutt:shuffle',
     'krutt:favorite',
   ]);
-  assert.equal(playerComponents(t.bot as never)[0].components.length, 3);
+  assert.equal(playerComponents(t.bot as never)[0].components.length, 4);
   assert(!playerEmbed(t.bot as never).data.description!.includes('Volum'));
 });
 
-test('Player timeline is bounded and the image sits beside the text, with the original button rows', () => {
+test('Player timeline is bounded and the image sits beside the text, with two button rows', () => {
   const t = playerFixture();
   t.state.current.image = 'https://example.test/cover.jpg';
   const embed = playerEmbed(t.bot as never).toJSON();
@@ -398,13 +398,13 @@ test('Player timeline is bounded and the image sits beside the text, with the or
   const rows = playerComponents(t.bot as never).map((r) => r.toJSON());
   assert.deepEqual(
     rows.map((r) => r.components.length),
-    [3, 4],
+    [4, 4],
   );
-  assert.equal(rows[0].components[1].style, 1);
-  assert.equal(rows[0].components[2].style, 4);
+  assert.equal(rows[0].components[2].style, 1);
+  assert.equal(rows[0].components[3].style, 4);
   t.bot.engine.paused = true;
   t.state.playing = false;
-  const resume = playerComponents(t.bot as never)[0].components[0].toJSON();
+  const resume = playerComponents(t.bot as never)[0].components[1].toJSON();
   assert('emoji' in resume);
   assert.equal(resume.emoji?.name, '▶️');
   t.state.current.concert = true;

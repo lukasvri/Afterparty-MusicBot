@@ -76,6 +76,8 @@ type Realtime = {
   clock: LiveClock;
   sampling: LiveClock | null;
   calibrated: boolean;
+  calibratedAt: number;
+  samples: number;
   epoch: string;
   latest: Room | null;
   freshUntil: number;
@@ -144,6 +146,8 @@ export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
     : 'fail';
 }
 
+/** How long a measured clock is trusted without a new sample, as for concerts. */
+const CLOCK_MEMORY_MS = 60000;
 /** Browser rooms only. The existing website owns authorization, persistence and progression. */
 export function createRoomClient(options: RoomClientOptions = {}) {
   const request = options.request ?? browserRequest;
@@ -269,7 +273,17 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       !Array.isArray(room.queue)
     )
       throw new Error('This view supports browser rooms only.');
-    const next = compensateDelivery(room, now() - sent, sampleAge);
+    // A measured clock knows how old the sample is. Half the round trip would only be a
+    // guess, because the server reads its database before it asks for the position.
+    const measured = target.realtime;
+    const next = compensateDelivery(
+      room,
+      now() - sent,
+      sampleAge ??
+        (measured?.calibrated && measured.epoch === room.syncEpoch
+          ? measured.clock.age(room.serverTime, room.syncValidForMs)
+          : undefined),
+    );
     const recovering = target.awaitingClock;
     if (recovering && (isOlderSnapshot(state.room, next) || isDuplicateSnapshot(state.room, next)))
       return;
@@ -284,6 +298,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       live.calibrated = false;
       live.clock.reset();
       live.clock = new LiveClock(now);
+      live.calibratedAt = -Infinity;
+      live.samples = 0;
       if (live.source) void sampleClock(target, live);
     }
     const update = roomPollUpdate(
@@ -338,6 +354,13 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     live.sampling = null;
     if (trip !== null) {
       live.calibrated = true;
+      live.calibratedAt = now();
+      // The first samples come quickly: the best of several is far more exact than one.
+      if (++live.samples < 5)
+        schedule(() => {
+          if (current(target) && target.realtime === live && live.clock === clock && live.source)
+            void sampleClock(target, live);
+        }, 250);
       const authority = target.authority;
       if (
         target.awaitingClock &&
@@ -349,7 +372,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         target.awaitingClock = false;
         publish({ connection: 'connected', error: '' });
       }
-    } else {
+    } else if (now() - live.calibratedAt >= CLOCK_MEMORY_MS) {
+      // One failed check says nothing about a clock that was right a moment ago.
       live.calibrated = false;
       loseStream(target, live);
     }
@@ -368,6 +392,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       clock: new LiveClock(now),
       sampling: null,
       calibrated: false,
+      calibratedAt: -Infinity,
+      samples: 0,
       epoch: state.room.syncEpoch,
       latest: null,
       freshUntil: 0,
@@ -442,8 +468,14 @@ export function createRoomClient(options: RoomClientOptions = {}) {
           if (live.lease !== undefined) cancel(live.lease);
           const expiresAt = live.freshUntil;
           live.lease = schedule(() => {
-            if (active() && live.freshUntil === expiresAt && now() >= expiresAt)
-              loseStream(target, live);
+            if (!active() || live.freshUntil !== expiresAt || now() < expiresAt) return;
+            loseStream(target, live);
+            // A stream can die without an error, for example when a phone changes network.
+            if (live.source !== source || source.readyState === 2) return;
+            source.close();
+            live.source = null;
+            if (live.retry !== undefined) cancel(live.retry);
+            live.retry = schedule(connect, 1000);
           }, next.syncValidForMs!);
           publish({ room: next, receivedAt: now() });
           const command = target.command;
@@ -471,6 +503,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         live.calibrated = false;
         live.clock.reset();
         live.clock = new LiveClock(now);
+        live.calibratedAt = -Infinity;
+        live.samples = 0;
         loseStream(target, live);
         if (source.readyState === 2) {
           source.close();
@@ -975,7 +1009,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         live.freshUntil > now();
       return !recovering && (state.connection === 'connected' || sustained)
         ? target
-        : { ...target, playing: false, stale: true };
+        : { ...target, playing: false, stale: true, startsIn: 0 };
     },
     leave() {
       if (destroyed) return;

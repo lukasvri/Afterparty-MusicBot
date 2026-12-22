@@ -45,6 +45,7 @@ import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { suggestSets } from './festival-sets.ts';
+import { startTime } from './places.ts';
 function adminLink(site: string, guildId?: string) {
   try {
     const url = new URL('/admin', site);
@@ -197,23 +198,28 @@ export class DiscordBot {
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
   }
-  /** Turns the page or removes a song in the private queue view, in place. */
+  /** Turns the page, or removes or moves a song in the private queue view, in place. */
   async queueInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction) {
     const [action, page, size] = playerAction(interaction.customId).split(':');
+    let shown = Number(page);
     try {
       await interaction.deferUpdate();
-      if (action === 'queue-remove' && interaction.isStringSelectMenu()) {
+      if (['queue-remove', 'queue-next'].includes(action) && interaction.isStringSelectMenu()) {
         await this.sameVoice(interaction);
         // Songs move while someone reads the list, so the choice names a song, not a place.
         const place = this.engine.queue.findIndex((t) => t.entryId === interaction.values[0]);
         if (place < 0) throw new UserError('That song is no longer in the queue.');
         await this.commands.execute(
-          { action: 'remove', index: place },
+          action === 'queue-next'
+            ? { action: 'move', from: place + 1, to: 1 }
+            : { action: 'remove', index: place },
           'discord',
           interaction.user.id,
         );
+        // Show the song at its new place.
+        if (action === 'queue-next') shown = 1;
       }
-      await interaction.editReply(queueView(this, Number(page), Number(size)));
+      await interaction.editReply(queueView(this, shown, Number(size)));
     } catch (error) {
       logFailure(action, error);
       // Redraw first: a refused choice usually means the list is out of date.
@@ -244,6 +250,17 @@ export class DiscordBot {
       .slice(0, 10))
       choices.set(f.query, '⭐ ' + f.name);
     const videos = new Set([...choices.keys()].map(youtubeId));
+    // A long set that was left goes first, with a link to where it stopped.
+    const left = new Map<string, string>();
+    const { current, queue } = this.engine;
+    for (const { id, artist, title, position } of this.engine.places.list()) {
+      // Behind a song that plays, it is only waiting its turn.
+      if (current && [current, ...queue].some((track) => track.id === id)) continue;
+      const link = `https://www.youtube.com/watch?v=${id}&t=${position}s`,
+        name = `${artist} · ${title}`;
+      if (left.size < 3 && matches(link, 'continue ' + name))
+        left.set(link, `▶ Continue at ${formatTime(position)} · ${name}`);
+    }
     for (const { video } of this.engine.store.history(50)) {
       const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id,
         name = video.artist + ' · ' + video.title;
@@ -251,7 +268,9 @@ export class DiscordBot {
       videos.add(video.id);
       choices.set(link, name);
     }
-    return [...choices].slice(0, 25).map(([value, name]) => ({ name: cut(name, 100), value }));
+    return [...left, ...choices]
+      .slice(0, 25)
+      .map(([value, name]) => ({ name: cut(name, 100), value }));
   }
   async autocomplete(interaction: AutocompleteInteraction) {
     try {
@@ -280,7 +299,12 @@ export class DiscordBot {
         return;
       }
       const choices = own.slice(0, OWN_SUGGESTIONS),
-        known = new Set(choices.map((choice) => youtubeId(choice.value))),
+        // A set that can be continued can also be chosen from its beginning.
+        known = new Set(
+          choices
+            .filter((choice) => !startTime(choice.value))
+            .map((choice) => youtubeId(choice.value)),
+        ),
         found = await this.searchWhileTyping(interaction, query).catch(() => []),
         tracks = (found ?? []).map((t) => ({ id: t.id, name: t.artist + ' · ' + t.title })),
         // Nobody sees the answer to a text they have already changed.
@@ -364,6 +388,7 @@ export class DiscordBot {
   /** Pauses for an empty channel and leaves only if nobody comes back within a minute. */
   private waitForListener(guild: Guild) {
     if (this.emptyChannel) return;
+    this.engine.nobodyListening = true;
     if (this.engine.current && !this.engine.paused) {
       this.engine.pause(true);
       void this.playerMessage.tell(
@@ -394,9 +419,10 @@ export class DiscordBot {
     if (!this.emptyChannel) return;
     this.endEmptyWait();
     // Somebody may have paused for real during the wait, for example on the website.
-    if (this.engine.autoPaused) this.engine.resume();
+    if (this.engine.autoPaused && this.engine.current) this.engine.resume();
   }
   private endEmptyWait() {
+    this.engine.nobodyListening = false;
     if (!this.emptyChannel) return;
     clearTimeout(this.emptyChannel);
     this.emptyChannel = null;
@@ -793,7 +819,8 @@ export class DiscordBot {
           await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
           return;
         }
-        if (id === 'back10' || id === 'forward30') {
+        const step = /^(back|forward)(\d{1,3})$/.exec(id);
+        if (step) {
           if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
           await this.commands.execute(
             {
@@ -802,7 +829,7 @@ export class DiscordBot {
                 0,
                 Math.min(
                   e.current.duration - 0.1,
-                  e.snapshot().position + (id === 'back10' ? -10 : 30),
+                  e.snapshot().position + (step[1] === 'back' ? -1 : 1) * Number(step[2]),
                 ),
               ),
             },
@@ -814,7 +841,13 @@ export class DiscordBot {
           return;
         }
         const action =
-          id === 'pause-resume' ? (e.paused ? 'resume' : 'pause') : id === 'loop' ? 'loop' : id;
+          id === 'pause-resume'
+            ? e.paused
+              ? 'resume'
+              : 'pause'
+            : id === 'previous'
+              ? 'unskip'
+              : id;
         await this.commands.execute({ action }, 'discord', interaction.user.id);
         await this.updateMessage(true);
         await interaction.deleteReply();
@@ -875,7 +908,9 @@ export class DiscordBot {
           const id = youtubeId(link);
           if (!id) throw new UserError('Use a valid YouTube URL.');
           await this.sameVoice(interaction, { join: true });
-          const count = await this.commands.add(id, interaction.user.id, { concert: true });
+          const start = startTime(link),
+            video = start ? `https://www.youtube.com/watch?v=${id}&t=${start}s` : id,
+            count = await this.commands.add(video, interaction.user.id, { concert: true });
           await this.playerMessage.confirmQueue(count, true);
           await this.updateMessage(true);
           await interaction.deleteReply();

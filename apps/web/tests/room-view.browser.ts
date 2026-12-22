@@ -432,10 +432,127 @@ for (const [width, height] of [
     assert(await inside(page.locator('.audio-message')), 'the player problem is on the screen');
     assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
     const enable = page.locator('.audio-message').getByRole('button', { name: 'Enable audio' });
-    await page.getByText('Room settings', { exact: true }).click({ trial: true });
+    assert.equal(await page.getByText('Room settings', { exact: true }).isVisible(), false);
     await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
     await enable.click({ trial: true });
+    assert.deepEqual(errors, []);
+  });
+
+test('the buttons and the pointer leave a full TV picture until they are needed', async (t) => {
+  const { page, errors, answer } = await open(t, 1920);
+  answer();
+  const exit = page.getByRole('button', { name: 'Exit TV mode', exact: true });
+  const opacity = (value: string) =>
+    page.waitForFunction(
+      (value) => getComputedStyle(document.querySelector('.page-actions')!).opacity === value,
+      value,
+    );
+  await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+  await exit.waitFor();
+  assert.equal(await page.getByRole('button', { name: /^Invite/ }).count(), 0, 'the QR code is up');
+  await opacity('0');
+  await page.mouse.move(400, 400);
+  await opacity('1');
+  await exit.click();
+  await page.getByRole('button', { name: 'TV mode', exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => 'tvIdle' in document.documentElement.dataset), false);
+  assert.deepEqual(errors, []);
+});
+
+test('text beside the player stays readable on the light of a white cover', async (t) => {
+  const { page, answer } = await open(t, 1440);
+  answer();
+  await page.locator('.ambience img').waitFor({ state: 'attached' });
+  await page.waitForTimeout(1500);
+  // A spot between the heading and the buttons shows only the page and its light.
+  const shot = await page.screenshot({ clip: { x: 560, y: 120, width: 60, height: 40 } });
+  const light = await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const context = new OffscreenCanvas(60, 40).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return Math.max(...context.getImageData(0, 0, 60, 40).data.filter((_, i) => i % 4 !== 3));
+  }, shot.toString('base64'));
+  assert(light > 20, `the cover lights the page (${light})`);
+  // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
+  assert(light <= 70, `the page stays dark enough (${light})`);
+});
+
+for (const width of [1440, 390])
+  test(`a festival set on the front page opens a room and plays at ${width}px`, async (t) => {
+    const browser = await chromium.launch({
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ['--no-sandbox'],
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const added: string[] = [];
+    let name = '',
+      refuse = true,
+      version = 1;
+    await page.route('**/*', async (route) => {
+      const request = route.request(),
+        url = new URL(request.url());
+      if (url.origin !== origin) return route.abort();
+      if (!url.pathname.startsWith('/api/')) return route.continue();
+      const snapshot = (): Room => ({
+        code,
+        version,
+        name,
+        current: added[0] ? { ...song(1, 'The full set', 3600), id: added[0] } : null,
+        queue: [],
+        playing: Boolean(added[0]),
+        position: 0,
+        serverTime: Date.now(),
+        viewers: 1,
+        isHost: true,
+        isOwner: true,
+        expiresAt: Date.now() + 3600000,
+      });
+      if (url.pathname === '/api/rooms' && request.method() === 'POST') {
+        const body = request.postDataJSON();
+        assert.equal(body.isPublic, false, 'the room is private');
+        name = body.name;
+        return route.fulfill({ json: { room: snapshot(), token: 'a'.repeat(64) } });
+      }
+      if (url.pathname !== `/api/rooms/${code}`)
+        return route.fulfill({ status: 404, json: { error: 'Unused synthetic endpoint' } });
+      if (request.method() === 'POST') {
+        if (refuse) {
+          refuse = false;
+          return route.fulfill({ status: 503, json: { error: 'Synthetic outage.' } });
+        }
+        added.push(request.postDataJSON().videoId);
+        version++;
+        return route.fulfill({ json: { room: snapshot() } });
+      }
+      return route.fulfill({ json: snapshot() });
+    });
+    await page.goto(origin);
+    const shelf = page.getByRole('region', { name: 'Start with a festival set' });
+    const sets = shelf.getByRole('listitem');
+    await sets.first().waitFor();
+    assert.equal(await sets.count(), 8);
+    const label = () => sets.first().getByRole('button').getAttribute('aria-label');
+    const before = await label();
+    await shelf.getByRole('button', { name: 'Show others' }).click();
+    assert.notEqual(await label(), before);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const chosen = (await label())!;
+    await sets.first().getByRole('button').click();
+    await page.getByRole('heading', { level: 1, name }).waitFor();
+    assert(chosen.startsWith(`Play ${name.split(' · ')[0]}`), `${chosen} opens ${name}`);
+    assert.equal(new URL(page.url()).searchParams.get('room'), code);
+    // The first try fails. The room is there, so only the set is tried again.
+    await page.getByRole('button', { name: 'Add the set again' }).click();
+    await page.getByRole('heading', { name: 'The full set' }).waitFor();
+    assert.equal(added.length, 1);
+    await page.getByRole('button', { name: 'Add the set again' }).waitFor({ state: 'detached' });
     assert.deepEqual(errors, []);
   });
