@@ -839,8 +839,8 @@ export class Engine extends EventEmitter {
     if (count > queued + 1)
       throw new UserError(
         queued
-          ? `You can skip at most ${queued + 1} songs, because ${queued} ${queued === 1 ? 'is' : 'are'} waiting.`
-          : 'No songs are waiting, so only the current one can be skipped.',
+          ? `Invalid number of songs. You can skip at most ${queued + 1}, because ${queued} ${queued === 1 ? 'is' : 'are'} waiting.`
+          : 'Invalid number of songs. Only the current one is left to skip.',
       );
     if (audible) this.adoptTrack(audible);
     // Capture the user's requested target before removing old unsafe entries.

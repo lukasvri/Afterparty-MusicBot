@@ -503,7 +503,7 @@ test('skip and cleanup say what actually happened', async () => {
     };
     const { bot } = wholeBot(t);
     assert.equal(await slash(bot, 'skip'), 'Skipped. Now playing **Song 1**.');
-    assert.match(await slash(bot, 'skip', '', 5), /at most 2 songs/);
+    assert.match(await slash(bot, 'skip', '', 5), /at most 2,/);
     t.engine.queue.push({ ...song(2), entryId: 'copy' });
     assert.equal(await slash(bot, 'cleanup', 'duplicates'), 'Removed 1 song from the queue.');
     assert.match(await slash(bot, 'cleanup', 'duplicates'), /Nothing to clean up/);
