@@ -11,10 +11,24 @@ type Renderer = Record<string, unknown>;
 const REQUEST_MS = 5000;
 const REMEMBER_MS = 300000;
 const MAX_REMEMBERED = 50;
-const MAX_PENDING = 8;
-/** YouTube asked for fewer requests. Playback uses the same address, so do not insist. */
-const REFUSED_MS = 600000;
+const MAX_QUERY = 200;
+/**
+ * Playback reaches YouTube from the same address, and a refusal can silence the music. The
+ * numbers are cautious choices, since YouTube does not publish a limit: a short burst, then
+ * two requests a minute for the whole process.
+ */
+const BURST = 8;
+const REFILL_MS = 30000;
+/** Requests that must be left for something more important. */
+const KEPT_BACK = { search: 0, radio: 3, typing: 4 };
+export type PageUse = keyof typeof KEPT_BACK;
+/** Doubles with every refusal in a row. */
+const REFUSED_MS = 30 * 60000;
+const MAX_REFUSED_MS = 4 * 3600000;
 const FAILED_MS = 30000;
+/** One search can really be empty. Several in a row mean that the page has changed. */
+const EMPTY_IN_A_ROW = 3;
+const CHANGED_MS = 10 * 60000;
 
 const field = (value: unknown, ...keys: string[]): unknown => {
   for (const key of keys)
@@ -83,20 +97,43 @@ export class YouTubeSearch {
   private remembered = new Map<string, { at: number; entries: SearchEntry[] }>();
   private pending = new Map<string, Promise<SearchEntry[]>>();
   private pausedUntil = 0;
+  private refusedUntil = 0;
+  private refusals = 0;
+  private empties = 0;
+  private allowance = BURST;
+  private refilledAt: number;
   private request: typeof fetch;
   private now: () => number;
   constructor(request: typeof fetch = (...args) => fetch(...args), now = Date.now) {
     this.request = request;
     this.now = now;
+    this.refilledAt = now();
   }
-  /** Rejects when the page is unavailable. */
-  async find(query: string): Promise<SearchEntry[]> {
+  /** YouTube turned this address away, so other ways to search it should rest too. */
+  get refused() {
+    return this.now() < this.refusedUntil;
+  }
+  private allowed(use: PageUse) {
+    const now = this.now(),
+      earned = Math.max(0, Math.floor((now - this.refilledAt) / REFILL_MS));
+    this.allowance = Math.min(BURST, this.allowance + earned);
+    // A full allowance earns nothing, and a clock that was set back starts over.
+    this.refilledAt =
+      this.allowance === BURST || now < this.refilledAt
+        ? now
+        : this.refilledAt + earned * REFILL_MS;
+    if (this.allowance <= KEPT_BACK[use]) return false;
+    this.allowance--;
+    return true;
+  }
+  /** Rejects when the page is unavailable, or when it has been asked often enough. */
+  async find(query: string, use: PageUse = 'search'): Promise<SearchEntry[]> {
     const key = query.trim().normalize('NFKC').toLowerCase(),
       known = this.remembered.get(key);
     if (known && this.now() - known.at < REMEMBER_MS) return known.entries;
     const pending = this.pending.get(key);
     if (pending) return pending;
-    if (this.now() < this.pausedUntil || this.pending.size >= MAX_PENDING)
+    if (key.length > MAX_QUERY || this.now() < this.pausedUntil || !this.allowed(use))
       throw new Error('The YouTube result page is unavailable.');
     const work = this.read(key).finally(() => this.pending.delete(key));
     this.pending.set(key, work);
@@ -108,18 +145,28 @@ export class YouTubeSearch {
       const path = '/results?hl=en&sp=EgIQAQ%3D%3D&search_query=' + encodeURIComponent(key),
         html = await readYouTubePage(this.request, path, AbortSignal.timeout(REQUEST_MS), 'manual'),
         entries = youtubeSearchEntries(html);
-      if (entries.length) {
-        this.remembered.delete(key);
-        if (this.remembered.size >= MAX_REMEMBERED)
-          this.remembered.delete(this.remembered.keys().next().value!);
-        this.remembered.set(key, { at: this.now(), entries });
-      }
+      this.refusals = 0;
+      this.empties = entries.length ? 0 : this.empties + 1;
+      if (this.empties >= EMPTY_IN_A_ROW) this.pause(CHANGED_MS);
+      this.remembered.delete(key);
+      if (this.remembered.size >= MAX_REMEMBERED)
+        this.remembered.delete(this.remembered.keys().next().value!);
+      this.remembered.set(key, { at: this.now(), entries });
       return entries;
     } catch (error) {
-      this.pausedUntil =
-        this.now() + (error instanceof YouTubePageRefused ? REFUSED_MS : FAILED_MS);
+      if (error instanceof YouTubePageRefused) {
+        // Requests already on their way are refused together and count once.
+        if (!this.refused) {
+          this.pause(Math.min(MAX_REFUSED_MS, REFUSED_MS * 2 ** this.refusals++));
+          this.refusedUntil = this.pausedUntil;
+        }
+      } else this.pause(FAILED_MS);
       throw error;
     }
+  }
+  /** Never shortens a longer pause that already applies. */
+  private pause(ms: number) {
+    this.pausedUntil = Math.max(this.pausedUntil, this.now() + ms);
   }
 }
 export const youtubeSearch = new YouTubeSearch();

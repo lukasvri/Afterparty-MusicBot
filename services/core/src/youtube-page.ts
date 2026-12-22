@@ -1,7 +1,11 @@
 const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 
 /** YouTube answered with something other than the page, such as a request to slow down. */
-export class YouTubePageRefused extends Error {}
+export class YouTubePageRefused extends Error {
+  constructor() {
+    super('YouTube asked for fewer requests.');
+  }
+}
 
 /** Reads one public page as text, within a size limit. Nothing on the page is run. */
 export async function readYouTubePage(
@@ -17,7 +21,9 @@ export async function readYouTubePage(
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel().catch(() => {});
-    throw new YouTubePageRefused('YouTube did not return the page.');
+    if ([403, 429].includes(response.status) || (response.status >= 300 && response.status < 400))
+      throw new YouTubePageRefused();
+    throw new Error('YouTube did not return the page.');
   }
   const reader = response.body.getReader(),
     decoder = new TextDecoder();

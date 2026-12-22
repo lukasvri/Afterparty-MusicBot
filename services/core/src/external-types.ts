@@ -9,7 +9,7 @@ export type YouTubeVideo = {
     categoryId?: string;
     liveBroadcastContent?: string;
   };
-  contentDetails: { duration: string };
+  contentDetails: { duration: string; contentRating?: { ytRating?: string } };
   status: { embeddable?: boolean; containsSyntheticMedia?: boolean };
 };
 export type YouTubeResponses = {

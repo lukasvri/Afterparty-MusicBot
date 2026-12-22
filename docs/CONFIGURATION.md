@@ -32,7 +32,7 @@ File: `services/core/.env`. Docker Compose loads this file. After editing it, ru
 | `DISCORD_CLIENT_ID` | For admin setup | Your Discord Application ID; the running bot can also supply its own ID |
 | `DISCORD_CLIENT_SECRET` | For Discord admin login | The OAuth client secret for the same application |
 | `MUSIC_TEXT_CHANNEL_ID` | Optional | A text channel for the owner server's player messages |
-| `YOUTUBE_API_KEY` | Optional for Core | YouTube Data API key. Core searches YouTube's public result page first and loads details with the key. Google allows [100 API searches a day](https://developers.google.com/youtube/v3/determine_quota_cost), so those are a reserve; without a key, details take several seconds longer |
+| `YOUTUBE_API_KEY` | Optional for Core | YouTube Data API key. Core searches YouTube's public result page first and loads details with the key. Google allows [100 API searches a day](https://developers.google.com/youtube/v3/determine_quota_cost), so those are kept for playlist matching and as a reserve; without a key, details take several seconds longer |
 | `SPOTIFY_CLIENT_ID` | Optional | Your Spotify application client ID |
 | `SPOTIFY_CLIENT_SECRET` | Optional | Matching Spotify client secret |
 | `DEEZER_METADATA` | Optional | Exact value `1` enables Deezer track/album/playlist metadata lookup and matching through existing sources, including supported `link.deezer.com/s/…` shares and bounded `utm_*` tracking on canonical links. Default off; at most 500 entries within the configured playlist limit. No Deezer preview/full-audio streaming or Guess the Song inventory is enabled. |
