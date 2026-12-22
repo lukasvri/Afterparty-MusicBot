@@ -61,3 +61,23 @@ export function titleDetail(entry: ConcertRecording): string {
   const weekend = /^(?:we|weekend) ?(\d)$/.exec(extra);
   return weekend ? `Weekend ${weekend[1]}` : extra && entry.title;
 }
+
+export const FEATURED_SETS = 8;
+let headliners: ConcertRecording[] | undefined;
+/** The newest set of well-known artists. Every turn shows others; how often festivals publish an artist tells how known they are. */
+export function featuredSets(turn: number, count = FEATURED_SETS): ConcertRecording[] {
+  if (!headliners) {
+    const byArtist = new Map<string, ConcertRecording[]>();
+    for (const entry of concertSets()) {
+      const artist = normalized(entry.artist);
+      byArtist.set(artist, [...(byArtist.get(artist) ?? []), entry]);
+    }
+    headliners = [...byArtist.values()]
+      .sort((a, b) => b.length - a.length)
+      .slice(0, 40)
+      .map(([newest]) => newest!);
+  }
+  const step = Math.floor(headliners.length / count);
+  // Every selection mixes the biggest names with others.
+  return Array.from({ length: count }, (_, index) => headliners![(turn % step) + index * step]!);
+}

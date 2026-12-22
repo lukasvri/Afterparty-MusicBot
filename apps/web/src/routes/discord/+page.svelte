@@ -14,6 +14,7 @@
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
   import { request } from '../../../../../lib/browser-api.ts';
   import { time } from '../../../../../lib/types.ts';
+  import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
@@ -168,6 +169,7 @@
     },
   ]}
 >
+  {#if concert?.current}<Ambience image={concert.current.image} />{/if}
   <AppHeader active="concerts" guildId={view.guildId} hidden={tv && Boolean(concert?.current)} />
   <main class="app-main" id="concert">
     {#snippet concertPageActions()}
@@ -192,9 +194,9 @@
         >
           Change server
         </button>{/if}
-      {#if concert?.current}<button
+      {#if concert?.current && !tv}<button
           class="button primary"
-          aria-expanded={invitationExpanded || tv}
+          aria-expanded={invitationExpanded}
           onclick={() => (invitationExpanded = !invitationExpanded)}
         >
           <span>Invite <span class="phone-hidden">friends</span></span>
@@ -743,6 +745,7 @@
     margin-top: 14px;
   }
   .concert-shell {
+    isolation: isolate;
     width: 100%;
     min-height: 100vh;
   }

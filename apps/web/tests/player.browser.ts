@@ -2121,6 +2121,8 @@ for (const [width, height] of [
         await f.page.keyboard.press('Escape');
         await f.page.locator('.fullscreen-fallback').waitFor({ state: 'hidden' });
         const settings = f.page.getByText('Room settings', { exact: true });
+        assert.equal(await settings.isVisible(), false, 'a TV shows the music, not its settings');
+        await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await settings.focus();
         await f.page.keyboard.press('m');
         await settings.click();
@@ -2132,7 +2134,6 @@ for (const [width, height] of [
           await f.page.getByRole('slider', { name: 'Volume on this device' }).count(),
           0,
         );
-        await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await f.page.getByText('Playback diagnostics', { exact: true }).click();
         const diagnostics = await f.page.locator('.playback-diagnostics pre').innerText();
         assert(!diagnostics.includes(code) && !diagnostics.includes(current.id));

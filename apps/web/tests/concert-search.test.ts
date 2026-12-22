@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONCERT_CATALOG } from '../../../lib/concert-catalog.ts';
-import { concertSets, searchSets, titleDetail } from '../src/lib/library/concert-search.ts';
+import {
+  concertSets,
+  FEATURED_SETS,
+  featuredSets,
+  searchSets,
+  titleDetail,
+} from '../src/lib/library/concert-search.ts';
 
 test('all festivals together list every recording once, newest first', () => {
   const sets = concertSets();
@@ -69,4 +75,22 @@ test('a title is shown only when it adds something', () => {
   // The weekend tells two sets by the same artist apart.
   assert.equal(titleDetail({ ...set, title: 'Hardwell WE2 | Ultra Miami 2026' }), 'Weekend 2');
   assert.equal(titleDetail({ ...set, title: 'Hardwell | Ultra Miami 2026 - WE 3' }), 'Weekend 3');
+});
+
+test('the front page shows new sets of well-known artists, and others every turn', () => {
+  const turns = Array.from({ length: 5 }, (_, turn) => featuredSets(20_000 + turn));
+  for (const sets of turns) {
+    assert.equal(sets.length, FEATURED_SETS);
+    assert.equal(new Set(sets.map((set) => set.artist.toLowerCase())).size, sets.length);
+    for (const set of sets)
+      assert.equal(
+        set.year,
+        Math.max(
+          ...CONCERT_CATALOG.filter((entry) => entry.artist === set.artist).map(({ year }) => year),
+        ),
+        `${set.artist} is shown with the newest set`,
+      );
+  }
+  assert.equal(new Set(turns.flat()).size, 5 * FEATURED_SETS, 'no set returns for five turns');
+  assert.deepEqual(featuredSets(20_000), featuredSets(20_005));
 });

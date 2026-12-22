@@ -20,6 +20,26 @@
   let refused = $state(false);
   let gone = false;
 
+  // On a TV the buttons and the pointer leave the picture until somebody needs them again.
+  $effect(() => {
+    if (!active || !fullscreen) return;
+    const root = document.documentElement;
+    let timer: ReturnType<typeof setTimeout>;
+    const wake = () => {
+      delete root.dataset.tvIdle;
+      clearTimeout(timer);
+      timer = setTimeout(() => (root.dataset.tvIdle = ''), 5_000);
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown'] as const;
+    events.forEach((event) => document.addEventListener(event, wake, { passive: true }));
+    wake();
+    return () => {
+      clearTimeout(timer);
+      delete root.dataset.tvIdle;
+      events.forEach((event) => document.removeEventListener(event, wake));
+    };
+  });
+
   async function fill() {
     const filled = await enterFullscreen(document.documentElement);
     // The answer can arrive after TV mode or the room was left.
