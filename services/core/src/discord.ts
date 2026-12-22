@@ -281,11 +281,10 @@ export class DiscordBot {
       }
       const choices = own.slice(0, OWN_SUGGESTIONS),
         known = new Set(choices.map((choice) => youtubeId(choice.value))),
-        tracks = (await this.searchWhileTyping(interaction, query).catch(() => [])).map((t) => ({
-          id: t.id,
-          name: t.artist + ' · ' + t.title,
-        })),
-        festival = suggestSets(query);
+        found = await this.searchWhileTyping(interaction, query).catch(() => []),
+        tracks = (found ?? []).map((t) => ({ id: t.id, name: t.artist + ' · ' + t.title })),
+        // Nobody sees the answer to a text they have already changed.
+        festival = suggestSets(found ? query : '');
       // Whoever names a festival or asks for a set gets sets first. Otherwise songs come first.
       for (const { id, name } of festival.wanted
         ? [...festival.sets, ...tracks]
@@ -299,11 +298,11 @@ export class DiscordBot {
       if (!interaction.responded) await interaction.respond([]).catch(() => {});
     }
   }
-  /** Searches at most once a second, for the text the listener stopped at. */
+  /** Searches at most once a second, for the text the listener stopped at, not for the others. */
   private async searchWhileTyping(
     interaction: AutocompleteInteraction,
     query: string,
-  ): Promise<Pick<Track, 'id' | 'title' | 'artist'>[]> {
+  ): Promise<Pick<Track, 'id' | 'title' | 'artist'>[] | undefined> {
     const author = interaction.user.id,
       started = Date.now(),
       last = this.autocompleteAt.get(author) ?? 0,
@@ -313,7 +312,7 @@ export class DiscordBot {
     this.autocompleteLatest.set(author, interaction);
     try {
       await new Promise((resolve) => setTimeout(resolve, wait));
-      if (this.autocompleteLatest.get(author) !== interaction) return [];
+      if (this.autocompleteLatest.get(author) !== interaction) return;
       const now = Date.now();
       if (this.autocompleteAt.size > 1000) this.autocompleteAt.clear();
       this.autocompleteAt.set(author, now);

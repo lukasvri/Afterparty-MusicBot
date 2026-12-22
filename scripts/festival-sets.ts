@@ -4,7 +4,7 @@ import { CONCERT_CATALOG } from '../lib/concert-catalog.ts';
 
 /**
  * The bot's image contains only services/core, so it gets a compact copy of the website's
- * festival library: festival, year, video and "artist | stage or weekend".
+ * festival library: festival, year, video and "artist | stage and weekend".
  */
 export function festivalSets() {
   const events: Record<string, Record<string, Record<string, string>>> = {},
@@ -13,7 +13,7 @@ export function festivalSets() {
     if (seen.has(set.videoId)) continue;
     seen.add(set.videoId);
     const weekend = /\b(?:WE|Weekend) ?(\d)\b/i.exec(set.title),
-      detail = set.stage || (weekend ? `Weekend ${weekend[1]}` : '');
+      detail = [set.stage, weekend && `Weekend ${weekend[1]}`].filter(Boolean).join(' · ');
     ((events[set.eventName] ??= {})[set.year] ??= {})[set.videoId] =
       set.artist + (detail && ` | ${detail}`);
   }

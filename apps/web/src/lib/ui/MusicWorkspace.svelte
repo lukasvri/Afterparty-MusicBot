@@ -36,10 +36,25 @@
         .querySelector<HTMLElement>(`[data-panel="${value}"]`)
         ?.focus({ preventScroll: true });
   }
+  async function browseFestivals() {
+    await select('library');
+    const show = () => {
+      const title = workspace.querySelector<HTMLElement>('#festival-title');
+      title?.scrollIntoView({ block: 'start' });
+      title?.focus({ preventScroll: true });
+      return Boolean(title);
+    };
+    if (show()) return;
+    // The library loads when it is first opened.
+    const loading = new MutationObserver(() => {
+      if (active !== 'library' || show()) loading.disconnect();
+    });
+    loading.observe(workspace, { childList: true, subtree: true });
+  }
 </script>
 
 {#snippet festivals()}
-  <button class="shortcut" onclick={() => void select('library')}>
+  <button class="shortcut" onclick={() => void browseFestivals()}>
     <Icon name="headphones" />
     <span>
       Browse festival sets<small>Full concerts from Tomorrowland, Ultra, EDC and more</small>
@@ -186,6 +201,10 @@
   .workspace-panel:focus-visible {
     outline: 2px solid var(--red);
     outline-offset: -3px;
+  }
+  .workspace-panel :global(#festival-title) {
+    outline: 0;
+    scroll-margin-top: 80px;
   }
   .workspace-panel :global(.queue-panel) {
     border: 0;

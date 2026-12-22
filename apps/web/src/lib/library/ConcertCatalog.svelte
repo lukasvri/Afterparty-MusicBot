@@ -51,7 +51,6 @@
   const pendingSets = $derived(selected.filter((entry) => !queuedIds.includes(entry.videoId)));
   function reset() {
     page = 0;
-    query = '';
     error = '';
   }
   async function add(ids: readonly string[]) {
@@ -79,7 +78,7 @@
 
 <section class="catalog" aria-labelledby="festival-title" aria-busy={adding}>
   <p class="eyebrow red">THE BIGGER STAGE</p>
-  <h2 id="festival-title">Festival concerts</h2>
+  <h2 id="festival-title" tabindex="-1">Festival concerts</h2>
   {#if events.length}
     <p>Full sets from official uploads. Search them all, or pick a festival and a year.</p>
     <label class="sr-only" for="festival-search">Find an artist or stage</label>
@@ -104,7 +103,8 @@
           value={eventId}
           onchange={(event) => {
             eventId = event.currentTarget.value;
-            year = eventId ? (yearsOf(eventId)[0] ?? 0) : 0;
+            // A search goes on through every year. Without one, the newest year comes first.
+            year = eventId && !query.trim() ? (yearsOf(eventId)[0] ?? 0) : 0;
             reset();
           }}
         >
@@ -173,12 +173,13 @@
               ? `Official upload by ${entry.uploaderName}`
               : `Linked by ${entry.sourcePublisher}`}
             aria-label="Official video ↗"
+            aria-describedby={`festival-set-${entry.videoId}`}
           >
             <TrackThumbnail image={`https://i.ytimg.com/vi/${entry.videoId}/mqdefault.jpg`} />
             <span class="open"><Icon name="external" size={13} /></span>
           </a>
           <div class="set">
-            <h3>{entry.artist}</h3>
+            <h3 id={`festival-set-${entry.videoId}`}>{entry.artist}</h3>
             <p class="source">
               {[eventId && year ? '' : `${entry.eventName} ${entry.year}`, entry.stage]
                 .filter(Boolean)

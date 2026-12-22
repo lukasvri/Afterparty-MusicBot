@@ -42,6 +42,22 @@ test('words may come in any order, with or without accents, and must all match',
   assert.equal(searchSets(all, '  ').length, all.length);
 });
 
+test('people may ask in their own words, and find a weekend by its label', () => {
+  const all = concertSets(),
+    garrix = searchSets(all, 'martin garrix');
+  assert(garrix.length > 0);
+  for (const query of ['martin garrix set', 'martin garrix full live set', 'the martin garrix'])
+    assert.deepEqual(searchSets(all, query), garrix, query);
+  assert.deepEqual(searchSets(all, 'above and beyond'), searchSets(all, 'above & beyond'));
+  assert(searchSets(all, 'above and beyond').length > 0);
+  const labelled = all.filter(
+    (entry) => entry.eventId === 'tomorrowland-belgium' && titleDetail(entry) === 'Weekend 2',
+  );
+  const found = new Set(searchSets(all, 'tomorrowland weekend 2'));
+  assert(labelled.length > 10 && labelled.every((entry) => found.has(entry)));
+  assert([...found].every((entry) => /\b(?:WE|Weekend|W) ?2\b/i.test(entry.title)));
+});
+
 test('a title is shown only when it adds something', () => {
   const set = { ...CONCERT_CATALOG[0], artist: 'Hardwell', eventName: 'Ultra Miami', year: 2026 };
   assert.equal(
