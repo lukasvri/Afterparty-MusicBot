@@ -44,6 +44,7 @@ import { Commands } from './commands.ts';
 import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
+import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
 import { suggestSets } from './festival-sets.ts';
 import { startTime } from './places.ts';
 function adminLink(site: string, guildId?: string) {
@@ -107,6 +108,7 @@ export class DiscordBot {
   site: string;
   connection: VoiceConnection | null = null;
   playerMessage: PlayerMessage;
+  quiz: DiscordQuiz;
   messageTimer: ReturnType<typeof setInterval> | null = null;
   lastActivity = '';
   votes = new Set<string>();
@@ -140,6 +142,7 @@ export class DiscordBot {
       new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
     engine.ready = this.client.isReady();
     this.playerMessage = new PlayerMessage(this);
+    this.quiz = new DiscordQuiz(this);
     commands.disconnect = () => this.disconnect();
     commands.diagnostic = () => this.diagnostic();
     if (this.ownsClient) {
@@ -188,6 +191,10 @@ export class DiscordBot {
     if (interaction.guildId !== this.guildId) return;
     if (interaction.isAutocomplete()) {
       void this.autocomplete(interaction);
+      return;
+    }
+    if (interaction.isButton() && isQuizButton(interaction.customId)) {
+      void this.quiz.press(interaction);
       return;
     }
     if (
@@ -442,7 +449,7 @@ export class DiscordBot {
     this.messageTimer = setInterval(() => {
       void this.updateMessage();
       if (this.ownsClient) this.activity();
-      if (!this.engine.current && this.engine.connected) {
+      if (!this.engine.current && !this.engine.guest && this.engine.connected) {
         if (
           this.engine.settings.secondsToWaitAfterQueueEmpties > 0 &&
           Date.now() - this.idleSince > this.engine.settings.secondsToWaitAfterQueueEmpties * 1000
@@ -604,7 +611,8 @@ export class DiscordBot {
   }
   /** Discord or the network ended the connection. Hold the song and try to come back. */
   private loseVoice() {
-    const hold = !this.testing && Boolean(this.engine.current);
+    const { current, lent, suspended } = this.engine,
+      hold = !this.testing && (Boolean(current) || (lent && suspended));
     if (hold) this.engine.suspend();
     this.disconnect();
     if (hold) void this.returnToVoice();
@@ -924,6 +932,10 @@ export class DiscordBot {
         }
         return;
       }
+      if (name === 'guess') {
+        await this.quiz.command(interaction);
+        return;
+      }
       if (name === 'favorites') {
         const sub = interaction.options.getSubcommand(),
           favorites = e.store.favorites(interaction.user.id);
@@ -1063,7 +1075,14 @@ export class DiscordBot {
         input.seconds =
           parseTime(text('time', true)) + (name === 'fseek' ? e.snapshot().position : 0);
       }
+      const game = action === 'stop' && e.lent;
       await this.commands.execute(input, 'discord', interaction.user.id);
+      if (game) {
+        await interaction.editReply(
+          'The game has ended and the music continues. Use `/stop` again to stop it too.',
+        );
+        return;
+      }
       const playing = name === 'skip' && e.current;
       await interaction.editReply(
         actionReply(String(input.action), input) +

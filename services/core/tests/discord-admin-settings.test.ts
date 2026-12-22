@@ -24,9 +24,10 @@ const expected = [
   'cleanup',
   'disconnect',
   'fseek',
+  'guess',
 ];
 
-test('the registered command menu has 17 working commands and keeps advanced choices on play', () => {
+test('the registered command menu has 18 working commands and keeps advanced choices on play', () => {
   assert.deepEqual(registered.map((command) => command.name).sort(), expected.toSorted());
   assert.deepEqual(
     registered.find((command) => command.name === 'play')!.options!.map((option) => option.name),

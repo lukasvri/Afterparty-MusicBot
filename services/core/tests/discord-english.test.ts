@@ -374,8 +374,8 @@ test('guild startup submits the English definitions to a synthetic guild without
   try {
     await DiscordBot.prototype.start.call(bot as never, 'unused-synthetic-token');
     assert.deepEqual(registered, definitions);
-    assert.equal(registered!.length, 17);
-    assert.equal(new Set(registered!.map((d) => d.name)).size, 17);
+    assert.equal(registered!.length, 18);
+    assert.equal(new Set(registered!.map((d) => d.name)).size, 18);
     const inspect = (nodes: { name: string; description?: string; options?: unknown[] }[]) => {
       for (const node of nodes) {
         assert.match(node.name, /^[a-z0-9-]{1,32}$/);
