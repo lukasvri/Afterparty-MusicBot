@@ -12,7 +12,7 @@ import {
   type SendableChannels,
   type TextBasedChannel,
 } from 'discord.js';
-import { DiscordSink, encodeOpus, Mixer, type BufferedTrack } from './audio.ts';
+import { encodeOpus, Mixer, type BufferedTrack } from './audio.ts';
 import type { DiscordBot } from './discord.ts';
 import { brand, plain } from './player-message.ts';
 import { UserError } from './types.ts';
@@ -33,7 +33,6 @@ export class DiscordQuiz {
   private message: Message | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   timing = { answerMs: 20000, revealMs: 7000 };
-  makeSink = () => new DiscordSink();
   constructor(bot: DiscordBot) {
     this.bot = bot;
   }
@@ -79,6 +78,8 @@ export class DiscordQuiz {
       const songs = quizSongs(pack, engine.providers),
         channel = this.writable(interaction.channel);
       await bot.sameVoice(interaction, { join: true });
+      // The bot was on its way back to interrupted music, and this has brought it back.
+      engine.continueHeld();
       const game: VoiceQuiz = new VoiceQuiz(
         pack,
         rounds,
@@ -88,7 +89,7 @@ export class DiscordQuiz {
           play: (song, offset) => this.play(game, song, offset),
           listeners: () => this.listeners(),
           show: () => this.show(game),
-          over: () => this.over(game),
+          over: () => engine.takeBack(game),
         },
         engine.store,
         this.timing,
@@ -134,16 +135,12 @@ export class DiscordQuiz {
       ? channel.members.filter((m) => !m.user.bot).map((m) => m.id)
       : [];
   }
-  private sink: DiscordSink | null = null;
   private play(game: VoiceQuiz, song: BufferedTrack, offset: number): QuizSound {
-    const { engine, connection } = this.bot;
-    if (!engine.lent) {
-      // The music played on while the first song was found.
-      engine.lend(game);
-      this.sink = this.makeSink();
-      connection?.subscribe(this.sink.player);
-    }
-    const sink = this.sink!;
+    // The engine ignores what its own player says about sound that it did not start.
+    const { engine } = this.bot,
+      { sink } = engine;
+    // The music played on while the first song was found.
+    if (!engine.lent) engine.lend(game);
     let quiet = false,
       stopped = false;
     const mixer = new Mixer({
@@ -178,11 +175,6 @@ export class DiscordQuiz {
         mixer.destroy();
       },
     };
-  }
-  private over(game: VoiceQuiz) {
-    this.sink = null;
-    this.bot.connection?.subscribe(this.bot.sink.player);
-    this.bot.engine.takeBack(game);
   }
   /** One edit at a time, always with the newest state. */
   private show(game: VoiceQuiz) {

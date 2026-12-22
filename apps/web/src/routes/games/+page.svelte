@@ -956,7 +956,7 @@
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
     align-items: center;
     gap: 16px 40px;
-    max-width: 1160px;
+    grid-column: 1 / -1;
     margin-top: 40px;
     padding: var(--panel-space);
     border: 1px solid var(--red);

@@ -124,6 +124,8 @@ export class Engine extends EventEmitter {
   /** The game has the voice channel. The music keeps its place and nothing may start it. */
   lent = false;
   private radioWasWaiting = false;
+  /** What waited in the queue when the game began, without anybody having started it. */
+  private idleQueue = new Set<string>();
   /** Playback that lost its voice connection. The next start continues it. */
   private suspension: Recovery | null = null;
   constructor(store: Store, providers: Providers, sink: Sink) {
@@ -272,7 +274,7 @@ export class Engine extends EventEmitter {
       epoch: this.epoch,
       sequence: this.sequence,
       serverTime: now,
-      buffering: this.loading || this.sink.buffering(),
+      buffering: this.loading || (Boolean(current) && this.sink.buffering()),
     };
   }
   websiteSnapshot(): PublicState {
@@ -366,6 +368,7 @@ export class Engine extends EventEmitter {
       playing = track ?? this.current,
       paused = this.paused && !this.autoPaused;
     this.radioWasWaiting = this.radioWaiting;
+    this.idleQueue = new Set(playing ? [] : this.queue.map((entry) => entry.entryId));
     if (playing) {
       this.adoptTrack(playing);
       this.checkpoint();
@@ -384,13 +387,21 @@ export class Engine extends EventEmitter {
     this.guest = null;
     this.lent = false;
     if (!lent || !this.connected) return;
-    if (this.suspension || this.queue.length) {
+    if (this.suspension || this.queue.some((entry) => !this.idleQueue.has(entry.entryId))) {
       const paused = this.suspension?.paused === true;
       // With an empty channel the music waits, and starts when somebody returns.
       this.autoPaused = this.nobodyListening && !paused;
       void this.startNext(paused || this.nobodyListening);
     } else if (this.radioWasWaiting) this.waitForRadio();
     else this.changed();
+  }
+  /** Goes on with a song that was held for a voice connection, once there is one again. */
+  continueHeld() {
+    if (this.suspension && !this.current) void this.startNext(this.suspension.paused);
+  }
+  /** The song a game or a lost connection has interrupted. */
+  get heldTrack() {
+    return this.suspension?.track ?? null;
   }
   private endGuest() {
     const { guest } = this;

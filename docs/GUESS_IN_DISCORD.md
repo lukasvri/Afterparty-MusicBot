@@ -19,7 +19,7 @@ A song that cannot be found or gives no sound is replaced without counting as a 
 
 ## What happens to the music
 
-The music plays on until the first song is ready, and continues at the same place after the game. If it was paused, it stays paused. Songs added meanwhile wait in the queue. Pause, skip and seek are refused during a game, and `/stop` ends the game before it ends the music. Leaving the voice channel or the sleep timer ends both.
+The music plays on until the first song is ready, and continues at the same place after the game. If it was paused, it stays paused, and a queue nobody had started stays idle. Songs added meanwhile wait in the queue. Pause, skip and seek are refused during a game, and `/stop` ends the game first and the music the next time. While the first song is still being found, the music is what people hear, so `/stop` ends both. Leaving the voice channel or the sleep timer ends both.
 
 The song of a round is never put in the queue, the player message, the history, radio or the website, so nothing outside the card can give it away.
 

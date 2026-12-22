@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { BufferedTrack, Prepared } from './audio.ts';
+import { cut } from './player-message.ts';
 import type { Providers } from './providers.ts';
 import { isRadioMusic, radioArtist, radioTitle, songIdentity } from './radio.ts';
 import type { Store } from './store.ts';
@@ -34,7 +35,7 @@ const RECENT = 'guess-recent';
 
 const label = ({ title, artist }: Pick<QuizSong, 'title' | 'artist'>) => {
   const text = `${title} · ${artist}`;
-  return text.length > LABEL ? text.slice(0, LABEL - 1).trimEnd() + '…' : text;
+  return text.length > LABEL ? cut(text, LABEL - 1).trimEnd() + '…' : text;
 };
 function shuffled<T>(items: readonly T[]) {
   const all = [...items];
@@ -89,7 +90,7 @@ export type QuizHost = {
   listeners(): string[];
   /** Draws the card for the present state. */
   show(): Promise<unknown>;
-  /** The game is over. The voice channel is free unless the engine took it back. */
+  /** The game is over and the music may go on. */
   over(): void;
 };
 export type QuizSound = { heard: Promise<boolean>; fade(): void; stop(): void };
@@ -208,7 +209,8 @@ export class VoiceQuiz {
     while (!this.end) {
       const loaded = await next;
       if (this.end) break;
-      if (!loaded) return this.finish('source');
+      // A small collection can run out of usable songs. That is an ordinary end.
+      if (!loaded) return this.finish(this.round && !this.waiting.length ? 'finished' : 'source');
       const { song, ready, offset } = loaded;
       this.sound = this.host.play(ready, offset);
       const heard = await this.sound.heard;
@@ -245,6 +247,8 @@ export class VoiceQuiz {
       silent = this.answers.size ? 0 : silent + 1;
       void this.host.show();
       await this.wait(this.timing.revealMs);
+      // Finding the next song can take longer than this. Music is better than silence.
+      if (!last && silent < SILENT_ROUNDS) await next;
       if (this.end) break;
       this.sound.fade();
       await this.wait(400);

@@ -1075,7 +1075,14 @@ export class DiscordBot {
         input.seconds =
           parseTime(text('time', true)) + (name === 'fseek' ? e.snapshot().position : 0);
       }
+      const game = action === 'stop' && e.lent;
       await this.commands.execute(input, 'discord', interaction.user.id);
+      if (game) {
+        await interaction.editReply(
+          'The game has ended and the music continues. Use `/stop` again to stop it too.',
+        );
+        return;
+      }
       const playing = name === 'skip' && e.current;
       await interaction.editReply(
         actionReply(String(input.action), input) +

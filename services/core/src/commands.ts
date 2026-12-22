@@ -366,7 +366,7 @@ export class Commands {
           id: randomUUID(),
           name: String(input.name ?? 'Saved queue').slice(0, 80),
           createdAt: new Date().toISOString(),
-          tracks: [...(e.current ? [e.current] : []), ...e.queue],
+          tracks: [e.current ?? e.heldTrack, ...e.queue].filter((track) => track !== null),
         });
         e.store.set('snapshots', snapshots.slice(0, 100));
         break;

@@ -50,6 +50,7 @@ const song = (n: number, patch: Partial<Track> = {}): Track => ({
 /** Takes the sound the way Discord does, and says that it is heard. */
 class Ear {
   heard = 0;
+  stops = 0;
   playing = 0;
   player = {};
   onIdle = null;
@@ -63,6 +64,7 @@ class Ear {
   pause() {}
   resume() {}
   stop() {
+    this.stops++;
     this.heard = 0;
   }
   duration() {
@@ -85,11 +87,10 @@ const PEOPLE = ['ann', 'bob'];
 function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, revealMs: 30 }) {
   const folder = mkdtempSync(join(tmpdir(), 'afterparty-quiz-')),
     file = join(folder, 'song.wav');
-  writeFileSync(file, wave(60));
+  writeFileSync(file, wave(100));
   const store = new Store(':memory:'),
     providers = new Providers(store, {}),
     sink = new Ear(),
-    quizEar = new Ear(),
     engine = new Engine(store, providers, sink as never);
   engine.settings.radio = false;
   engine.connected = true;
@@ -127,7 +128,6 @@ function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, reve
     channels: { cache: new Collection<string, unknown>([['voice', voice]]) },
     members: { me: {}, fetch: async (id: string) => ({ id, voice: { channel: voice } }) },
   };
-  const subscribed: unknown[] = [];
   const bot = Object.assign(Object.create(DiscordBot.prototype), {
     guildId: 'guild',
     engine,
@@ -137,7 +137,6 @@ function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, reve
     connection: {
       joinConfig: { channelId: 'voice' },
       state: { status: 'ready' },
-      subscribe: (player: unknown) => subscribed.push(player),
       destroy() {},
     },
     talking: new Set(),
@@ -146,7 +145,6 @@ function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, reve
   bot.playerMessage = new PlayerMessage(bot);
   bot.quiz = new DiscordQuiz(bot);
   bot.quiz.timing = timing;
-  bot.quiz.makeSink = () => quizEar as never;
   t.after(async () => {
     engine.close();
     store.close();
@@ -216,7 +214,6 @@ function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, reve
     store,
     providers,
     sink,
-    quizEar,
     cards,
     card,
     command,
@@ -226,7 +223,6 @@ function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, reve
     wrong,
     looked,
     streamed,
-    subscribed,
   };
 }
 async function until(done: () => boolean, ms = 8000) {
@@ -300,7 +296,6 @@ test('the music waits for the first song and continues at its place afterwards',
   release();
   await g.question(1);
   assert.equal(g.engine.current, null);
-  assert.equal(g.subscribed.at(-1), g.quizEar.player);
   await g.command('stop');
   await until(() => g.engine.current?.id === song(1).id);
   assert.equal(Math.round(g.engine.snapshot().position), 42);
@@ -308,7 +303,6 @@ test('the music waits for the first song and continues at its place afterwards',
     g.engine.queue.map((track) => track.id),
     [song(2).id],
   );
-  assert.equal(g.subscribed.at(-1), g.sink.player);
 });
 
 test('music paused before the game stays paused after it', async (t) => {
@@ -326,7 +320,7 @@ test('songs added during a game wait for its end, and skipping is refused', asyn
   const g = setup(t);
   await g.command('start', { rounds: 3 });
   await g.question(1);
-  const rounds = g.quizEar.playing;
+  const rounds = g.sink.playing;
   assert.equal(g.engine.enqueue([song(5)], true, true), 1);
   assert.equal(g.engine.current, null);
   for (const action of ['skip', 'resume', 'seek', 'unskip', 'replay', 'pause'])
@@ -335,7 +329,7 @@ test('songs added during a game wait for its end, and skipping is refused', asyn
       /Guess the Song is playing/,
       action,
     );
-  assert.equal(g.quizEar.playing, rounds);
+  assert.equal(g.sink.playing, rounds);
   // Stop ends the game first, not the queue somebody just filled.
   await g.bot.commands.execute({ action: 'stop' }, 'admin');
   await until(() => g.engine.current?.id === song(5).id);
@@ -412,6 +406,28 @@ test('songs that cannot be found or played are replaced without anybody noticing
   assert(!g.cards.some((c) => /unavailable|wrong/i.test(c.embeds[0].toJSON().description ?? '')));
 });
 
+test('a song plays on until the next one is ready, so nobody waits in silence', async (t) => {
+  const g = setup(t),
+    stream = g.providers.stream;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let calls = 0;
+  g.providers.stream = async (...args) => {
+    if (++calls === 2) await held;
+    return stream.apply(g.providers, args);
+  };
+  await g.command('start', { rounds: 3 });
+  await g.question(1);
+  const before = g.sink.stops;
+  for (const who of PEOPLE) await g.press(who, g.right().custom_id);
+  await until(() => g.card().buttons[0].disabled === true);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(g.sink.stops, before);
+  release();
+  await g.question(2);
+  assert.equal(g.sink.stops, before + 1);
+});
+
 test('a source that gives nothing ends the game with a reason and few requests', async (t) => {
   const g = setup(t);
   let calls = 0;
@@ -432,7 +448,7 @@ test('a game nobody plays stops by itself', async (t) => {
   await g.command('start', { rounds: 10 });
   await until(() => !g.bot.quiz.running);
   assert.match(g.card().text, /nobody answered/i);
-  assert(g.quizEar.playing <= 3);
+  assert(g.sink.playing <= 3);
 });
 
 test('music that comes back to an empty channel waits for somebody to hear it', async (t) => {
@@ -454,7 +470,7 @@ test('the songs this server has played can be the quiz, without new searches', a
   for (let n = 1; n <= 9; n++)
     g.store.record(
       'played-' + n,
-      song(n, { title: `Name ${'abcdefghi'[n - 1]}`, artist: `Band ${n} - Topic` }),
+      song(n, { title: `Name ${'abcdefghi'[n - 1]}`, artist: `Band ${n} - Topic`, duration: 100 }),
     );
   g.store.record('long', song(20, { title: 'Full set', duration: 7200 }));
   await g.command('start', { songs: 'server', rounds: 5 });
@@ -479,6 +495,69 @@ test('only one game runs at a time, and a finished one can be played again', asy
   await until(() => g.bot.quiz.running);
   assert.match((await g.command('stop'))[0], /ended/i);
   assert.match((await g.command('stop'))[0], /No game/i);
+});
+
+test('a game that starts while the bot returns to lost music brings that music back too', async (t) => {
+  const g = setup(t);
+  await g.engine.startTrack(song(1), 0);
+  g.engine.suspend();
+  g.engine.setConnection(true);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  g.providers.matchSong = async () => (await held, Promise.reject(new Error('refused')));
+  await g.command('start', { rounds: 3 });
+  assert.equal(g.engine.current?.id, song(1).id);
+  release();
+  await until(() => !g.bot.quiz.running);
+  assert.equal(g.engine.current?.id, song(1).id);
+});
+
+test('a queue that nobody had started stays idle after a game', async (t) => {
+  const g = setup(t);
+  g.engine.queue = [song(7)];
+  await g.command('start', { rounds: 3 });
+  await g.question(1);
+  await g.command('stop');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(g.engine.current, null);
+  assert.equal(g.engine.queue.length, 1);
+});
+
+test('the stop command says that only the game ended, and saving the queue keeps the held song', async (t) => {
+  const g = setup(t);
+  await g.engine.startTrack(song(1), 0);
+  await g.command('start', { rounds: 3 });
+  await g.question(1);
+  await g.bot.commands.execute({ action: 'snapshot-save', name: 'Evening' }, 'admin');
+  const [saved] = g.store.get<{ tracks: Track[] }[]>('snapshots', []);
+  assert.deepEqual(
+    saved.tracks.map((track) => track.id),
+    [song(1).id],
+  );
+  assert.match((await g.command('', {}, 'stop'))[0], /game has ended.*music continues/);
+  await until(() => g.engine.current?.id === song(1).id);
+});
+
+test('a small collection that runs out ends with scores, not with blame', async (t) => {
+  const g = setup(t, PEOPLE, { answerMs: 60000, revealMs: 10 }),
+    stream = g.providers.stream;
+  for (let n = 1; n <= 8; n++)
+    g.store.record(
+      'played-' + n,
+      song(n, { title: 'Name ' + 'abcdefgh'[n - 1], artist: `Band ${n} - Topic`, duration: 100 }),
+    );
+  g.providers.stream = async (track, ...rest) => {
+    if (track.id === song(3).id) throw new Error('This video is unavailable');
+    return stream.call(g.providers, track, ...rest);
+  };
+  await g.command('start', { songs: 'server', rounds: 8 });
+  for (let round = 1; round <= 7; round++) {
+    await g.question(round);
+    for (const who of PEOPLE) await g.press(who, g.right().custom_id);
+  }
+  await until(() => !g.bot.quiz.running);
+  assert.doesNotMatch(g.card().text, /YouTube/);
+  assert.match(g.card().text, /7 right/);
 });
 
 test('songs from the last games come back late', async (t) => {
