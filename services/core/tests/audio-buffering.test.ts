@@ -4,7 +4,9 @@ import { once } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import {
+  DiscordSink,
   encodeOpus,
   FRAME_BYTES,
   FRAME_MS,
@@ -13,6 +15,9 @@ import {
   PcmDecoder,
   READ_AHEAD_SECONDS,
 } from '../src/audio.ts';
+import { Engine } from '../src/engine.ts';
+import { Providers } from '../src/providers.ts';
+import { Store } from '../src/store.ts';
 import type { Track } from '../src/types.ts';
 
 const track = { id: 'synthetic', entryId: 'entry', title: 'Tone', duration: 3600 } as Track;
@@ -118,6 +123,7 @@ function fed() {
     queued: 0,
     error: null,
     ended: false,
+    child: { stdout: { destroy() {} }, kill() {} },
     iterator: {
       next: () =>
         ready.length
@@ -132,6 +138,12 @@ function fed() {
     else ready.push(value);
   };
   return { decoder, give };
+}
+/** Fails if the frame is held back although its data is there. */
+async function soon(frame: Promise<unknown>) {
+  const given = performance.now();
+  await frame;
+  assert(performance.now() - given < 300, 'the frame was held back');
 }
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -156,7 +168,7 @@ test('a short delay nobody hears is not made longer', async () => {
   const next = decoder.frame();
   await pause(60);
   give(1);
-  await next;
+  await soon(next);
 });
 
 test('the first sound does not wait for a reserve', async () => {
@@ -164,5 +176,117 @@ test('the first sound does not wait for a reserve', async () => {
   const first = decoder.frame();
   await pause(MIX_AHEAD_FRAMES * FRAME_MS + 100);
   give(1);
-  await first;
+  await soon(first);
+});
+
+test('a stopped decoder with a full reserve refuses the next frame', async () => {
+  const { decoder, give } = fed();
+  give(READ_AHEAD_SECONDS * 50 + 2);
+  await decoder.frame();
+  await pause(20);
+  decoder.stop();
+  await assert.rejects(decoder.frame(), /stopped/);
+});
+
+test('a song that ends earlier than stated still prepares the next one in time', async () => {
+  let left = 50,
+    asked = -1;
+  const decoder = {
+    frame: async () => (left-- > 0 ? loud() : null),
+    stop() {},
+    // Everything has been read ahead, so the decoder already knows the real end.
+    ended: true,
+  } as unknown as PcmDecoder;
+  const mixer = new Mixer({
+    first: { track, decoder },
+    offset: 0,
+    bitrate: 96000,
+    volume: () => 100,
+    crossfade: () => 0,
+    next: async () => {
+      asked = left;
+      return null;
+    },
+    onSegment() {},
+  });
+  for (let i = 0; i < 10; i++) await mixer.produce();
+  assert(asked > 40, 'the lookup starts while there is music left');
+  mixer.destroy();
+});
+
+test('adding to the back of the queue keeps the prepared next song', async (t) => {
+  const store = new Store(':memory:'),
+    sink = new DiscordSink(),
+    engine = new Engine(store, new Providers(store, {}), sink),
+    prepared: string[] = [],
+    stopped: string[] = [];
+  t.after(() => {
+    engine.stop();
+    engine.close();
+    store.close();
+  });
+  const song = (n: number): Track => ({
+    ...track,
+    id: 'song000000' + n,
+    entryId: 'entry-' + n,
+    artist: 'Artist',
+    image: '',
+    duration: 20,
+    live: false,
+    embeddable: true,
+  });
+  engine.connected = true;
+  engine.settings.radio = false;
+  engine.prepare = async (track) => {
+    prepared.push(track.entryId!);
+    const decoder = { frame: async () => loud(), stop: () => stopped.push(track.entryId!) };
+    return { track, decoder: decoder as unknown as PcmDecoder };
+  };
+  const until = async (count: number) => {
+    for (let i = 0; i < 100 && prepared.length < count; i++) await pause(10);
+    assert.equal(prepared.length, count);
+  };
+  engine.queue = [song(2)];
+  await engine.startTrack(song(1));
+  await until(2);
+  engine.enqueue([song(3)]);
+  engine.setSettings({ volumeStep: 1 } as never);
+  await pause(100);
+  assert.deepEqual(prepared, ['entry-1', 'entry-2'], 'nothing is looked up again');
+  assert.deepEqual(stopped, []);
+  engine.move(1, 0);
+  assert.deepEqual(stopped, ['entry-2'], 'a real change replaces it');
+  await pause(20);
+  assert.equal(engine.queue[0].entryId, 'entry-3');
+});
+
+test('a slow lookup of the next song is not mistaken for a broken source', () => {
+  const sink = new DiscordSink(),
+    player = sink.player as unknown as {
+      behaviors: { noSubscriber: string; maxMissedFrames: number };
+      _stepPrepare: () => void;
+    },
+    failures: string[] = [],
+    stream = new Readable({ read() {}, objectMode: true });
+  let waiting = true;
+  player.behaviors.noSubscriber = 'play';
+  sink.onError = (error) => failures.push(error.message);
+  stream.push(Buffer.from([1, 2, 3, 4]));
+  stream.read(0);
+  sink.play(stream, 'synthetic', () => waiting);
+  Reflect.set(player, 'state', {
+    ...Reflect.get(player, 'state'),
+    status: 'playing',
+    missedFrames: 0,
+    playbackDuration: 0,
+  });
+  const steps = player.behaviors.maxMissedFrames + 50;
+  for (let i = 0; i < steps; i++) player._stepPrepare();
+  assert.deepEqual(failures, []);
+  assert(sink.duration() <= FRAME_MS, 'the clock of the finished song stands still');
+  waiting = false;
+  for (let i = 0; i < steps; i++) player._stepPrepare();
+  assert.deepEqual(failures, ['stream-stall'], 'a source that really stops is still caught');
+  sink.stop();
+  stream.destroy();
 });
