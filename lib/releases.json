@@ -11,11 +11,11 @@
       "Radio finds related songs in YouTube's own mix and an open music catalog, and no longer gets stuck on one artist. A full DJ set is followed by another from a related performer.",
       "Precise alignment is the default on devices without a saved choice, and a muted video closes small delays with a brief speed change instead of a jump. Stable connection remains available in playback settings.",
       "Search prefers full sets for concerts and the original song over loops, sound-altered edits and lyric channels. Spotify songs with edition notes or featured artists match better, and playlist imports keep songs whose availability YouTube does not report.",
-      "The website has a cleaner start page and games page, song covers in every queue and a clear progress bar in concerts. On phones the video starts higher up, and the TV shows the artist and any problem on the screen.",
+      "The website has a cleaner start page and games page, song covers in every queue and a clear concert progress bar. On phones the video starts higher up, and the TV shows the artist.",
       "When everyone leaves the voice channel, the Discord bot pauses and waits a minute instead of leaving at once. If someone returns, the music continues.",
       "After a mistaken stop, the player offers the songs back from the same place. It also says when a requested song had to be skipped, and shows votes to skip.",
-      "A new volume in Discord is heard in under a second instead of after more than fifteen, also when the music is lowered while people speak. An uneven connection gives a short pause instead of stuttering.",
-      "In Discord, /queue turns pages and removes the song you choose, and a finished player can play the last song again. The /play field offers your favorites and recent songs, also while you type.",
+      "A new volume in Discord is heard in under a second instead of after more than fifteen. An uneven connection gives a short pause instead of stuttering.",
+      "In Discord, /queue turns pages and removes songs, and a finished player can play the last song again. While you type, /play suggests your favorites and recent songs.",
       "The Discord player, queue, history and help have a clearer layout, and commands confirm what changed. This remains a preview release.",
       "Skipping to another point inside a room video is shared with everyone, instead of now and then jumping back."
     ]
