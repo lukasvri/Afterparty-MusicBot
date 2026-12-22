@@ -5,6 +5,7 @@
     "title": "Festival library and cleaner starts in Discord",
     "items": [
       "One search covers more than 1,100 full festival sets, now with pictures. In Discord, /play suggests them too, and an empty queue leads to them.",
+      "Continue a long set where you left it: /play in Discord suggests it first. YouTube links with a start time begin there.",
       "Music in Discord is back at full strength at once after a pause, a skip or a new song, instead of fading up from near silence.",
       "A song that ends or is skipped stops cleanly, without leftover sound.",
       "The website loads a page again by itself if it opens in the middle of an update. This remains a preview release."

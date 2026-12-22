@@ -7,6 +7,7 @@ import { DiscordBot } from '../src/discord.ts';
 import { Commands } from '../src/commands.ts';
 import { Store } from '../src/store.ts';
 import { Engine } from '../src/engine.ts';
+import { Places } from '../src/places.ts';
 import { Providers } from '../src/providers.ts';
 import { publicTrack, type Track } from '../src/types.ts';
 import { deferred } from './deferred.ts';
@@ -24,6 +25,7 @@ function favoriteFixture() {
     guildId: 'synthetic-guild',
     engine: {
       store,
+      places: new Places(store),
       providers: {
         suggest: async () => {
           throw Error('Unexpected provider search');
@@ -250,6 +252,48 @@ test('typed text finds own favorites and recent songs beside, or instead of, the
       throw Error('Unexpected provider search');
     };
     assert.deepEqual(await ask(link('found000001')), [], 'a pasted link is already an answer');
+  } finally {
+    t.close();
+  }
+});
+
+test('a long set that was left is the first suggestion, with a link to where it stopped', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const t = favoriteFixture();
+  const ask = async (value: string) => {
+    const call = autocompleteInteraction('play', 'query', value);
+    t.bot.handleInteraction(call.interaction as never);
+    context.mock.timers.tick(400);
+    await call.responded;
+    context.mock.timers.tick(5000);
+    return call.replies[0] as { name: string; value: string }[];
+  };
+  try {
+    const set = {
+      id: 'longset0001',
+      artist: 'Aster',
+      title: 'Night Garden',
+      duration: 3600,
+      image: '',
+      source: 'youtube',
+    } as never;
+    t.store.favorite('listener', 'Another song', 'https://youtu.be/favorite001');
+    t.store.record('one', set, 1);
+    t.bot.engine.places.leave(set, 2050);
+    const link = 'https://www.youtube.com/watch?v=longset0001';
+    assert.deepEqual((await ask(''))[0], {
+      name: '▶ Continue at 34:10 · Aster · Night Garden',
+      value: link + '&t=2050s',
+    });
+    t.bot.engine.providers.suggest = async () => [];
+    assert.deepEqual(
+      (await ask('night garden')).map((choice) => choice.value),
+      [link + '&t=2050s', link],
+      'and it can still be played from the beginning',
+    );
+    assert.deepEqual(await ask('something else'), []);
+    Object.assign(t.bot.engine, { current: set });
+    assert.equal((await ask(''))[0].value, 'https://youtu.be/favorite001', 'not while it plays');
   } finally {
     t.close();
   }

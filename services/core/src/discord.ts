@@ -244,6 +244,14 @@ export class DiscordBot {
       .slice(0, 10))
       choices.set(f.query, '⭐ ' + f.name);
     const videos = new Set([...choices.keys()].map(youtubeId));
+    // A long set that was left goes first, with a link to where it stopped.
+    const left = new Map<string, string>();
+    for (const { id, artist, title, position } of this.engine.places.list()) {
+      if (id === this.engine.current?.id) continue;
+      const link = `https://www.youtube.com/watch?v=${id}&t=${position}s`,
+        name = `▶ Continue at ${formatTime(position)} · ${artist} · ${title}`;
+      if (left.size < 3 && matches(link, name)) left.set(link, name);
+    }
     for (const { video } of this.engine.store.history(50)) {
       const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id,
         name = video.artist + ' · ' + video.title;
@@ -251,7 +259,9 @@ export class DiscordBot {
       videos.add(video.id);
       choices.set(link, name);
     }
-    return [...choices].slice(0, 25).map(([value, name]) => ({ name: cut(name, 100), value }));
+    return [...left, ...choices]
+      .slice(0, 25)
+      .map(([value, name]) => ({ name: cut(name, 100), value }));
   }
   async autocomplete(interaction: AutocompleteInteraction) {
     try {

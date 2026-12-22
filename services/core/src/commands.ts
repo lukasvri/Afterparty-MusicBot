@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ConcertQueue } from './concert-queue.ts';
-import { Engine } from './engine.ts';
+import { Engine, playAgain } from './engine.ts';
+import { startTime } from './places.ts';
 import { youtubeId } from './providers.ts';
 import { UserError, type Track, type Settings, type SavedQueue } from './types.ts';
 import { validSettingValue } from './settings.ts';
@@ -27,7 +28,7 @@ const REVISION_ACTIONS = new Set([
 function replayTrack(track: Track): Track {
   // Restoring history or a saved queue is an explicit selection, so automatic
   // radio exclusions must not discard the chosen recording later in the queue.
-  const selected = { ...track, entryId: randomUUID(), radio: false };
+  const selected = { ...playAgain(track), radio: false };
   delete selected.radioRelatedTo;
   return selected;
 }
@@ -106,6 +107,8 @@ export class Commands {
           requestedBy: author,
           concert: options.concert === true,
         }));
+        const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
+        if (start && !tracks[0].live && start < tracks[0].duration) tracks[0].offset = start;
         if (
           options.concert &&
           (!tracks.length || tracks.some((t) => t.source !== 'youtube' || !t.embeddable))
@@ -224,7 +227,12 @@ export class Commands {
         break;
       case 'restore-cleared':
         if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
-        e.enqueue(e.cleared.slice(0, e.settings.playlistLimit).map(replayTrack));
+        e.enqueue(
+          // Undoing a stop returns to the same place in the song.
+          e.cleared
+            .slice(0, e.settings.playlistLimit)
+            .map((track) => ({ ...replayTrack(track), offset: track.offset })),
+        );
         break;
       case 'disconnect':
         this.cancelSleep();
@@ -241,7 +249,7 @@ export class Commands {
         if (scope !== 'admin' || !this.diagnostic) throw new UserError('Access denied.', 403);
         return this.diagnostic();
       case 'replay':
-        await e.seek(e.current?.offset ?? 0);
+        await e.seek(0);
         break;
       case 'unskip': {
         const previous = e.stepBack();

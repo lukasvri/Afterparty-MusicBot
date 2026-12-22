@@ -22,6 +22,7 @@ import {
   type PublicTrack,
   type Settings,
 } from './types.ts';
+import { Places } from './places.ts';
 export type Segment = { track: Track; startFrame: number; offset: number };
 /** The same song, starting where it was left. */
 function resumeAt(track: Track, position: number): Track {
@@ -42,6 +43,12 @@ export function positionFromSegments(segments: Segment[], duration: number) {
     : { track: null, position: 0 };
 }
 type Recovery = { track: Track; position: number; paused: boolean };
+/** The same song again. A start position counts once, so this begins at the beginning. */
+export function playAgain(track: Track): Track {
+  const again = { ...track, entryId: randomUUID() };
+  delete again.offset;
+  return again;
+}
 const RECOVERED_AFTER_SECONDS = 120;
 const NETWORK_POLL_MS = 5000;
 const NETWORK_WAIT_MS = 600000;
@@ -53,6 +60,7 @@ export class Engine extends EventEmitter {
   recoveryPosition = 0;
   store: Store;
   providers: Providers;
+  places: Places;
   sink: Sink;
   settings: Settings;
   queue: Track[];
@@ -107,6 +115,7 @@ export class Engine extends EventEmitter {
     this.store = store;
     this.providers = providers;
     this.sink = sink;
+    this.places = new Places(store);
     this.settings = store.settings();
     this.volume = this.settings.defaultVolume;
     this.queue = store.get<Track[]>('queue', []);
@@ -154,7 +163,10 @@ export class Engine extends EventEmitter {
     // A single crossfading mixer can otherwise retain every track for days.
     const duration = this.sink.duration(),
       active = this.segments.findLastIndex((s) => s.startFrame <= Math.floor(duration / 20));
-    if (active > 0) this.segments.splice(0, active);
+    if (active > 0)
+      // Mixed into the next song, so these were played to their end.
+      for (const { track } of this.segments.splice(0, active))
+        this.places.leave(track, track.duration);
     this.diagnostics.buffer(
       this.connected &&
         !this.paused &&
@@ -501,9 +513,7 @@ export class Engine extends EventEmitter {
   async preparedNext(from: Track, signal: AbortSignal) {
     const generation = this.generation;
     this.dropUnsafeRadio(from.radio ? (this.radioSeed ?? from) : from);
-    const next = this.loop
-      ? { ...from, entryId: randomUUID() }
-      : this.queue.find((t) => t.entryId !== from.entryId);
+    const next = this.loop ? playAgain(from) : this.queue.find((t) => t.entryId !== from.entryId);
     this.plannedNext = this.nextEntry(from);
     if (!next) return null;
     // Extraction belongs to this run. The mixer owns the decoded next source
@@ -622,6 +632,7 @@ export class Engine extends EventEmitter {
     buffered?: BufferedTrack,
   ) {
     this.bitrate = audioBitrate(this.channelBitrate, this.settings.audioBitrateKbps);
+    this.leaveCurrent(track);
     const generation = ++this.generation;
     this.suspension = null;
     this.waitingForNetwork = false;
@@ -810,16 +821,10 @@ export class Engine extends EventEmitter {
     this.radioRetryAt = 0;
   }
   async naturalNext() {
-    if (this.loop && this.current)
-      return this.startTrack(
-        { ...this.current, entryId: randomUUID() },
-        this.current.offset ?? 0,
-        this.paused,
-      );
+    if (this.loop && this.current) return this.startTrack(playAgain(this.current), 0, this.paused);
     if (this.loopQueue && this.current)
       this.queue.push({
-        ...this.current,
-        entryId: randomUUID(),
+        ...playAgain(this.current),
         radio: false,
         radioRelatedTo: undefined,
       });
@@ -950,8 +955,13 @@ export class Engine extends EventEmitter {
     this.historyEntries = this.historyEntries.slice(0, at);
     return previous;
   }
+  private leaveCurrent(next?: Track) {
+    const { track, position } = this.playbackClock();
+    if (track && track.id !== next?.id) this.places.leave(track, position);
+  }
   stop(clear = true) {
     if (clear) this.rememberCleared();
+    this.leaveCurrent();
     this.generation++;
     if (clear) this.queueGeneration++;
     this.runId = null;
