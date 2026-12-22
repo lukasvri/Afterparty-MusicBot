@@ -62,17 +62,21 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 test('the first song of a long list plays while the others are still being matched', async () => {
   const f = fixture();
   try {
-    let skipped = 0;
-    const adding = f.commands.add('list', 'listener', { onSkipped: (count) => (skipped = count) });
+    let radio = 0;
+    f.engine.ensureRadio = async () => void radio++;
+    const adding = f.commands.add('list', 'listener');
     await settle();
     assert.deepEqual(f.order(), ['one']);
-    // Radio can choose a song while the list is on its way. The list comes first.
-    f.engine.queue.push(song('radio', { radio: true }));
+    // Radio would put its own song between the first and the second of the list.
+    f.engine.tick();
+    assert.equal(radio, 0);
     f.rest.resolve([song('one'), song('two'), song('three')]);
     assert.equal(await adding, 3);
-    assert.equal(skipped, 2);
-    assert.deepEqual(f.order(), ['one', 'two', 'three', 'radio']);
+    assert.equal(f.engine.lastMissing, 2);
+    assert.deepEqual(f.order(), ['one', 'two', 'three']);
     assert.equal(f.engine.queue.find((track) => track.id === 'two')?.requestedBy, 'listener');
+    f.engine.tick();
+    assert.equal(radio, 1);
   } finally {
     f.close();
   }
@@ -107,17 +111,5 @@ test('a list does not start early when it is shuffled or music already plays', a
     } finally {
       f.close();
     }
-  }
-});
-
-test('a song somebody asks for plays before the one radio had ready', () => {
-  const f = fixture();
-  try {
-    f.engine.current = song('playing');
-    f.engine.queue = [song('asked'), song('radio', { radio: true })];
-    f.engine.enqueue([song('wish')]);
-    assert.deepEqual(f.order(), ['playing', 'asked', 'wish', 'radio']);
-  } finally {
-    f.close();
   }
 });

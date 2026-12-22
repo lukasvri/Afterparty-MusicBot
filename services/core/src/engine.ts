@@ -204,7 +204,13 @@ export class Engine extends EventEmitter {
     }
     // Discovery needs no audible frames. Use source startup/buffering time to
     // fill the queue too; decoding and the transition remain mixer-owned.
-    if (this.current && this.connected && !this.paused && !this.waitingForNetwork)
+    if (
+      this.current &&
+      this.connected &&
+      !this.paused &&
+      !this.waitingForNetwork &&
+      !(this.listOnItsWay && this.current.duration - position > 45)
+    )
       void this.ensureRadio();
     this.emit('clock');
   }
@@ -368,6 +374,10 @@ export class Engine extends EventEmitter {
   }
   /** The song from the latest addition, or null when several were added together. */
   lastAdded: Track | null = null;
+  /** Songs of the latest list that no upload fits. */
+  lastMissing = 0;
+  /** The rest of a playing list is still being matched. Radio only helps when it comes too late. */
+  listOnItsWay = false;
   enqueue(tracks: Track[], next = false, immediate = false, primeStartupSource?: () => void) {
     if (!tracks.length) throw new UserError('No songs found.');
     const key = (t: Track) => JSON.stringify([t.concert === true, t.id]);
@@ -385,11 +395,9 @@ export class Engine extends EventEmitter {
     if (!fresh.length) throw new UserError('This song is already in the queue.');
     if (queued.length + fresh.length > this.settings.playlistLimit)
       throw new UserError('The queue is full.');
-    // Radio only fills silence, so what somebody asks for comes before it.
-    this.queue = next
-      ? [...fresh, ...queued]
-      : [...queued.filter((t) => !t.radio), ...fresh, ...queued.filter((t) => t.radio)];
+    this.queue = next ? [...fresh, ...queued] : [...queued, ...fresh];
     this.lastAdded = fresh.length === 1 ? fresh[0] : null;
+    this.lastMissing = 0;
     this.cleared = [];
     this.mixer?.invalidateNext();
     this.persist();

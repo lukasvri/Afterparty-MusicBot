@@ -63,8 +63,6 @@ export class Commands {
       shuffle?: boolean;
       concert?: boolean;
       moderated?: boolean;
-      /** Songs in a list that no upload fits. */
-      onSkipped?: (count: number) => void;
     } = {},
   ) {
     const e = this.engine,
@@ -84,6 +82,7 @@ export class Commands {
     };
     if (startup) e.on('state', abortStopped);
     let prime: (() => void) | undefined;
+    let missing = 0;
     let open!: (first?: Track) => void;
     const opening = new Promise<Track | undefined>((resolve) => (open = resolve));
     const found = e.providers
@@ -95,7 +94,7 @@ export class Commands {
             }
           : undefined,
         startup?.signal,
-        { first: open, skipped: options.onSkipped },
+        { first: open, skipped: (count) => (missing = count) },
       )
       .finally(() => open())
       .then(
@@ -125,7 +124,8 @@ export class Commands {
           !e.queue.length
         )
           started = e.enqueue([own(first)]) > 0;
-        const outcome = await found;
+        e.listOnItsWay = started;
+        const outcome = await found.finally(() => (e.listOnItsWay = false));
         if ('error' in outcome) throw outcome.error;
         const tracks = outcome.tracks.slice(started ? 1 : 0).map(own);
         const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
@@ -154,6 +154,7 @@ export class Commands {
             options.moderated && this.concertQueue.request(tracks)
               ? tracks.length
               : e.enqueue(tracks, options.next, options.immediate, prime);
+        e.lastMissing = missing;
         this.note(
           options.concert ? 'Added a concert to Discord and Afterparty' : 'Added music to Discord',
         );

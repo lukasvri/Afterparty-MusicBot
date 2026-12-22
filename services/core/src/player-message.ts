@@ -394,16 +394,16 @@ export class PlayerMessage {
     this.noticeUntil = text ? Date.now() + ms : 0;
     return this.update(true).catch(() => {});
   }
-  async confirmQueue(count: number, concert: boolean, skipped = 0): Promise<void> {
-    const { lastAdded: song, queue } = this.bot.engine;
+  async confirmQueue(count: number, concert: boolean): Promise<void> {
+    const { lastAdded: song, lastMissing: missing, queue } = this.bot.engine;
     // The card already shows a song that starts at once, so only a waiting one has a number.
     const place = song ? queue.findIndex((t) => t.entryId === song.entryId) + 1 : 0;
     this.notice =
       count === 1 && song
         ? `✓ Added **${plain(song.title, 100) || 'Untitled track'}**${place ? ` · number ${place} in the queue` : ''}.`
         : `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
-    if (skipped)
-      this.notice += ` ${skipped} ${skipped === 1 ? 'song has' : 'songs have'} no matching upload on YouTube.`;
+    if (missing)
+      this.notice += ` ${missing} ${missing === 1 ? 'song has' : 'songs have'} no matching upload on YouTube.`;
     this.noticeUntil = Date.now() + 15000;
     this.noticeKind = '';
     await this.update(true, true);

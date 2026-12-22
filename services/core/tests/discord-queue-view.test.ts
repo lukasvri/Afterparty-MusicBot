@@ -313,7 +313,8 @@ test('the confirmation names one added song and its number in the queue', async 
     t.engine.enqueue([song(4), song(5)]);
     await player.confirmQueue(2, false);
     assert.equal(posts.at(-1)!.content, '✓ Added 2 tracks to the queue.');
-    await player.confirmQueue(2, false, 1);
+    t.engine.lastMissing = 1;
+    await player.confirmQueue(2, false);
     assert.equal(
       posts.at(-1)!.content,
       '✓ Added 2 tracks to the queue. 1 song has no matching upload on YouTube.',

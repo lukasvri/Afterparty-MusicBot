@@ -859,9 +859,7 @@ export class DiscordBot {
             e.store.set('music-channel', target.id);
           }
         }
-        let skipped = 0;
         const count = await this.commands.add(text('query', true), interaction.user.id, {
-          onSkipped: (songs) => (skipped = songs),
           next:
             name === 'play-next' ||
             boolean('next') ||
@@ -871,7 +869,7 @@ export class DiscordBot {
           immediate: boolean('now') || boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false, skipped);
+        await this.playerMessage.confirmQueue(count, false);
         await this.updateMessage(true);
         await interaction.deleteReply();
         return;
@@ -942,14 +940,12 @@ export class DiscordBot {
         const favorite = favorites.find((f) => f.name === text('name', true));
         if (!favorite) throw new UserError('Favorite not found.');
         await this.sameVoice(interaction, { join: true });
-        let skipped = 0;
         const count = await this.commands.add(favorite.query, interaction.user.id, {
-          onSkipped: (songs) => (skipped = songs),
           next: boolean('immediate') || boolean('skip'),
           immediate: boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false, skipped);
+        await this.playerMessage.confirmQueue(count, false);
         await interaction.deleteReply();
         return;
       }
