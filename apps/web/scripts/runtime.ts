@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
+import { localVars } from './local-vars.ts';
 
 // Keep local Wrangler state inside the project without using global tool state.
 const runtime = fileURLToPath(new URL('../../../.sites-runtime/', import.meta.url));
@@ -17,3 +18,10 @@ for (const path of [
   process.env.XDG_CONFIG_HOME,
 ])
   mkdirSync(path, { recursive: true });
+
+// Local servers read secrets from the environment. A build never needs their values.
+if (process.argv.some((argument) => argument === 'dev' || argument === 'preview'))
+  for (const [name, value] of Object.entries(
+    localVars(fileURLToPath(new URL('..', import.meta.url))),
+  ))
+    process.env[name] ??= value;

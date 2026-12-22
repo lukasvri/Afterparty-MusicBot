@@ -33,10 +33,6 @@ writeFileSync(
     2,
   ) + '\n',
 );
-writeFileSync(
-  `${output}/README.md`,
-  'Afterparty v3 review bundle. No publication or deployment has occurred.\n\nKeep this directory in the build it came from: its assets are in .cloudflare/output. The generated wrangler.jsonc is a local-only template with a synthetic D1 identity. Apply the existing repository migrations with --local before testing rooms. Use the reviewed operator runbook and explicit approval for deployment.\n',
-);
 const result = spawnSync(
   process.execPath,
   [
@@ -55,3 +51,8 @@ const result = spawnSync(
 );
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
+// Wrangler leaves its own README in the output directory. Replace it.
+writeFileSync(
+  `${output}/README.md`,
+  'Afterparty v3 review bundle. No publication or deployment has occurred.\n\nKeep this directory in the build it came from: its assets are in .cloudflare/output. The generated wrangler.jsonc is a local-only template with a synthetic D1 identity. Apply the existing repository migrations with --local before testing rooms. Use the reviewed operator runbook and explicit approval for deployment.\n',
+);

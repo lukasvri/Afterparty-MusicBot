@@ -1,4 +1,9 @@
 import { bindings, defineConfig } from 'cf/config';
+import { localVars } from './scripts/local-vars.ts';
+
+const localSecrets = Object.keys(localVars(process.cwd())).map(
+  (name) => [name, bindings.secret()] as const,
+);
 
 /** Local identity only. Deployment settings are applied to `dist/` by `npm run build:cloudflare`. */
 export default defineConfig({
@@ -8,6 +13,8 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat'],
     assets: { runWorkerFirst: false },
     env: {
+      // Names only. scripts/runtime.ts supplies the values, so none reach the build output.
+      ...Object.fromEntries(localSecrets),
       ASSETS: bindings.assets(),
       DB: bindings.d1({
         name: 'afterparty-web-local',

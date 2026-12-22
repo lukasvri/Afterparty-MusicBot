@@ -100,7 +100,8 @@ anything held back. Exact versions are in the manifests and lockfiles.
   `apps/web/wrangler.jsonc` and holds local settings only. The adapter writes assets
   and the Worker to `apps/web/.cloudflare/output/v1/workers/default`. Packaging
   bundles that Worker with Wrangler, so `dist/`, the signed artifact and the
-  deploy command are unchanged and the host updater needs no change.
+  deploy command are unchanged and the host updater needs no change. Local databases
+  stay in `apps/web/.wrangler/state`.
 
 Held back:
 

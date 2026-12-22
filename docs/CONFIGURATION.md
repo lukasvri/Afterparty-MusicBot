@@ -70,7 +70,7 @@ Compose sets `DATA_DIR=/data` and `CORE_PORT=3990`. Keep these consistent with i
 
 ## Website variables
 
-Local file: `.dev.vars` in the repository root. In production, use the hosting platform's environment and secret settings.
+Local file: `.dev.vars` in the repository root, read by `npm run dev` and by the preview in `apps/web`. Build again before previewing a newly added name. In production, use the hosting platform's environment and secret settings.
 
 | Variable | Required? | Value |
 | --- | --- | --- |
