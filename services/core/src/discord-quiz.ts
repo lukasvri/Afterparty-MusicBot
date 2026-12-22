@@ -8,13 +8,16 @@ import {
   PermissionFlagsBits,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Guild,
   type Message,
   type SendableChannels,
   type TextBasedChannel,
+  type VoiceBasedChannel,
 } from 'discord.js';
 import { encodeOpus, Mixer, type BufferedTrack } from './audio.ts';
 import type { DiscordBot } from './discord.ts';
 import { brand, plain } from './player-message.ts';
+import type { VoiceQuizGame } from './quiz-view.ts';
 import { UserError } from './types.ts';
 import { QUIZ_PACKS, QUIZ_ROUNDS, quizSongs, VoiceQuiz, type QuizSound } from './voice-quiz.ts';
 
@@ -32,6 +35,9 @@ export class DiscordQuiz {
   private starting = false;
   private message: Message | null = null;
   private tail: Promise<unknown> = Promise.resolve();
+  private readonly watchers = new Set<() => void>();
+  /** Goes up with every change that people can see. */
+  version = 0;
   timing = { answerMs: 20000, revealMs: 7000 };
   constructor(bot: DiscordBot) {
     this.bot = bot;
@@ -57,13 +63,15 @@ export class DiscordQuiz {
     }
     await this.start(
       interaction,
+      this.writable(interaction.channel),
       interaction.options.getString('songs') ?? QUIZ_PACKS[0].id,
       interaction.options.getInteger('rounds') ?? QUIZ_ROUNDS.usual,
     );
     await interaction.deleteReply();
   }
   private async start(
-    interaction: ChatInputCommandInteraction | ButtonInteraction,
+    person: { guild: Guild | null; user: { id: string } },
+    channel: SendableChannels | null,
     pack: string,
     rounds: number,
   ) {
@@ -75,9 +83,8 @@ export class DiscordQuiz {
       throw new UserError(`Choose from ${QUIZ_ROUNDS.min} to ${QUIZ_ROUNDS.max} rounds.`);
     this.starting = true;
     try {
-      const songs = quizSongs(pack, engine.providers),
-        channel = this.writable(interaction.channel);
-      await bot.sameVoice(interaction, { join: true });
+      const songs = quizSongs(pack, engine.providers);
+      await bot.sameVoice(person, { join: true });
       // The bot was on its way back to interrupted music, and this has brought it back.
       engine.continueHeld();
       const game: VoiceQuiz = new VoiceQuiz(
@@ -94,14 +101,15 @@ export class DiscordQuiz {
         engine.store,
         this.timing,
       );
-      const message = await channel.send(this.card(game));
+      const message = channel ? await channel.send(this.card(game)) : null;
       if (!engine.connected) {
-        await message.delete().catch(() => {});
+        await message?.delete().catch(() => {});
         throw new UserError('The bot left the voice channel before the game started.');
       }
       this.message = message;
       this.game = game;
       engine.guest = game;
+      this.changed();
       void game.run().catch(() => game.finish('source'));
     } finally {
       this.starting = false;
@@ -176,8 +184,120 @@ export class DiscordQuiz {
       },
     };
   }
+  private changed() {
+    this.version++;
+    for (const wake of [...this.watchers]) wake();
+  }
+  /** Resolves with the next change, or when the time is up or the listener is gone. */
+  change(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.watchers.delete(done);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.watchers.add(done);
+      signal.addEventListener('abort', done, { once: true });
+      if (signal.aborted) done();
+    });
+  }
+  private get guild() {
+    return this.bot.client.guilds.cache.get(this.bot.guildId) ?? null;
+  }
+  /** The voice channel somebody is in on this server. */
+  seat(user: string): VoiceBasedChannel | null {
+    return this.guild?.voiceStates.cache.get(user)?.channel ?? null;
+  }
+  /** The bot is in another channel than this one. */
+  elsewhere(channel: VoiceBasedChannel) {
+    const { connection } = this.bot;
+    return connection !== null && connection.joinConfig.channelId !== channel.id;
+  }
+  /** Where people see the card of a game that was started on the website. */
+  private cardChannel(user: string) {
+    const channels = this.guild?.channels.cache;
+    for (const channel of [channels?.get(this.bot.musicChannelId), this.seat(user)])
+      try {
+        if (channel?.isTextBased()) return this.writable(channel);
+      } catch {
+        /* The game works without a card in Discord. */
+      }
+    return null;
+  }
+  async startFor(user: string, pack: string, rounds: number) {
+    await this.start(
+      { guild: this.guild, user: { id: user } },
+      this.cardChannel(user),
+      pack,
+      rounds,
+    );
+  }
+  private current(id: string) {
+    const game = this.game;
+    if (!game || !this.running || game.id !== id)
+      throw new UserError('This game is over. Start a new one.', 409);
+    return game;
+  }
+  async answerFor(user: string, id: string, round: number, choice: number) {
+    const game = this.current(id);
+    await this.bot.sameVoice({ guild: this.guild, user: { id: user } });
+    game.answer(user, round, choice);
+    void this.show(game);
+  }
+  async stopFor(user: string, id: string) {
+    const game = this.current(id);
+    await this.bot.sameVoice({ guild: this.guild, user: { id: user } }, { ending: true });
+    game.finish();
+  }
+  /** The game as one person may see it. The answer is left out until the round is over. */
+  view(user: string): VoiceQuizGame | null {
+    const game = this.game;
+    if (!game) return null;
+    const name = (id: string) => this.guild?.members.cache.get(id)?.displayName ?? 'Someone',
+      asked = game.phase === 'question' || game.phase === 'answer',
+      told = game.phase === 'answer',
+      { track } = game,
+      mine = asked ? game.answers.get(user) : undefined;
+    return {
+      id: game.id,
+      pack: QUIZ_PACKS.find(({ id }) => id === game.pack)?.name ?? '',
+      round: game.round,
+      rounds: game.rounds,
+      phase: game.phase,
+      end: game.end,
+      endsAt: game.endsAt,
+      answerMs: this.timing.answerMs,
+      choices: asked ? game.choices : [],
+      right: told ? game.right : null,
+      song:
+        told && track
+          ? {
+              name: game.choices[game.right],
+              url: track.url ?? 'https://www.youtube.com/watch?v=' + track.id,
+              image: track.image,
+            }
+          : null,
+      answered: asked ? [...game.answers.keys()].map(name) : [],
+      listeners: this.listeners().length,
+      mine: mine
+        ? {
+            choice: mine.choice,
+            points: told ? (mine.choice === game.right ? mine.points : 0) : null,
+          }
+        : null,
+      players: game.ranking().map(({ player, points, right }) => ({
+        name: name(player),
+        points,
+        right,
+        me: player === user,
+      })),
+    };
+  }
   /** One edit at a time, always with the newest state. */
   private show(game: VoiceQuiz) {
+    this.changed();
     const job = this.tail.then(async () => {
       if (this.game !== game || !this.message) return;
       try {
@@ -195,7 +315,7 @@ export class DiscordQuiz {
     try {
       if (action === 'again') {
         await interaction.deferUpdate();
-        await this.start(interaction, rest[0], Number(rest[1]));
+        await this.start(interaction, this.writable(interaction.channel), rest[0], Number(rest[1]));
         await interaction.editReply({ components: [] });
         return;
       }
@@ -209,6 +329,7 @@ export class DiscordQuiz {
         return;
       }
       const chosen = game.answer(interaction.user.id, Number(rest[0]), Number(rest[1]));
+      this.changed();
       // The answer of the round is shown by a later edit, which must not be overtaken.
       const update = interaction.update(this.card(game));
       this.tail = Promise.allSettled([this.tail, update]);
@@ -255,7 +376,16 @@ export class DiscordQuiz {
           .setStyle(style),
       row = (...buttons: ButtonBuilder[]) =>
         new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons),
-      end = row(button('end:' + game.id, 'End game', ButtonStyle.Danger)),
+      { site } = this.bot,
+      website = site
+        ? [
+            new ButtonBuilder()
+              .setURL(new URL('/games', site).href)
+              .setLabel('Play on the website')
+              .setStyle(ButtonStyle.Link),
+          ]
+        : [],
+      end = row(button('end:' + game.id, 'End game', ButtonStyle.Danger), ...website),
       heading = `Round ${game.round} of ${game.rounds}`;
     let components: ActionRowBuilder<ButtonBuilder>[];
     if (game.phase === 'loading') {

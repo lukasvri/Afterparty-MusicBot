@@ -13,6 +13,7 @@ import type { GuessSourceState } from './guess-source-manager.ts';
 import { Social } from './social.ts';
 import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
+import { QuizHttp } from './quiz-http.ts';
 import { verifyTicket } from './tickets.ts';
 import { LIVE_SNAPSHOT_INTERVAL_MS } from './protocol.ts';
 export function equalSecret(a: string, b: string) {
@@ -163,6 +164,22 @@ export async function createServers(engine: Engine, commands: Commands, options:
       return options.oauth.member(grant, id, signal);
     },
   });
+  const quiz = new QuizHttp({
+    authenticate,
+    body,
+    json,
+    limit,
+    user: (grant) => {
+      if (!options.oauth) throw new UserError('Discord sign-in is not configured.', 503);
+      return options.oauth.open(grant).user;
+    },
+    servers: () =>
+      [...(options.guilds?.sessions.values() ?? [])].map(({ id, name, bot }) => ({
+        id,
+        name,
+        quiz: bot?.quiz ?? null,
+      })),
+  });
   const publicServer = createServer(async (request, response) => {
     const started = performance.now();
     response.once('finish', () => options.onRequest?.(performance.now() - started));
@@ -186,6 +203,10 @@ export async function createServers(engine: Engine, commands: Commands, options:
       }
       if (url.pathname === '/v1/guess') {
         await guessing.handle(request, response);
+        return;
+      }
+      if (url.pathname === '/v1/quiz') {
+        await quiz.handle(request, response);
         return;
       }
       if (url.pathname === '/v1/social') {
@@ -851,6 +872,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
       clearInterval(roomClock);
       clearInterval(roomAdvance);
       rooms.dispose();
+      quiz.close();
       playlists.close();
       for (const client of socialClients.keys()) client.end();
       socialClients.clear();

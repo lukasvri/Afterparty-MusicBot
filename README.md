@@ -44,7 +44,7 @@ Screenshots show a local preview with synthetic API responses, in English. They 
 
 ## Guess the Song in Discord
 
-Join a voice channel and type `/guess start`. The bot plays part of a song, and everybody presses one of four titles: the faster, the more points. Choose dance music, hits, Norwegian songs, a mix, or the songs your server has played. The music that was playing continues where it stopped. See [how it works](docs/GUESS_IN_DISCORD.md).
+Join a voice channel and type `/guess start`. The bot plays part of a song, and everybody presses one of four titles: the faster, the more points. Choose dance music, hits, Norwegian songs, a mix, or the songs your server has played. The music that was playing continues where it stopped. Signed in with Discord, you can play the same game on the **Games** page. See [how it works](docs/GUESS_IN_DISCORD.md).
 
 ## Synthetic game preview
 

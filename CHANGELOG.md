@@ -4,6 +4,13 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
+## v3.0.0-alpha.7: Guess the Song on the website
+
+2026-12-22
+
+- Play Guess the Song with real songs on the Games page. Sign in with Discord, join a voice channel and answer on the website while the bot plays the song. The scores are shared with everyone who plays in Discord.
+- Dragging the video in a room no longer pauses it for everybody on a slow device. This remains a preview release.
+
 ## v3.0.0-alpha.6: Festival sets, tighter sync and a radio that keeps going
 
 2026-12-22

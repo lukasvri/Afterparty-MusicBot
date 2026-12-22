@@ -6,6 +6,7 @@
   import { onMount, tick as afterRender } from 'svelte';
   import { replaceState } from '$app/navigation';
   import GameAudio from '#lib/games/GameAudio.svelte';
+  import VoiceGame from '#lib/games/VoiceGame.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import { createGameClient, type GameScope, type GameView } from '#lib/games/game-client.ts';
   import type { createRoomClient as RoomClientFactory } from '#lib/rooms/room-client.ts';
@@ -25,7 +26,9 @@
 
   let mounted = $state(false),
     hosting = $state(false),
-    lobbyError = $state('');
+    lobbyError = $state(''),
+    invited = $state(false),
+    voiceGame = $state(false);
   let code = $state(''),
     guild = $state(''),
     nickname = $state(''),
@@ -279,6 +282,7 @@
       server = query.get('guild') ?? '';
     if (/^[A-Za-z0-9]{8}$/.test(room)) code = room.toUpperCase();
     if (/^\d{14,22}$/.test(server)) guild = server;
+    invited = Boolean(code || guild);
     const timer = setInterval(() => tick++, 250);
     const reconnect = () => client?.reconnect();
     document.addEventListener('visibilitychange', reconnect);
@@ -322,82 +326,79 @@
       actions={gamePageActions}
     />
     {#if !scope}
-      <section class="welcome">
-        <h2>Know the song.<br />Own the night<span class="red">.</span></h2>
-        <p class="intro">
-          That first note. The scramble for the title. The friend who somehow knows every song.
-          Bring them all.
-        </p>
-        <section class="discord-game" aria-labelledby="discord-game">
-          <div>
-            <span class="step">IN DISCORD</span>
-            <h2 id="discord-game">Play with real songs now.</h2>
-            <p>
-              Join a voice channel with your friends and send <code>/guess start</code>. The bot
-              plays a song, and the first to press the right title gets the most points.
-            </p>
+      <section class={['welcome', { 'in-game': voiceGame }]}>
+        {#if !voiceGame}<h2>Know the song.<br />Own the night<span class="red">.</span></h2>
+          <p class="intro">
+            That first note. The scramble for the title. The friend who somehow knows every song.
+            Bring them all.
+          </p>{/if}
+        {#if !invited}<VoiceGame enabled={mounted} bind:active={voiceGame} />{/if}
+        {#if !voiceGame}
+          <div class="own-songs">
+            <h2>
+              {invited ? 'You are invited.' : 'Or play in the browser with your own recordings.'}
+            </h2>
+            {#if !invited}<p>
+                Without Discord, the sound comes from this page. That needs recordings the owner of
+                this Afterparty has permission to use. There are no songs in it until they are
+                added.
+              </p>{/if}
           </div>
-          <ul>
-            <li>Dance and EDM</li>
-            <li>Pop and rock hits</li>
-            <li>Norwegian favourites</li>
-            <li>Songs your server has played</li>
-          </ul>
-        </section>
-        <div class="entry-grid">
-          <section class="entry-card">
-            <span class="step">01 / YOUR PEOPLE</span>
-            <h2>Make it a game night.</h2>
-            <p>Start a private room, send the invite and pick your soundtrack together.</p>
-            <label for="nickname">Nickname</label><input
-              id="nickname"
-              bind:value={nickname}
-              maxlength="24"
-              placeholder="What should we call you?"
-              autocomplete="nickname"
-            /><button
-              class="primary"
-              disabled={!mounted || hosting}
-              onclick={() => void hostGame()}
-            >
-              {hosting ? 'Creating your room…' : 'Host a game'}<Icon name="arrow" size={18} />
-            </button>
-          </section>
-          <form
-            class="entry-card"
-            onsubmit={(event) => {
-              event.preventDefault();
-              join();
-            }}
-          >
-            <span class="step">02 / ALREADY INVITED?</span>
-            <h2>Your friends are waiting.</h2>
-            <p>Use their room code. Everyone gets their own score and a place on the board.</p>
-            {#if guild}<p class="scope-note">Playing with your Discord server.</p>{:else}<label
-                for="room-code"
+          <div class="entry-grid">
+            <section class="entry-card">
+              <span class="step">01 / YOUR PEOPLE</span>
+              <h2>Make it a game night.</h2>
+              <p>Start a private room, send the invite and pick your soundtrack together.</p>
+              <label for="nickname">Nickname</label><input
+                id="nickname"
+                bind:value={nickname}
+                maxlength="24"
+                placeholder="What should we call you?"
+                autocomplete="nickname"
+              /><button
+                class="primary"
+                disabled={!mounted || hosting}
+                onclick={() => void hostGame()}
               >
-                Room code
-              </label><input
-                id="room-code"
-                bind:value={code}
-                required
-                minlength="8"
-                maxlength="8"
-                pattern={'[A-Za-z0-9]{8}'}
-                placeholder="8-character code"
-                autocapitalize="characters"
-                autocomplete="off"
-              />{/if}<button disabled={!mounted || hosting}>
-              Join lobby<Icon name="users" size={18} />
-            </button>
-          </form>
-        </div>
-        {#if lobbyError}<p role="alert" class="notice">{lobbyError}</p>{/if}
-        <div class="how-it-works">
-          <span><b>01</b> Hear the song</span><span><b>02</b> Beat the clock</span><span>
-            <b>03</b> Claim the bragging rights
-          </span>
-        </div>
+                {hosting ? 'Creating your room…' : 'Host a game'}<Icon name="arrow" size={18} />
+              </button>
+            </section>
+            <form
+              class="entry-card"
+              onsubmit={(event) => {
+                event.preventDefault();
+                join();
+              }}
+            >
+              <span class="step">02 / ALREADY INVITED?</span>
+              <h2>Your friends are waiting.</h2>
+              <p>Use their room code. Everyone gets their own score and a place on the board.</p>
+              {#if guild}<p class="scope-note">Playing with your Discord server.</p>{:else}<label
+                  for="room-code"
+                >
+                  Room code
+                </label><input
+                  id="room-code"
+                  bind:value={code}
+                  required
+                  minlength="8"
+                  maxlength="8"
+                  pattern={'[A-Za-z0-9]{8}'}
+                  placeholder="8-character code"
+                  autocapitalize="characters"
+                  autocomplete="off"
+                />{/if}<button disabled={!mounted || hosting}>
+                Join lobby<Icon name="users" size={18} />
+              </button>
+            </form>
+          </div>
+          {#if lobbyError}<p role="alert" class="notice">{lobbyError}</p>{/if}
+          <div class="how-it-works">
+            <span><b>01</b> Hear the song</span><span><b>02</b> Beat the clock</span><span>
+              <b>03</b> Claim the bragging rights
+            </span>
+          </div>
+        {/if}
       </section>
     {:else}
       <div class="room-bar context-bar">
@@ -611,8 +612,13 @@
                         : 'Your host needs to load songs or choose another category.'}
                   </p>
                   {#if view.data?.sourceState !== 'loading'}<p>
-                      In Discord the songs are ready: join a voice channel and send
-                      <code>/guess start</code>.
+                      The songs are ready when you play with Discord. <a
+                        class="with-discord"
+                        href="/games"
+                        data-sveltekit-reload
+                      >
+                        Play with real songs
+                      </a>.
                     </p>{/if}
                   {#if view.data?.canManage && view.data.canPrepare && view.data.sourceState !== 'ready'}<button
                       disabled={disabled || view.data.sourceState === 'loading'}
@@ -951,51 +957,28 @@
     font-size: 18px;
     line-height: 1.75;
   }
-  .discord-game {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 16px 40px;
+  .welcome.in-game {
+    display: block;
+    max-width: none;
+    padding-top: 0;
+  }
+  .with-discord {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .own-songs {
     grid-column: 1 / -1;
     margin-top: 40px;
-    padding: var(--panel-space);
-    border: 1px solid var(--red);
-    border-radius: var(--panel-radius);
-    background: var(--surface);
   }
-  .discord-game h2 {
-    margin: 12px 0;
+  .own-songs h2 {
     font-size: var(--panel-title);
-    line-height: 1.2;
     letter-spacing: -0.04em;
   }
-  .discord-game p {
-    max-width: 560px;
-    margin: 0;
+  .own-songs p {
+    max-width: 640px;
+    margin-top: 8px;
     color: var(--muted);
-    font-size: clamp(15px, 0.6vw, 24px);
-    line-height: 1.75;
-  }
-  .discord-game ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .discord-game li {
-    padding: 8px 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    font-size: var(--control-font);
-  }
-  code {
-    padding: 2px 7px;
-    border-radius: 6px;
-    background: var(--surface-raised);
-    color: #f2eff5;
-    white-space: nowrap;
+    line-height: 1.7;
   }
   .entry-grid {
     display: grid;
@@ -1005,10 +988,6 @@
     gap: 24px;
   }
   @media (max-width: 760px) {
-    .discord-game {
-      grid-template-columns: minmax(0, 1fr);
-      margin-top: 24px;
-    }
   }
   .entry-card {
     padding: var(--panel-space);

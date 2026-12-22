@@ -141,6 +141,8 @@ test(
             } satisfies Room,
           });
         }
+        // The start page asks whether somebody plays in Discord.
+        if (path === '/api/quiz') return route.fulfill({ json: { signedIn: false } });
         assert.equal(path, '/api/guess', 'Game actions never control music');
         assert.equal(input.scopeId, code);
         if (

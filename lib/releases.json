@@ -1,5 +1,14 @@
 [
   {
+    "version": "3.0.0-alpha.7",
+    "date": "2026-12-22",
+    "title": "Guess the Song on the website",
+    "items": [
+      "Play Guess the Song with real songs on the Games page. Sign in with Discord, join a voice channel and answer on the website while the bot plays the song. The scores are shared with everyone who plays in Discord.",
+      "Dragging the video in a room no longer pauses it for everybody on a slow device. This remains a preview release."
+    ]
+  },
+  {
     "version": "3.0.0-alpha.6",
     "date": "2026-12-22",
     "title": "Festival sets, tighter sync and a radio that keeps going",

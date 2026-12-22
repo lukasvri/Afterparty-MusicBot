@@ -1,237 +1,8 @@
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { Readable } from 'node:stream';
-import { Collection } from 'discord.js';
-import { Commands } from '../src/commands.ts';
-import { DiscordBot } from '../src/discord.ts';
-import { DiscordQuiz } from '../src/discord-quiz.ts';
-import { Engine } from '../src/engine.ts';
-import { PlayerMessage, playerEmbed } from '../src/player-message.ts';
-import { Providers } from '../src/providers.ts';
-import { Store } from '../src/store.ts';
+import { playerEmbed } from '../src/player-message.ts';
 import type { Track } from '../src/types.ts';
-
-/** A minute of quiet noise, so that FFmpeg has something real to decode. */
-function wave(seconds: number) {
-  const rate = 8000,
-    data = Buffer.alloc(rate * seconds * 2),
-    head = Buffer.alloc(44);
-  for (let i = 0; i < data.length; i += 2) data.writeInt16LE(((i * 7919) % 2000) - 1000, i);
-  head.write('RIFF', 0);
-  head.writeUInt32LE(36 + data.length, 4);
-  head.write('WAVEfmt ', 8);
-  head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(1, 20);
-  head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(rate, 24);
-  head.writeUInt32LE(rate * 2, 28);
-  head.writeUInt16LE(2, 32);
-  head.writeUInt16LE(16, 34);
-  head.write('data', 36);
-  head.writeUInt32LE(data.length, 40);
-  return Buffer.concat([head, data]);
-}
-const song = (n: number, patch: Partial<Track> = {}): Track => ({
-  id: 'song' + String(n).padStart(7, '0'),
-  entryId: 'entry-' + n,
-  title: 'Song ' + n,
-  artist: 'Artist ' + n,
-  image: '',
-  duration: 200,
-  live: false,
-  embeddable: true,
-  source: 'youtube',
-  requestedBy: 'ann',
-  ...patch,
-});
-/** Takes the sound the way Discord does, and says that it is heard. */
-class Ear {
-  heard = 0;
-  stops = 0;
-  playing = 0;
-  player = {};
-  onIdle = null;
-  onError = null;
-  play(stream: Readable) {
-    this.playing++;
-    this.heard = 20;
-    stream.on('error', () => {});
-    stream.once('data', () => stream.pause());
-  }
-  pause() {}
-  resume() {}
-  stop() {
-    this.stops++;
-    this.heard = 0;
-  }
-  duration() {
-    return this.heard;
-  }
-  advancing() {
-    return this.heard > 0;
-  }
-  buffering() {
-    return false;
-  }
-}
-type Button = { custom_id: string; label: string; disabled?: boolean; style: number };
-type Payload = {
-  embeds: { toJSON(): { title?: string; description?: string } }[];
-  components: { toJSON(): { components: Button[] } }[];
-};
-const PEOPLE = ['ann', 'bob'];
-
-function setup(t: TestContext, people = PEOPLE, timing = { answerMs: 60000, revealMs: 30 }) {
-  const folder = mkdtempSync(join(tmpdir(), 'afterparty-quiz-')),
-    file = join(folder, 'song.wav');
-  writeFileSync(file, wave(100));
-  const store = new Store(':memory:'),
-    providers = new Providers(store, {}),
-    sink = new Ear(),
-    engine = new Engine(store, providers, sink as never);
-  engine.settings.radio = false;
-  engine.connected = true;
-  const looked: string[] = [],
-    streamed: string[] = [];
-  providers.matchSong = async (wanted) => {
-    looked.push(wanted.title);
-    return song(1000 + looked.length, { title: wanted.title, artist: wanted.artist, duration: 60 });
-  };
-  providers.stream = async (track) => {
-    streamed.push(track.title);
-    return { url: file, headers: '', duration: 60 };
-  };
-  /** Everything Discord was asked to show, newest last. */
-  const cards: Payload[] = [];
-  const message = {
-    id: 'card',
-    edit: async (payload: Payload) => (cards.push(payload), message),
-    delete: async () => {},
-  };
-  const text = {
-    id: 'text',
-    isTextBased: () => true,
-    isDMBased: () => false,
-    permissionsFor: () => ({ has: () => true }),
-    send: async (payload: Payload) => (cards.push(payload), message),
-  };
-  const voice = {
-    id: 'voice',
-    isVoiceBased: () => true,
-    isTextBased: () => false,
-    members: new Collection(people.map((id) => [id, { id, user: { id, bot: false } }] as const)),
-  };
-  const guild = {
-    channels: { cache: new Collection<string, unknown>([['voice', voice]]) },
-    members: { me: {}, fetch: async (id: string) => ({ id, voice: { channel: voice } }) },
-  };
-  const bot = Object.assign(Object.create(DiscordBot.prototype), {
-    guildId: 'guild',
-    engine,
-    sink,
-    commands: new Commands(engine),
-    client: { isReady: () => false, guilds: { cache: new Collection([['guild', guild]]) } },
-    connection: {
-      joinConfig: { channelId: 'voice' },
-      state: { status: 'ready' },
-      destroy() {},
-    },
-    talking: new Set(),
-    votes: new Set(),
-  }) as DiscordBot;
-  bot.playerMessage = new PlayerMessage(bot);
-  bot.quiz = new DiscordQuiz(bot);
-  bot.quiz.timing = timing;
-  t.after(async () => {
-    engine.close();
-    store.close();
-    await until(() => !bot.quiz.running);
-    rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
-  });
-  const command = async (sub: string, values: Record<string, unknown> = {}, name = 'guess') => {
-    const replies: unknown[] = [];
-    await bot.interaction({
-      commandName: name,
-      user: { id: 'ann' },
-      guild,
-      channel: text,
-      deferred: true,
-      deferReply: async () => {},
-      isButton: () => false,
-      options: {
-        getSubcommand: () => sub,
-        getString: (key: string) => values[key] ?? null,
-        getInteger: (key: string) => values[key] ?? null,
-        getBoolean: () => null,
-      },
-      editReply: async (reply: unknown) => replies.push(reply),
-      deleteReply: async () => {},
-    } as never);
-    return replies.map(String);
-  };
-  const press = async (who: string, customId: string) => {
-    const told: string[] = [];
-    bot.handleInteraction({
-      guildId: 'guild',
-      guild,
-      channel: text,
-      customId,
-      user: { id: who },
-      isAutocomplete: () => false,
-      isChatInputCommand: () => false,
-      isButton: () => true,
-      isStringSelectMenu: () => false,
-      deferUpdate: async () => {},
-      update: async (payload: Payload) => cards.push(payload),
-      editReply: async (payload: Payload) => cards.push(payload),
-      reply: async (reply: { content: string }) => told.push(reply.content),
-      followUp: async (reply: { content: string }) => told.push(reply.content),
-    } as never);
-    await until(() => told.length > 0 || customId.includes(':end') || customId.includes(':again'));
-    return told.join(' ');
-  };
-  const card = () => {
-    const last = cards.at(-1)!,
-      embed = last.embeds[0].toJSON();
-    return {
-      title: embed.title ?? '',
-      text: embed.description ?? '',
-      buttons: last.components.flatMap((row) => row.toJSON().components),
-    };
-  };
-  const question = (round: number) =>
-    until(() => card().title.includes(`Round ${round} `) && !card().buttons[0]?.disabled);
-  /** The button with the song that plays now, which only the server knows. */
-  const right = () => card().buttons.find((b) => b.label.startsWith(streamedNow() + ' · '))!;
-  const streamedNow = () => bot.quiz.playing!;
-  const wrong = () => card().buttons.find((b) => !b.label.startsWith(streamedNow() + ' · '))!;
-  return {
-    bot,
-    engine,
-    store,
-    providers,
-    sink,
-    cards,
-    card,
-    command,
-    press,
-    question,
-    right,
-    wrong,
-    looked,
-    streamed,
-  };
-}
-async function until(done: () => boolean, ms = 8000) {
-  const deadline = Date.now() + ms;
-  while (!done()) {
-    if (Date.now() > deadline) throw new Error('This never happened: ' + done.toString());
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}
+import { song, PEOPLE, setup, until, website } from './voice-quiz-fixture.ts';
 
 test('a whole game is played with buttons and ends with a scoreboard', async (t) => {
   const g = setup(t);
@@ -576,4 +347,126 @@ test('songs from the last games come back late', async (t) => {
     await until(() => !g.bot.quiz.running);
   }
   assert.equal(new Set(asked).size, 10);
+});
+
+const ANN = '200000000000000001',
+  BOB = '200000000000000002';
+
+test('a whole game can be played on the website, with the sound in the voice channel', async (t) => {
+  const g = setup(t, [ANN, BOB]),
+    site = await website(t, g);
+  let state = await site.send(ANN, 'read');
+  assert.deepEqual(state.place, { server: 'Party server', channel: 'Lounge' });
+  assert.equal(state.game, null);
+  state = await site.send(ANN, 'start', { pack: 'hits', rounds: 3 });
+  assert.equal(state.game?.phase, 'loading');
+  for (let round = 1; round <= 3; round++) {
+    await g.question(round);
+    state = await site.send(ANN, 'read');
+    const game = state.game!;
+    assert.equal(game.phase, 'question');
+    assert.equal(game.choices.length, 4);
+    // Nothing in the whole reply points at the right one.
+    assert.equal(game.right, null);
+    assert.equal(game.song, null);
+    assert.doesNotMatch(JSON.stringify(state), /song0001|youtube\.com/);
+    const right = game.choices.findIndex((c) => c.startsWith(g.bot.quiz.playing! + ' · '));
+    const answered = await site.send(ANN, 'answer', { game: game.id, round, choice: right });
+    assert.deepEqual(answered.game!.mine, { choice: right, points: null });
+    assert.deepEqual(answered.game!.answered, [ANN]);
+    assert.equal((await site.send(BOB, 'read')).game!.mine, null);
+    const again = await site.send(ANN, 'answer', { game: game.id, round, choice: right });
+    assert.equal(again.status, 400);
+    assert.match(again.error!, /already answered/);
+    // The other one plays the same round with the buttons in Discord.
+    await g.press(BOB, g.wrong().custom_id);
+  }
+  await until(() => !g.bot.quiz.running);
+  state = await site.send(BOB, 'read');
+  assert.equal(state.game!.end, 'finished');
+  assert.deepEqual(
+    state.game!.players.map(({ name, right, me }) => ({ name, right, me })),
+    [
+      { name: ANN, right: 3, me: false },
+      { name: BOB, right: 0, me: true },
+    ],
+  );
+  assert(state.game!.players[0].points > 2000);
+});
+
+test('the website shows the answer and the points when the round is over', async (t) => {
+  const g = setup(t, [ANN], { answerMs: 60000, revealMs: 60000 }),
+    site = await website(t, g);
+  await site.send(ANN, 'start', { pack: 'edm', rounds: 3 });
+  await g.question(1);
+  const { game } = await site.send(ANN, 'read'),
+    title = g.bot.quiz.playing!,
+    right = game!.choices.findIndex((c) => c.startsWith(title + ' · '));
+  await site.send(ANN, 'answer', { game: game!.id, round: 1, choice: right });
+  await until(() => g.card().buttons[0].disabled === true);
+  const told = (await site.send(ANN, 'read')).game!;
+  assert.equal(told.phase, 'answer');
+  assert.equal(told.right, right);
+  assert.equal(told.song!.name, game!.choices[right]);
+  assert.match(told.song!.url, /^https:/);
+  assert(told.mine!.points! > 900);
+  const ended = await site.send(ANN, 'stop', { game: game!.id });
+  assert.equal(ended.game!.phase, 'over');
+  assert.equal(ended.game!.end, 'stopped');
+});
+
+test('a waiting page hears about a change at once', async (t) => {
+  const g = setup(t, [ANN, BOB]),
+    site = await website(t, g);
+  // No channel to write in: the game works without a card in Discord.
+  g.bot.musicChannelId = '';
+  const { version } = await site.send(BOB, 'read'),
+    began = performance.now(),
+    waiting = site.send(BOB, 'read', { version });
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  await site.send(ANN, 'start', { pack: 'mix', rounds: 3 });
+  const news = await waiting;
+  assert.notEqual(news.version, version);
+  assert.equal(news.game?.phase, 'loading');
+  assert(performance.now() - began < 3000);
+  assert.equal(g.cards.length, 0);
+});
+
+test('only people in the bot voice channel see and play the game', async (t) => {
+  const g = setup(t, [ANN, BOB]),
+    site = await website(t, g);
+  assert.equal((await site.raw({ action: 'read' }, false)).status, 403);
+  assert.equal((await site.raw({ action: 'read', tokenCipher: 'forged' })).status, 401);
+  const started = await site.send(ANN, 'start', { pack: 'hits', rounds: 3 });
+  await g.question(1);
+  g.seats.delete(BOB);
+  const away = await site.send(BOB, 'read');
+  assert.equal(away.place, null);
+  assert.equal(away.game, null);
+  const refused = await site.send(BOB, 'answer', { game: started.game!.id, round: 1, choice: 0 });
+  assert.equal(refused.status, 409);
+  g.seats.set(BOB, { channel: { id: 'other', name: 'Other', isTextBased: () => false } });
+  const other = await site.send(BOB, 'read');
+  assert.equal(other.elsewhere, true);
+  assert.equal(other.game, null);
+  for (const [action, fields] of [
+    ['answer', { game: started.game!.id, round: 1, choice: 0 }],
+    ['stop', { game: started.game!.id }],
+    ['start', { pack: 'hits', rounds: 3 }],
+    ['steal', {}],
+  ] as const)
+    assert((await site.send(BOB, action, fields)).status >= 400, action);
+  assert.equal(g.bot.quiz.running, true);
+  assert.equal(g.bot.quiz.view(ANN)!.answered.length, 0);
+});
+
+test('stopping the bot does not wait for pages that are listening', async (t) => {
+  const g = setup(t, [ANN]),
+    site = await website(t, g),
+    { version } = await site.send(ANN, 'read'),
+    held = site.send(ANN, 'read', { version });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const began = performance.now();
+  await Promise.all([site.close(), held]);
+  assert(performance.now() - began < 2000);
 });

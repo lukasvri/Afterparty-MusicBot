@@ -26,6 +26,7 @@ export const nativeRoutes = {
   '/api/history': () => import('../../../../../lib/api/history/route.ts'),
   '/api/me': () => import('../../../../../lib/api/me/route.ts'),
   '/api/playlists': () => import('../../../../../lib/api/playlists/route.ts'),
+  '/api/quiz': () => import('../../../../../lib/api/quiz/route.ts'),
   '/api/realtime': () => import('../../../../../lib/api/realtime/route.ts'),
   '/api/realtime/clock': () => import('../../../../../lib/api/realtime/clock/route.ts'),
   '/api/realtime/stream': () => import('../../../../../lib/api/realtime/stream/route.ts'),

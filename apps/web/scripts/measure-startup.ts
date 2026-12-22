@@ -57,6 +57,11 @@ try {
           return route.abort();
         }
         if (!url.pathname.startsWith('/api/')) return route.continue();
+        // The games page asks whether somebody plays in Discord. Reading needs a body.
+        if (url.pathname === '/api/quiz') {
+          assert.equal(route.request().postDataJSON().action, 'read');
+          return route.fulfill({ json: { signedIn: false } });
+        }
         assert.equal(route.request().method(), 'GET', 'Measurement never changes a queue');
         if (url.pathname !== '/api/rooms/PERFROOM')
           return route.fulfill({ status: 404, json: { error: 'Unused synthetic endpoint' } });
