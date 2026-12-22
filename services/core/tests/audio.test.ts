@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { Readable } from 'node:stream';
-import { DiscordSink, DECODER_TIMEOUT_MS, FRAME_MS } from '../src/audio.ts';
+import { DiscordSink, DECODER_TIMEOUT_MS, ENCODER_LEAD_FRAMES, FRAME_MS } from '../src/audio.ts';
 import { PcmDecoder, Mixer, encodeOpus, FRAME_BYTES } from '../src/audio.ts';
 import { deferred } from './deferred.ts';
 const ffmpeg = process.env.FFMPEG_PATH ?? 'ffmpeg';
@@ -103,7 +103,7 @@ for (const bitrate of [96000, 192000])
         { input: Buffer.concat(ogg), maxBuffer: 4e6 },
       );
       assert.equal(decoded.status, 0, String(decoded.stderr));
-      assert.equal(decoded.stdout.length, 350 * FRAME_BYTES);
+      assert.equal(decoded.stdout.length, (ENCODER_LEAD_FRAMES + 350) * FRAME_BYTES);
       assert(decoded.stdout.some((byte) => byte !== 0));
       assert.deepEqual(segments, [
         { entry: 'a', frame: 0 },

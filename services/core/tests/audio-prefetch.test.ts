@@ -4,7 +4,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { FRAME_BYTES, Mixer, PcmDecoder, encodeOpus, type Prepared } from '../src/audio.ts';
+import {
+  ENCODER_LEAD_FRAMES,
+  FRAME_BYTES,
+  Mixer,
+  PcmDecoder,
+  encodeOpus,
+  type Prepared,
+} from '../src/audio.ts';
 import { deferred } from './deferred.ts';
 
 const frame = Buffer.alloc(FRAME_BYTES, 1);
@@ -260,7 +267,7 @@ for (const [firstSeconds, nextSeconds, configuredFade, overlap, reservoir] of [
       assert.equal(decoded.status, 0, String(decoded.stderr));
       assert.equal(
         decoded.stdout.length,
-        (firstSeconds + nextSeconds - overlap) * 50 * FRAME_BYTES,
+        (ENCODER_LEAD_FRAMES + (firstSeconds + nextSeconds - overlap) * 50) * FRAME_BYTES,
         'Decoded output retains exactly both sources minus their configured overlap',
       );
       assert(decoded.stdout.some((byte) => byte !== 0));

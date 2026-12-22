@@ -18,6 +18,8 @@ export const FRAME_MS = 20,
 export const READ_AHEAD_SECONDS = 20;
 /** Finished music on its way to Discord. Short, because a new volume is heard only after it. */
 export const MIX_AHEAD_FRAMES = 15;
+/** Silence that every new encoder hears first. Its packets are never sent. */
+export const ENCODER_LEAD_FRAMES = 1;
 /** After a real interruption, one longer wait sounds better than a row of short gaps. */
 const REBUFFER_FRAMES = 50;
 /** Percentage points per frame: from full volume to silence in a fifth of a second. */
@@ -520,8 +522,174 @@ export class Mixer extends Readable {
     callback(error);
   }
 }
+/** A cut into the middle of a sound clicks, so the first 10 ms rise from silence. */
+function fadeIn(frame: Buffer) {
+  const out = Buffer.from(frame),
+    samples = FRAME_BYTES / 8;
+  for (let i = 0; i < samples * 4; i += 2)
+    out.writeInt16LE(Math.round((out.readInt16LE(i) * (i >> 2)) / samples), i);
+  return out;
+}
+/**
+ * Opus packets for one mixer. Every packet builds on the ones before it, and Discord hears
+ * silent packets at each break. An encoder that did not hear that silence is out of step with
+ * the listener, who then gets about 100 ms of nearly silent music. After a break the encoder
+ * therefore starts over with silence, followed by everything that was not sent yet.
+ *
+ * FFmpeg keeps the last few frames until more sound arrives. When the source runs dry, those
+ * frames wait too, so that they are heard together with what follows them.
+ */
+export class OpusStream extends Readable {
+  process!: ChildProcessWithoutNullStreams;
+  private mixer: Mixer;
+  private bitrate: number;
+  private packets: Buffer[] = [];
+  /** Mixed frames that the player has not read. A new encoder needs them again. */
+  private unsent: Buffer[] = [];
+  private wanted = false;
+  private finished = false;
+  private ended = false;
+  /** Nothing from this encoder has been sent. */
+  private fresh = true;
+  /** This encoder has been given music. */
+  private begun = false;
+  /** The unsent frames wait for the source to go on. */
+  private held = false;
+  constructor(mixer: Mixer, bitrate: number) {
+    super({ objectMode: true, highWaterMark: 1 });
+    this.mixer = mixer;
+    this.bitrate = bitrate;
+    this.start();
+    mixer.on('error', (error) => this.destroy(error));
+    mixer.once('close', () => {
+      if (!mixer.readableEnded) this.destroy();
+    });
+    mixer.on('readable', () => this.feed());
+    mixer.once('end', () => {
+      this.release();
+      this.process.stdin.end();
+    });
+  }
+  private start() {
+    const process = spawnEncoder(this.bitrate),
+      demuxer = new prism.opus.OggDemuxer(),
+      current = () => this.process === process && !this.destroyed;
+    this.process = process;
+    this.fresh = true;
+    this.begun = false;
+    let silent = ENCODER_LEAD_FRAMES,
+      stderrReason = 'unknown';
+    demuxer.on('data', (packet: Buffer) => {
+      if (!current() || silent-- > 0) return;
+      this.packets.push(packet);
+      this.deliver();
+    });
+    demuxer.once('end', () => {
+      if (!current()) return;
+      this.finished = true;
+      this.deliver();
+    });
+    const fail = (error: Error) => {
+      if (current()) this.destroy(error);
+    };
+    demuxer.on('error', fail);
+    process.stderr.on('data', (chunk) => {
+      stderrReason = ffmpegReason(chunk);
+    });
+    process.on('error', () => fail(new Error('Audio encoding could not start.')));
+    // stdout can end before the exit status arrives. Only a successful exit is EOF.
+    process.on('close', (code) => {
+      if (code === 0) demuxer.end();
+      else fail(new Error('Audio encoding stopped (' + stderrReason + ').'));
+    });
+    process.stdin.on('error', () => {});
+    process.stdout.on('error', fail);
+    process.stdout.pipe(demuxer, { end: false });
+    process.stdin.write(Buffer.alloc(FRAME_BYTES * ENCODER_LEAD_FRAMES));
+  }
+  private write(frame: Buffer) {
+    this.process.stdin.write(this.begun ? frame : fadeIn(frame));
+    this.begun = true;
+  }
+  private release() {
+    if (!this.held) return;
+    this.held = false;
+    for (const frame of this.unsent) this.write(frame);
+  }
+  /**
+   * Encode only what is about to be sent. The network reserve stays in front of the mixer,
+   * where a new volume still reaches it.
+   */
+  private feed() {
+    while (!this.destroyed && !this.mixer.destroyed && this.unsent.length < MIX_AHEAD_FRAMES) {
+      const frame: Buffer | null = this.mixer.read(FRAME_BYTES);
+      if (!frame) return;
+      this.release();
+      this.unsent.push(frame);
+      this.write(frame);
+    }
+  }
+  private deliver() {
+    while (this.wanted && this.packets.length) this.wanted = this.push(this.packets.shift());
+    if (this.wanted && this.finished && !this.ended) {
+      this.ended = true;
+      this.push(null);
+    }
+  }
+  private startOver() {
+    const before = this.process;
+    this.packets = [];
+    this.finished = false;
+    while (this.readableLength) super.read();
+    this.start();
+    retire(before);
+  }
+  /** Call when the listener hears silence instead of the next packet. */
+  restart() {
+    const over = this.mixer.readableEnded;
+    if (this.destroyed || this.fresh || this.ended || (over && !this.unsent.length)) return;
+    this.startOver();
+    this.unsent.forEach((frame) => this.write(frame));
+    if (over) this.process.stdin.end();
+  }
+  /** Call when no packet was ready in time. An encoder that is only slow is left alone. */
+  missed() {
+    this.feed();
+    const slow = this.unsent.length >= MIX_AHEAD_FRAMES || this.packets.length > 0;
+    if (this.destroyed || this.fresh || this.mixer.readableEnded || slow) return;
+    this.startOver();
+    this.held = true;
+  }
+  override read(size?: number) {
+    const packet: Buffer | null = super.read(size);
+    if (packet) {
+      this.fresh = false;
+      this.unsent.shift();
+      this.feed();
+    }
+    return packet;
+  }
+  override _read() {
+    this.wanted = true;
+    this.deliver();
+  }
+  override _destroy(error: Error | null, callback: (error?: Error | null) => void) {
+    this.mixer.destroy();
+    retire(this.process);
+    callback(error);
+  }
+}
+function retire(process: ChildProcessWithoutNullStreams) {
+  process.stdin.destroy();
+  process.stdout.destroy();
+  process.kill('SIGKILL');
+}
 export function encodeOpus(mixer: Mixer, bitrate: number) {
-  const process = spawn(
+  const stream = new OpusStream(mixer, bitrate);
+  return { stream, process: stream.process };
+}
+function spawnEncoder(bitrate: number) {
+  return spawn(
     processEnvFfmpeg(),
     [
       '-hide_banner',
@@ -562,60 +730,6 @@ export function encodeOpus(mixer: Mixer, bitrate: number) {
     ],
     { stdio: ['pipe', 'pipe', 'pipe'] },
   );
-  const stream = new prism.opus.OggDemuxer();
-  let stderrReason = 'unknown';
-  process.stderr.on('data', (chunk) => {
-    stderrReason = ffmpegReason(chunk);
-  });
-  process.on('error', () => stream.destroy(new Error('Audio encoding could not start.')));
-  // stdout can end before the exit status arrives. Only a successful exit is EOF.
-  process.on('close', (code) => {
-    if (!stream.destroyed) {
-      if (code === 0) stream.end();
-      else stream.destroy(new Error('Audio encoding stopped (' + stderrReason + ').'));
-    }
-  });
-  process.stdin.on('error', () => {});
-  process.stdout.on('error', (error) => stream.destroy(error));
-  mixer.on('error', (error) => stream.destroy(error));
-  mixer.once('close', () => {
-    if (!mixer.readableEnded) stream.destroy();
-  });
-  // Encode only what is about to be sent. The network reserve stays in front of the mixer,
-  // where a new volume still reaches it.
-  let mixed = 0,
-    encoded = 0;
-  const feed = () => {
-    while (!mixer.destroyed && mixed - (encoded - stream.readableLength) < MIX_AHEAD_FRAMES) {
-      const frame = mixer.read(FRAME_BYTES);
-      if (!frame) return;
-      mixed++;
-      process.stdin.write(frame);
-    }
-  };
-  const push = stream.push.bind(stream),
-    read = stream.read.bind(stream);
-  stream.push = (packet) => {
-    if (packet) encoded++;
-    const more = push(packet);
-    feed();
-    return more;
-  };
-  stream.read = (size) => {
-    const packet = read(size);
-    if (packet) feed();
-    return packet;
-  };
-  mixer.on('readable', feed);
-  mixer.once('end', () => process.stdin.end());
-  process.stdout.pipe(stream, { end: false });
-  stream.once('close', () => {
-    mixer.destroy();
-    process.stdin.destroy();
-    process.stdout.destroy();
-    process.kill('SIGKILL');
-  });
-  return { stream, process };
 }
 function processEnvFfmpeg() {
   return process.env.FFMPEG_PATH ?? 'ffmpeg';
@@ -636,6 +750,8 @@ export interface Sink {
   onUnderrun?: ((durationMs: number) => void) | null;
 }
 const SILENT_PACKET = Buffer.from([0xf8, 0xff, 0xfe]);
+/** Discord asks for these at every break. Without them the listener's app invents sound. */
+const SILENT_PACKETS = 5;
 export class DiscordSink implements Sink {
   missedFrames = 0;
   maxConsecutiveMissedFrames = 0;
@@ -647,6 +763,10 @@ export class DiscordSink implements Sink {
   lastAdvance = performance.now();
   player: AudioPlayer;
   resource: AudioResource<{ id: string }> | null = null;
+  /** The silent packets after a song that was cut off. */
+  private tail: AudioResource | null = null;
+  private tailSent = false;
+  private startAfterTail: (() => void) | null = null;
   onIdle: ((id: string) => void) | null = null;
   onError: ((error: Error, id: string) => void) | null = null;
   onUnderrun: ((durationMs: number) => void) | null = null;
@@ -658,11 +778,22 @@ export class DiscordSink implements Sink {
       },
     });
     this.player.on('stateChange', (before, after) => {
+      if ('resource' in before && before.resource === this.tail) {
+        // Nobody is connected to hear the rest of the silence, or somebody paused it.
+        if (after.status !== AudioPlayerStatus.Playing) this.finishTail();
+        return;
+      }
+      if (
+        before.status === AudioPlayerStatus.Playing &&
+        (after.status === AudioPlayerStatus.Paused || after.status === AudioPlayerStatus.AutoPaused)
+      )
+        this.restartEncoder();
       if (after.status === AudioPlayerStatus.Playing && this.wantedPause) this.player.pause(true);
       if (
         after.status === AudioPlayerStatus.Idle &&
         before.status !== AudioPlayerStatus.Idle &&
-        'resource' in before
+        'resource' in before &&
+        before.resource === this.resource
       ) {
         const id = (before.resource.metadata as { id: string }).id;
         if (!this.stopping) {
@@ -682,20 +813,57 @@ export class DiscordSink implements Sink {
     };
   }
 
+  private restartEncoder() {
+    const stream = this.resource?.playStream;
+    if (stream instanceof OpusStream) stream.restart();
+  }
+  private playTail() {
+    const tail = createAudioResource(
+        Readable.from(Array.from({ length: SILENT_PACKETS }, () => SILENT_PACKET)),
+        { inputType: StreamType.Opus, silencePaddingFrames: 0 },
+      ),
+      read = tail.read.bind(tail);
+    let left = SILENT_PACKETS;
+    tail.read = () => {
+      const packet = read();
+      if (packet && --left === 0) {
+        this.tailSent = true;
+        // The library is in the middle of a step of the timer that every server shares. A player
+        // that goes idle there and starts again gets a second timer, and other servers lose
+        // sound. The next song therefore takes over right after the step, without going idle.
+        queueMicrotask(() => {
+          if (this.tail === tail && this.startAfterTail) this.finishTail();
+        });
+      }
+      return packet;
+    };
+    this.tail = tail;
+    this.tailSent = false;
+    this.player.play(tail);
+  }
+  private finishTail() {
+    const start = this.startAfterTail;
+    this.tail = null;
+    this.startAfterTail = null;
+    if (start) start();
+    else this.player.stop(true);
+  }
   play(stream: Readable, id: string, waiting?: () => boolean) {
     this.sourceEnded = false;
     this.lastDuration = 0;
     this.lastAdvance = performance.now();
+    const resource = createAudioResource(stream, {
+        inputType: StreamType.Opus,
+        metadata: { id },
+        silencePaddingFrames: 0,
+      }),
+      read = resource.read.bind(resource);
+    this.resource = resource;
     stream.once('end', () => {
       if (this.resource?.metadata.id === id) this.sourceEnded = true;
+      // Only a song that ends needs them. After a stall there has been silence for seconds.
+      Object.assign(resource, { silencePaddingFrames: SILENT_PACKETS });
     });
-    this.resource = createAudioResource(stream, {
-      inputType: StreamType.Opus,
-      metadata: { id },
-      silencePaddingFrames: 0,
-    });
-    const resource = this.resource,
-      read = resource.read.bind(resource);
     this.lastMissing = 0;
     resource.read = () => {
       const packet = read();
@@ -703,6 +871,7 @@ export class DiscordSink implements Sink {
         if (this.lastMissing && !this.wantedPause) this.onUnderrun?.(this.lastMissing * FRAME_MS);
         this.lastMissing = 0;
       } else if (!this.sourceEnded && !this.wantedPause) {
+        if (stream instanceof OpusStream) stream.missed();
         if (waiting?.()) return SILENT_PACKET;
         this.missedFrames++;
         this.lastMissing++;
@@ -713,7 +882,25 @@ export class DiscordSink implements Sink {
       }
       return packet;
     };
-    this.player.play(resource);
+    if (!this.tail) {
+      this.player.play(resource);
+      return;
+    }
+    // The player listens for errors only once it has the stream, so do that until then.
+    const start = () => {
+      if (resource.ended) this.onError?.(new Error('stream-stall'), id);
+      else this.player.play(resource);
+    };
+    this.startAfterTail = start;
+    if (this.tailSent) {
+      this.finishTail();
+      return;
+    }
+    stream.once('error', (error) => {
+      if (this.startAfterTail !== start) return;
+      this.startAfterTail = null;
+      this.onError?.(error, id);
+    });
   }
   pause() {
     this.wantedPause = true;
@@ -725,9 +912,13 @@ export class DiscordSink implements Sink {
   }
   stop() {
     this.wantedPause = false;
-    this.stopping = true;
-    this.player.stop(true);
-    this.stopping = false;
+    this.startAfterTail = null;
+    if (!this.tail) {
+      this.stopping = true;
+      if (this.player.state.status === AudioPlayerStatus.Playing) this.playTail();
+      else this.player.stop(true);
+      this.stopping = false;
+    }
     this.resource = null;
     this.lastDuration = 0;
   }
@@ -742,14 +933,18 @@ export class DiscordSink implements Sink {
   advancing() {
     this.duration();
     return (
+      this.resource !== null &&
+      !this.tail &&
       this.player.state.status === AudioPlayerStatus.Playing &&
       performance.now() - this.lastAdvance < 120
     );
   }
   buffering() {
     return (
+      this.resource !== null &&
       !this.wantedPause &&
-      (this.player.state.status === AudioPlayerStatus.Buffering ||
+      (this.tail !== null ||
+        this.player.state.status === AudioPlayerStatus.Buffering ||
         this.player.state.status === AudioPlayerStatus.AutoPaused ||
         (this.player.state.status === AudioPlayerStatus.Playing && !this.advancing()))
     );
