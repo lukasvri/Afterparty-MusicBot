@@ -96,17 +96,20 @@ anything held back. Exact versions are in the manifests and lockfiles.
 - **Node 26.15.1 on Debian 13**, Node 26 type definitions and **yt-dlp 2026.12.12**.
 - **TypeScript 7.1.2** in Core and the website. svelte-check reads Svelte files
   through `@sveltejs/ts-content-mapper`, which Svelte still labels experimental.
-- **SvelteKit adapter 9.1.0**. It writes assets to `.svelte-kit/cloudflare/client`
-  and the Worker to `.svelte-kit/cloudflare/worker`, and sets `main` itself. The
-  packaged `dist/` layout is unchanged.
+- **SvelteKit adapter 10.0.1**. `apps/web/cloudflare.config.ts` replaces
+  `apps/web/wrangler.jsonc` and holds local settings only. The adapter writes assets
+  and the Worker to `apps/web/.cloudflare/output/v1/workers/default`. Packaging
+  bundles that Worker with Wrangler, so `dist/`, the signed artifact and the
+  deploy command are unchanged and the host updater needs no change.
 
 Held back:
 
 - Root TypeScript stays at 6.0.3 for ESLint: typescript-eslint 8.77.0 accepts only
   `<6.1.0`.
-- Adapter 10.0.1 replaces `wrangler.jsonc` with `cloudflare.config.ts`, and Wrangler
-  cannot deploy its output. The installed website updater deploys with Wrangler,
-  so this needs its own change to the updater and the host.
+- Deployment stays on Wrangler 4.176.2 instead of `cf deploy`. The signed artifact
+  is built around `dist/server/wrangler.json`, and `cf` 1.3.0 has no counterpart in
+  `cloudflare.config.ts` to `keep_vars`, which protects settings saved in the
+  Cloudflare dashboard during a deploy.
 - `@snazzah/davey` stays at 0.1.12 because `@discordjs/voice` requires `^0.1.9`.
 - The undici overrides follow the major versions that discord.js and Miniflare use.
 - CI keeps Python 3.12 because the production host runs 3.12.

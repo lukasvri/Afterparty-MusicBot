@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  globalIgnores(["dist/**", "apps/web/.svelte-kit/**", "apps/web/.wrangler/**", ".sites-runtime/**"]),
+  globalIgnores(["dist/**", "apps/web/.svelte-kit/**", "apps/web/.cloudflare/**", "apps/web/.wrangler/**", ".sites-runtime/**"]),
   { languageOptions: { globals: { ...globals.browser, ...globals.node } } },
   js.configs.recommended,
   ...tseslint.configs.recommended,
