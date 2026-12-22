@@ -1,6 +1,6 @@
 {
   "name": "afterparty",
-  "version": "3.0.0-alpha.6",
+  "version": "3.0.0-alpha.7",
   "private": true,
   "engines": {
     "node": ">=24.17.0"
@@ -23,7 +23,7 @@
     "release:notes": "node scripts/releases.ts --notes",
     "release:changelog": "node scripts/releases.ts --write",
     "festival:sync": "node scripts/festival-sets.ts",
-    "test:unit": "node --test scripts/festival-sets.test.ts scripts/error-reporting.test.ts scripts/fullscreen.test.ts scripts/audio-preferences.test.ts scripts/playback-sync.test.ts scripts/live-clock.test.ts scripts/player-lead.test.ts scripts/live-command.test.ts scripts/rooms.test.ts scripts/room-visitors.test.ts scripts/bridge.test.ts scripts/admin-auth.test.ts scripts/hosting-output.test.ts scripts/afterparty-compatibility.test.ts scripts/releases.test.ts scripts/radio-catalog-probe.test.ts scripts/guess-authority.test.ts scripts/guess-worker.test.ts scripts/social-authority.test.ts scripts/guess-availability.test.ts scripts/toolchain.test.ts scripts/playlist-import-worker.test.ts scripts/cloudflare-config.test.ts scripts/hosting-transition.test.ts operations/update-panel/test_model.ts operations/update-panel/build.test.ts",
+    "test:unit": "node --test scripts/festival-sets.test.ts scripts/error-reporting.test.ts scripts/fullscreen.test.ts scripts/audio-preferences.test.ts scripts/playback-sync.test.ts scripts/live-clock.test.ts scripts/player-lead.test.ts scripts/live-command.test.ts scripts/rooms.test.ts scripts/room-visitors.test.ts scripts/bridge.test.ts scripts/admin-auth.test.ts scripts/hosting-output.test.ts scripts/afterparty-compatibility.test.ts scripts/releases.test.ts scripts/radio-catalog-probe.test.ts scripts/guess-authority.test.ts scripts/guess-worker.test.ts scripts/quiz-authority.test.ts scripts/social-authority.test.ts scripts/guess-availability.test.ts scripts/toolchain.test.ts scripts/playlist-import-worker.test.ts scripts/cloudflare-config.test.ts scripts/hosting-transition.test.ts operations/update-panel/test_model.ts operations/update-panel/build.test.ts",
     "build:cloudflare": "node scripts/cloudflare.ts build",
     "deploy:cloudflare": "node scripts/cloudflare.ts deploy",
     "verify:cloudflare": "node scripts/cloudflare.ts verify",

@@ -3,7 +3,7 @@
 </script>
 
 <PublicPage title="Privacy Policy">
-  <p class="service-date">Effective: 30 October 2026</p>
+  <p class="service-date">Effective: 22 December 2026</p>
   <p>
     This policy describes the hosted Afterparty Discord bot and Afterparty website. The service is
     operated by Discord user <strong>lukasvri</strong>, who handles privacy requests through the
@@ -24,11 +24,13 @@
       moderation state support playback and shared rooms.
     </li>
     <li>
-      <strong>Optional admin login:</strong> Discord sign-in requests the <code>identify</code> and
+      <strong>Optional Discord sign-in:</strong> Discord sign-in requests the <code>identify</code>
+      and
       <code>guilds</code> scopes. We process your Discord ID, display name, server list and permissions
-      to check which servers you may manage. The Discord access token and identity are stored in an encrypted
-      grant for the session. The application does not request your Discord password or email through these
-      scopes.
+      to check which servers you may manage. On the Games page we use your Discord ID to find the voice
+      channel you are in on a server with the bot. The Discord access token and identity are stored in
+      an encrypted grant for the session. The application does not request your Discord password or email
+      through these scopes.
     </li>
     <li>
       <strong>Website security and preferences:</strong> session cookies, random visitor identifiers,
@@ -59,9 +61,11 @@
   <p>
     Queues, current tracks and player messages are visible to people with access to the relevant
     Discord channel or shared room. Room display names, requests and votes may be visible to other
-    participants. Rooms are private by default; choosing public visibility lists the room. Shared
-    concert playback and concert history can appear on the public website. Ordinary Discord music
-    and private member details are filtered from the public concert feed.
+    participants. During Guess the Song, your name on the server, answers and points are visible to
+    the people in the bot’s voice channel and in the channel with the game’s message. Rooms are
+    private by default; choosing public visibility lists the room. Shared concert playback and
+    concert history can appear on the public website. Ordinary Discord music and private member
+    details are filtered from the public concert feed.
   </p>
   <p>
     Discord processes bot interactions and optional sign-in. The website hosting platform and
@@ -71,8 +75,9 @@
     and SoundCloud. Embedded YouTube players and thumbnails make requests from your browser,
     including the festival pictures on the front page. Music rooms load the YouTube player
     automatically when a video is available, including when you join using a room link or add the
-    first song. Your browser may require a further tap to allow sound. Display fonts are served by
-    the website. Media providers may process connection data under their own policies.
+    first song. Guess the Year on the Games page loads it when a round starts, unless you chose to
+    listen on another screen. Your browser may require a further tap to allow sound. Display fonts
+    are served by the website. Media providers may process connection data under their own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data
@@ -92,9 +97,9 @@
     Server settings, favorites, saved queues and bot playback history persist in per-server bot
     databases until removed or deleted by the operator. Removing the bot from a server does not
     currently delete those databases automatically. Temporary website rooms expire after 48 hours.
-    Admin sessions expire within eight hours, and login state challenges within ten minutes. Expired
-    website records are cleaned during subsequent relevant requests, so expiry does not mean
-    immediate physical deletion.
+    Discord sign-ins and admin sessions expire within eight hours, and login state challenges within
+    ten minutes. Expired website records are cleaned during subsequent relevant requests, so expiry
+    does not mean immediate physical deletion.
   </p>
   <p>
     The website bridge removes concert history older than 90 days and command records older than one

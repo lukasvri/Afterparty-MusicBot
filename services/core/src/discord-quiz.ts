@@ -8,19 +8,24 @@ import {
   PermissionFlagsBits,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
+  type Guild,
   type Message,
   type SendableChannels,
   type TextBasedChannel,
+  type VoiceBasedChannel,
 } from 'discord.js';
 import { encodeOpus, Mixer, type BufferedTrack } from './audio.ts';
 import type { DiscordBot } from './discord.ts';
 import { brand, plain } from './player-message.ts';
+import type { VoiceQuizGame } from './quiz-view.ts';
 import { UserError } from './types.ts';
 import { QUIZ_PACKS, QUIZ_ROUNDS, quizSongs, VoiceQuiz, type QuizSound } from './voice-quiz.ts';
 
 /** Not the prefix of the player buttons: the player message must never adopt a quiz card. */
 const PREFIX = 'afterparty-guess:';
 const HEARD_MS = 10000;
+/** The website shows the final scores this long. */
+const SCORES_MS = 600000;
 const PLACES = ['🥇', '🥈', '🥉'];
 const SHOWN_PLAYERS = 10;
 export const isQuizButton = (id: string) => id.startsWith(PREFIX);
@@ -30,9 +35,18 @@ export class DiscordQuiz {
   private readonly bot: DiscordBot;
   private game: VoiceQuiz | null = null;
   private starting = false;
-  private message: Message | null = null;
   private tail: Promise<unknown> = Promise.resolve();
+  private readonly watchers = new Set<() => void>();
+  /** Goes up with every change that people can see. */
+  version = 0;
   timing = { answerMs: 20000, revealMs: 7000 };
+  private soon: NodeJS.Timeout | undefined;
+  private readonly cards = new WeakMap<VoiceQuiz, Message>();
+  /** Games with an edit that has not started yet. */
+  private readonly unsent = new Map<VoiceQuiz, object>();
+  /** The voice channel of the last game, and when that game ended. */
+  private place = '';
+  private endedAt = 0;
   constructor(bot: DiscordBot) {
     this.bot = bot;
   }
@@ -57,13 +71,15 @@ export class DiscordQuiz {
     }
     await this.start(
       interaction,
+      this.writable(interaction.channel),
       interaction.options.getString('songs') ?? QUIZ_PACKS[0].id,
       interaction.options.getInteger('rounds') ?? QUIZ_ROUNDS.usual,
     );
     await interaction.deleteReply();
   }
   private async start(
-    interaction: ChatInputCommandInteraction | ButtonInteraction,
+    person: { guild: Guild | null; user: { id: string } },
+    channel: SendableChannels | null,
     pack: string,
     rounds: number,
   ) {
@@ -75,9 +91,8 @@ export class DiscordQuiz {
       throw new UserError(`Choose from ${QUIZ_ROUNDS.min} to ${QUIZ_ROUNDS.max} rounds.`);
     this.starting = true;
     try {
-      const songs = quizSongs(pack, engine.providers),
-        channel = this.writable(interaction.channel);
-      await bot.sameVoice(interaction, { join: true });
+      const songs = quizSongs(pack, engine.providers);
+      await bot.sameVoice(person, { join: true });
       // The bot was on its way back to interrupted music, and this has brought it back.
       engine.continueHeld();
       const game: VoiceQuiz = new VoiceQuiz(
@@ -94,14 +109,16 @@ export class DiscordQuiz {
         engine.store,
         this.timing,
       );
-      const message = await channel.send(this.card(game));
+      const message = channel ? await channel.send(this.card(game)) : null;
       if (!engine.connected) {
-        await message.delete().catch(() => {});
+        await message?.delete().catch(() => {});
         throw new UserError('The bot left the voice channel before the game started.');
       }
-      this.message = message;
+      if (message) this.cards.set(game, message);
       this.game = game;
+      this.place = engine.connected ? (bot.connection?.joinConfig.channelId ?? '') : '';
       engine.guest = game;
+      this.changed();
       void game.run().catch(() => game.finish('source'));
     } finally {
       this.starting = false;
@@ -176,12 +193,145 @@ export class DiscordQuiz {
       },
     };
   }
-  /** One edit at a time, always with the newest state. */
-  private show(game: VoiceQuiz) {
-    const job = this.tail.then(async () => {
-      if (this.game !== game || !this.message) return;
+  private changed() {
+    clearTimeout(this.soon);
+    this.soon = undefined;
+    this.version++;
+    for (const wake of [...this.watchers]) wake();
+  }
+  /** Many answers at once are told to the waiting pages together. */
+  private answered() {
+    this.soon ??= setTimeout(() => this.changed(), 1000).unref();
+  }
+  /** Resolves with the next change, or when the time is up or the listener is gone. */
+  change(ms: number, signal: AbortSignal) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.watchers.delete(done);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.watchers.add(done);
+      signal.addEventListener('abort', done, { once: true });
+      if (signal.aborted) done();
+    });
+  }
+  private get guild() {
+    return this.bot.client.guilds.cache.get(this.bot.guildId) ?? null;
+  }
+  /** The voice channel somebody is in on this server. */
+  seat(user: string): VoiceBasedChannel | null {
+    return this.guild?.voiceStates.cache.get(user)?.channel ?? null;
+  }
+  /** The bot is in another channel than this one. */
+  elsewhere(channel: VoiceBasedChannel) {
+    const { connection } = this.bot;
+    return connection !== null && connection.joinConfig.channelId !== channel.id;
+  }
+  /** Where people see the card of a game that was started on the website. */
+  private cardChannel(user: string) {
+    const channels = this.guild?.channels.cache;
+    for (const channel of [channels?.get(this.bot.musicChannelId), this.seat(user)])
       try {
-        await this.message.edit(this.card(game));
+        if (channel?.isTextBased()) return this.writable(channel);
+      } catch {
+        /* The game works without a card in Discord. */
+      }
+    return null;
+  }
+  async startFor(user: string, pack: string, rounds: number) {
+    const last = this.game;
+    await this.start(
+      { guild: this.guild, user: { id: user } },
+      this.cardChannel(user),
+      pack,
+      rounds,
+    );
+    // The old card must not offer another start.
+    if (last) void this.draw(last);
+  }
+  private current(id: string) {
+    const game = this.game;
+    if (!game || !this.running || game.id !== id)
+      throw new UserError('This game is over. Start a new one.', 409);
+    return game;
+  }
+  async answerFor(user: string, id: string, round: number, choice: number) {
+    const game = this.current(id);
+    await this.bot.sameVoice({ guild: this.guild, user: { id: user } });
+    game.answer(user, round, choice);
+    this.answered();
+    void this.draw(game);
+  }
+  async stopFor(user: string, id: string) {
+    const game = this.current(id);
+    await this.bot.sameVoice({ guild: this.guild, user: { id: user } }, { ending: true });
+    game.finish();
+  }
+  /** The game as one person may see it. The answer is left out until the round is over. */
+  view(user: string): VoiceQuizGame | null {
+    const game = this.game;
+    if (!game || this.seat(user)?.id !== this.place) return null;
+    if (game.end && performance.now() - this.endedAt > SCORES_MS) return null;
+    const name = (id: string) => this.guild?.members.cache.get(id)?.displayName ?? 'Someone',
+      asked = game.phase === 'question' || game.phase === 'answer',
+      told = game.phase === 'answer',
+      { track } = game,
+      mine = asked ? game.answers.get(user) : undefined;
+    return {
+      id: game.id,
+      pack: QUIZ_PACKS.find(({ id }) => id === game.pack)?.name ?? '',
+      round: game.round,
+      rounds: game.rounds,
+      phase: game.phase,
+      end: game.end,
+      endsAt: game.endsAt,
+      answerMs: this.timing.answerMs,
+      choices: asked ? game.choices : [],
+      right: told ? game.right : null,
+      song:
+        told && track
+          ? {
+              name: game.choices[game.right],
+              url: track.url ?? 'https://www.youtube.com/watch?v=' + track.id,
+              image: track.image,
+            }
+          : null,
+      answered: asked ? [...game.answers.keys()].map(name) : [],
+      listeners: this.listeners().length,
+      mine: mine
+        ? {
+            choice: mine.choice,
+            points: told ? (mine.choice === game.right ? mine.points : 0) : null,
+          }
+        : null,
+      players: game.ranking().map(({ player, points, right }) => ({
+        name: name(player),
+        points,
+        right,
+        me: player === user,
+      })),
+    };
+  }
+  private show(game: VoiceQuiz) {
+    // The bot can be moved during a game.
+    this.place = this.bot.connection?.joinConfig.channelId ?? this.place;
+    if (game.end) this.endedAt = performance.now();
+    this.changed();
+    return this.draw(game);
+  }
+  /** One edit at a time and at most one waiting, always with the newest state. */
+  private draw(game: VoiceQuiz) {
+    const message = this.cards.get(game);
+    if (!message || this.unsent.has(game)) return this.tail;
+    const turn = {};
+    this.unsent.set(game, turn);
+    const job = this.tail.then(async () => {
+      if (this.unsent.get(game) === turn) this.unsent.delete(game);
+      try {
+        await message.edit(this.card(game));
       } catch (error) {
         const { name, code } = Object(error) as { name?: string; code?: string | number };
         console.warn(`The quiz card could not be shown: ${name ?? 'unknown'} ${code ?? ''}`.trim());
@@ -195,7 +345,7 @@ export class DiscordQuiz {
     try {
       if (action === 'again') {
         await interaction.deferUpdate();
-        await this.start(interaction, rest[0], Number(rest[1]));
+        await this.start(interaction, this.writable(interaction.channel), rest[0], Number(rest[1]));
         await interaction.editReply({ components: [] });
         return;
       }
@@ -209,7 +359,9 @@ export class DiscordQuiz {
         return;
       }
       const chosen = game.answer(interaction.user.id, Number(rest[0]), Number(rest[1]));
+      this.answered();
       // The answer of the round is shown by a later edit, which must not be overtaken.
+      this.unsent.delete(game);
       const update = interaction.update(this.card(game));
       this.tail = Promise.allSettled([this.tail, update]);
       await update;
@@ -255,9 +407,18 @@ export class DiscordQuiz {
           .setStyle(style),
       row = (...buttons: ButtonBuilder[]) =>
         new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons),
-      end = row(button('end:' + game.id, 'End game', ButtonStyle.Danger)),
+      { site } = this.bot,
+      website = site
+        ? [
+            new ButtonBuilder()
+              .setURL(new URL('/games', site).href)
+              .setLabel('Play on the website')
+              .setStyle(ButtonStyle.Link),
+          ]
+        : [],
+      end = row(button('end:' + game.id, 'End game', ButtonStyle.Danger), ...website),
       heading = `Round ${game.round} of ${game.rounds}`;
-    let components: ActionRowBuilder<ButtonBuilder>[];
+    let components: ActionRowBuilder<ButtonBuilder>[] = [];
     if (game.phase === 'loading') {
       const pack = QUIZ_PACKS.find(({ id }) => id === game.pack)?.name ?? '';
       embed
@@ -330,9 +491,11 @@ export class DiscordQuiz {
         .setDescription(
           [why, this.scoreboard(game) || 'No points this time.'].filter(Boolean).join('\n\n'),
         );
-      components = [
-        row(button(`again:${game.pack}:${game.rounds}`, 'Play again', ButtonStyle.Primary)),
-      ];
+      // Only the newest game can be played again from its card.
+      if (game === this.game)
+        components = [
+          row(button(`again:${game.pack}:${game.rounds}`, 'Play again', ButtonStyle.Primary)),
+        ];
     }
     return {
       embeds: [embed],

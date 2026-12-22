@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { UserError } from './types.ts';
 import {
+  EARLIEST_YEAR,
   UnavailableGuessCatalog,
   copyGuessMedia,
   copyGuessSong,
@@ -9,6 +10,7 @@ import {
   type GuessCategorySummary,
   type GuessMediaDescriptor,
   type GuessSong,
+  type YearSong,
 } from './guess-catalog.ts';
 
 /** Trusted handler authority, not request fields or Discord/display identities. */
@@ -24,7 +26,8 @@ export type GuessSettings = {
   maxPoints: number;
   minPoints: number;
   hints: boolean;
-  answerMode?: 'title' | 'artist';
+  /** 'year' belongs to the collections that ask for it, and only to them. */
+  answerMode?: 'title' | 'artist' | 'year';
 };
 export const DEFAULT_GUESS_SETTINGS: Readonly<GuessSettings> = Object.freeze({
   durationSeconds: 30,
@@ -34,6 +37,16 @@ export const DEFAULT_GUESS_SETTINGS: Readonly<GuessSettings> = Object.freeze({
   hints: true,
   answerMode: 'title',
 });
+/** A video can begin with an advertisement, so these rounds are longer. */
+const YEAR_SETTINGS: Readonly<GuessSettings> = Object.freeze({
+  ...DEFAULT_GUESS_SETTINGS,
+  durationSeconds: 45,
+  minPoints: 0,
+  hints: false,
+  answerMode: 'year',
+});
+/** This many years away gives nothing. */
+const YEARS_OFF = 10;
 export type GuessFeedback = { correct: boolean; awarded: number };
 export type GuessPublicState = {
   scope: GuessAccess['scope'];
@@ -47,7 +60,15 @@ export type GuessPublicState = {
   settings: GuessSettings;
   categories: GuessCategorySummary[];
   roundNumber: number;
-  scoreboard: { id: string; nickname: string; total: number; hasAnswered: boolean }[];
+  scoreboard: {
+    id: string;
+    nickname: string;
+    total: number;
+    hasAnswered: boolean;
+    /** What this player answered. Only after the round. */
+    year?: number;
+    awarded?: number;
+  }[];
   answeredCount: number;
   round: null | {
     roundId: string;
@@ -56,12 +77,20 @@ export type GuessPublicState = {
     hints: { artistInitial?: string; titleWordCount?: number; artistWordCount?: number };
     skipVotes?: number;
     skipRequired?: number;
-    answer?: { title: string; artist: string };
+    answer?: { title: string; artist: string; year?: number };
+    /** For the year game: YouTube's player shows the title anyway. */
+    song?: { title: string; artist: string };
+    video?: { id: string; start: number };
   };
 };
 export type GuessResult = {
   game: GuessPublicState;
-  self: { participantId: string; result: GuessFeedback | null; skipVoted?: boolean };
+  self: {
+    participantId: string;
+    result: GuessFeedback | null;
+    skipVoted?: boolean;
+    year?: number;
+  };
 };
 type Participant = {
   id: string;
@@ -70,15 +99,19 @@ type Participant = {
   lastResult: GuessFeedback | null;
   rate: { until: number; count: number };
   guesses: Set<string>;
+  seen: number;
+  /** Year rounds in a row without an answer. */
+  missed: number;
 };
 type Round = {
   id: string;
   startRevision: number;
-  song: GuessSong;
+  song: GuessSong | YearSong;
   startsAt: number;
   deadline: number;
   settings: Readonly<GuessSettings>;
   awards: Map<string, number>;
+  years: Map<string, number>;
   skipVotes: Set<string>;
 };
 type State = {
@@ -87,6 +120,8 @@ type State = {
   sessionId: string;
   gameId: string;
   revision: number;
+  /** The revision of the latest change that was more than a friend joining or answering. */
+  settled: number;
   phase: GuessPublicState['phase'];
   expires: number;
   categoryId: string;
@@ -94,7 +129,7 @@ type State = {
   activeSettings: Readonly<GuessSettings> | null;
   roundNumber: number;
   round: Round | null;
-  songs: GuessSong[];
+  songs: (GuessSong | YearSong)[];
   participants: Map<string, Participant>;
   guestReceipts: Set<string>;
   hostReceipts: Set<string>;
@@ -102,6 +137,10 @@ type State = {
   joinReceipts: Set<string>;
 };
 const TTL = 30 * 60_000;
+/** A page asks every few seconds. One that has not is closed or asleep, and nobody waits for it. */
+const HERE_MS = 12_000;
+/** A screen that only plays the songs never answers, so after this many rounds nobody waits for it. */
+const MISSED = 2;
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const hostActions = new Set(['configure', 'start', 'next', 'reveal', 'end', 'reset']);
@@ -119,6 +158,11 @@ const extras: Record<string, string[]> = {
   skip: [],
 };
 
+type YearSource = {
+  categories(): GuessCategorySummary[];
+  take(categoryId: string, count: number): YearSong[];
+};
+
 /**
  * Synchronous, ephemeral competitive authority with no playback or persistence.
  * apply(verifiedAccess,input) -> {game,self}. Only game may be broadcast; self is
@@ -126,7 +170,9 @@ const extras: Record<string, string[]> = {
  * and optional nickname, bootstraps a lobby or recovers the same actor/public ID.
  * read requires an existing joined actor. Every other action requires current
  * sessionId/roundId (null in lobby) and UUID eventId. Host actions require the
- * current revision; guesses and skip votes accept revisions from the same active
+ * current revision. In the lobby and in the year game a friend who joins or answers just before a
+ * press does not undo it: there the revision of the latest other change is enough.
+ * Guesses and skip votes accept revisions from the same active
  * round, so another participant's answer or join cannot invalidate them.
  * configure takes a complete settings object and categoryId from catalog
  * summaries, in lobby only.
@@ -137,6 +183,8 @@ const extras: Record<string, string[]> = {
  * and end never rescore. reset from results returns to lobby, preserves anonymous roster and
  * lobby settings, clears all scores, and rotates gameId. A scope idle for 30m or
  * process restart loses its session. Stale mutations cannot recreate it.
+ * In the year game every player locks one year. Nobody sees another answer, or points, before the
+ * round is over, which is when everybody here has answered or the time is up.
  * One skip vote per joined actor reveals on strict majority of the current roster;
  * disconnected actors remain in that roster, and the host may still reveal.
  *
@@ -148,10 +196,23 @@ export class GuessGame {
   private states = new Map<string, State>();
   private budgets = new Map<string, { until: number; count: number }>();
   private catalog: GuessCatalog;
+  private years: YearSource | undefined;
+  private recordings: () => boolean;
   private now: () => number;
   private id: () => string;
-  constructor(options: { catalog?: GuessCatalog; now?: () => number; id?: () => string } = {}) {
+  constructor(
+    options: {
+      catalog?: GuessCatalog;
+      years?: YearSource;
+      /** Whether the owner has set up recordings. Without them their empty collections stay out. */
+      recordings?: () => boolean;
+      now?: () => number;
+      id?: () => string;
+    } = {},
+  ) {
     this.catalog = options.catalog ?? new UnavailableGuessCatalog();
+    this.years = options.years;
+    this.recordings = options.recordings ?? (() => true);
     this.now = options.now ?? Date.now;
     this.id = options.id ?? randomUUID;
   }
@@ -193,13 +254,46 @@ export class GuessGame {
     for (const [key, state] of this.states) if (state.expires <= now) this.states.delete(key);
   }
   private reconcile(state: State, now: number) {
-    if (state.phase === 'round' && state.round && now >= state.round.deadline) {
+    if (state.phase !== 'round' || !state.round) return;
+    if (now >= state.round.deadline || this.everybodyAnswered(state, now)) {
+      this.finishRound(state);
       state.phase = 'reveal';
-      state.revision++;
+      state.settled = ++state.revision;
+    }
+  }
+  private everybodyAnswered(state: State, now: number) {
+    const { years } = state.round!;
+    return (
+      years.size > 0 &&
+      [...state.participants.values()].every(
+        (player) => years.has(player.id) || player.missed >= MISSED || player.seen <= now - HERE_MS,
+      )
+    );
+  }
+  /** Counts the locked years. Runs once, when a round leaves the 'round' phase. */
+  private finishRound(state: State) {
+    const { round } = state;
+    if (state.phase !== 'round' || !round || !('year' in round.song)) return;
+    for (const player of state.participants.values()) {
+      const year = round.years.get(player.id);
+      player.missed = year === undefined ? player.missed + 1 : 0;
+      if (year === undefined) continue;
+      const off = Math.abs(year - round.song.year),
+        awarded = Math.round(round.settings.maxPoints * Math.max(0, 1 - off / YEARS_OFF));
+      round.awards.set(player.id, awarded);
+      player.total += awarded;
+      player.lastResult = { correct: off === 0, awarded };
     }
   }
   private categories(): GuessCategorySummary[] {
-    const list = this.catalog.categories();
+    const recordings = this.catalog.categories();
+    const list =
+      this.years && Array.isArray(recordings)
+        ? [
+            ...this.years.categories(),
+            ...recordings.filter((category) => category.available || this.recordings()),
+          ]
+        : recordings;
     if (!Array.isArray(list) || list.length > 20)
       throw new UserError('The eligible song catalog is unavailable.', 503);
     const seen = new Set<string>();
@@ -253,10 +347,11 @@ export class GuessGame {
         available: category.available,
         count: category.count,
         ...(durations === undefined ? {} : { durations }),
+        ...(category.asks === 'year' ? { asks: category.asks, ready: category.ready ?? 0 } : {}),
       };
     });
   }
-  private settings(value: unknown): Readonly<GuessSettings> {
+  private settings(value: unknown, asks: GuessCategorySummary['asks']): Readonly<GuessSettings> {
     if (!value || typeof value !== 'object' || Array.isArray(value))
       throw new UserError('Choose complete game settings.');
     const settings = value as Record<string, unknown>;
@@ -281,7 +376,9 @@ export class GuessGame {
       typeof settings.hints !== 'boolean' ||
       (settings.answerMode !== undefined &&
         settings.answerMode !== 'title' &&
-        settings.answerMode !== 'artist')
+        settings.answerMode !== 'artist' &&
+        settings.answerMode !== 'year') ||
+      (settings.answerMode === 'year') !== (asks === 'year')
     )
       throw new UserError('Use valid duration, rounds, scoring and hint settings.');
     return Object.freeze({
@@ -293,6 +390,27 @@ export class GuessGame {
       answerMode: settings.answerMode ?? 'title',
     });
   }
+  /** A right title or artist gives points at once, and more the earlier it comes. */
+  private award(round: Round, song: GuessSong, player: Participant, answer: string, now: number) {
+    const accepted =
+      round.settings.answerMode === 'artist' ? [song.artist] : [song.title, ...song.aliases];
+    const correct = accepted.some((value) => normalizeGuess(value) === answer);
+    const awarded = correct
+      ? Math.max(
+          round.settings.minPoints,
+          Math.floor(
+            round.settings.maxPoints -
+              ((round.settings.maxPoints - round.settings.minPoints) * (now - round.startsAt)) /
+                (round.settings.durationSeconds * 1000),
+          ),
+        )
+      : 0;
+    player.lastResult = { correct, awarded };
+    if (correct) {
+      round.awards.set(player.id, awarded);
+      player.total += awarded;
+    }
+  }
   private snapshot(
     state: State,
     actor: string,
@@ -302,7 +420,9 @@ export class GuessGame {
     const round = state.round,
       participant = state.participants.get(actor)!;
     const hints: { artistInitial?: string; titleWordCount?: number; artistWordCount?: number } = {};
-    if (state.phase === 'round' && round?.settings.hints) {
+    const year = round && 'year' in round.song ? round.song : null;
+    const over = ['reveal', 'results'].includes(state.phase);
+    if (state.phase === 'round' && round?.settings.hints && !year) {
       const elapsed = now - round.startsAt,
         duration = round.settings.durationSeconds * 1000;
       if (elapsed >= (duration * 20) / 30)
@@ -330,10 +450,13 @@ export class GuessGame {
           id: player.id,
           nickname: player.nickname,
           total: player.total,
-          hasAnswered: round?.awards.has(player.id) ?? false,
+          hasAnswered: Boolean(round?.awards.has(player.id) || round?.years.has(player.id)),
+          ...(over && round?.years.has(player.id)
+            ? { year: round.years.get(player.id), awarded: round.awards.get(player.id) ?? 0 }
+            : {}),
         }))
         .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id)),
-      answeredCount: round?.awards.size ?? 0,
+      answeredCount: (year ? round?.years.size : round?.awards.size) ?? 0,
       round: round
         ? {
             roundId: round.id,
@@ -342,8 +465,17 @@ export class GuessGame {
             hints,
             skipVotes: round.skipVotes.size,
             skipRequired: Math.floor(state.participants.size / 2) + 1,
-            ...(['reveal', 'results'].includes(state.phase)
-              ? { answer: { title: round.song.title, artist: round.song.artist } }
+            ...(over
+              ? {
+                  answer: {
+                    title: round.song.title,
+                    artist: round.song.artist,
+                    ...(year ? { year: year.year } : {}),
+                  },
+                }
+              : {}),
+            ...(year
+              ? { song: { title: year.title, artist: year.artist }, video: { ...year.video } }
               : {}),
           }
         : null,
@@ -354,6 +486,7 @@ export class GuessGame {
         participantId: participant.id,
         result: participant.lastResult ? { ...participant.lastResult } : null,
         skipVoted: round?.skipVotes.has(participant.id) ?? false,
+        ...(round?.years.has(participant.id) ? { year: round.years.get(participant.id) } : {}),
       },
     };
   }
@@ -367,6 +500,7 @@ export class GuessGame {
       deadline: now + 1500 + settings.durationSeconds * 1000,
       settings,
       awards: new Map(),
+      years: new Map(),
       skipVotes: new Set(),
     };
     state.roundNumber++;
@@ -410,6 +544,7 @@ export class GuessGame {
         throw new UserError('The game session changed. Rejoin.', 409);
       const categories = this.categories();
       if (state?.participants.has(access.actor)) {
+        state.participants.get(access.actor)!.seen = now;
         this.reconcile(state, now);
         state.expires = now + TTL;
         this.budget('join', key, 256, 128, now);
@@ -433,10 +568,11 @@ export class GuessGame {
           sessionId: this.id(),
           gameId: this.id(),
           revision: 0,
+          settled: 0,
           phase: 'lobby',
           expires: now + TTL,
           categoryId: categories[0]?.id ?? '',
-          settings: Object.freeze({ ...DEFAULT_GUESS_SETTINGS }),
+          settings: categories[0]?.asks === 'year' ? YEAR_SETTINGS : DEFAULT_GUESS_SETTINGS,
           activeSettings: null,
           roundNumber: 0,
           round: null,
@@ -460,6 +596,8 @@ export class GuessGame {
         lastResult: null,
         rate: { until: 0, count: 0 },
         guesses: new Set(),
+        seen: now,
+        missed: 0,
       });
       state.joinReceipts.add(input.eventId);
       state.revision++;
@@ -468,6 +606,7 @@ export class GuessGame {
     }
     if (!state || !state.participants.has(access.actor))
       throw new UserError('Join this game first.', 403);
+    state.participants.get(access.actor)!.seen = now;
     this.reconcile(state, now);
     const categories = this.categories();
     if (action === 'read') {
@@ -476,6 +615,7 @@ export class GuessGame {
       return this.snapshot(state, access.actor, now, categories);
     }
     const revision = input.revision;
+    const yearGame = state.activeSettings?.answerMode === 'year';
     const guestAction = action === 'guess' || action === 'skip';
     const validRevision = guestAction
       ? typeof revision === 'number' &&
@@ -483,7 +623,10 @@ export class GuessGame {
         state.round !== null &&
         revision >= state.round.startRevision &&
         revision <= state.revision
-      : revision === state.revision;
+      : typeof revision === 'number' &&
+        Number.isInteger(revision) &&
+        revision >= (state.phase === 'lobby' || yearGame ? state.settled : state.revision) &&
+        revision <= state.revision;
     if (
       input.sessionId !== state.sessionId ||
       input.roundId !== (state.round?.id ?? null) ||
@@ -507,42 +650,47 @@ export class GuessGame {
     if (receipts.size >= (guestAction ? 2048 : moderation ? 128 : 256))
       throw new UserError('Game action limit reached. Reset or rejoin later.', 429);
     let settings: Readonly<GuessSettings> | undefined,
-      plan: GuessSong[] | undefined,
+      plan: State['songs'] | undefined,
       answer: string | undefined;
     if (action === 'configure') {
       if (state.phase !== 'lobby')
         throw new UserError('Return to the lobby before changing settings.', 409);
-      settings = this.settings(input.settings);
-      if (!categories.some((category) => category.id === input.categoryId))
-        throw new UserError('Choose a catalog category.');
+      const chosen = categories.find((category) => category.id === input.categoryId);
+      if (!chosen) throw new UserError('Choose a catalog category.');
+      settings = this.settings(input.settings, chosen.asks);
     } else if (action === 'start') {
       if (state.phase !== 'lobby') throw new UserError('This game has already started.', 409);
       const category = categories.find((category) => category.id === state!.categoryId);
       if (!category?.available || category.count < state.settings.roundCount)
         throw new UserError('This category has too few eligible songs for these settings.', 503);
-      plan = [];
-      for (let n = 0; n < state.settings.roundCount; n++) {
+      const recordings: GuessSong[] = [];
+      plan =
+        category.asks === 'year'
+          ? this.years!.take(category.id, state.settings.roundCount)
+          : recordings;
+      while (plan.length < state.settings.roundCount) {
         const song = copyGuessSong(
           this.catalog.select(state.categoryId, {
-            exclude: plan.map((selected) => selected.id),
+            exclude: recordings.map((selected) => selected.id),
             durationSeconds: state.settings.durationSeconds,
           }),
         );
         const media = copyGuessMedia(this.catalog.media(song.mediaKey));
         if (
-          plan.some((selected) => selected.id === song.id) ||
+          recordings.some((selected) => selected.id === song.id) ||
           media.key !== song.mediaKey ||
           media.durationSeconds < state.settings.durationSeconds
         )
           throw new UserError('The eligible song catalog is unavailable.', 503);
-        plan.push(song);
+        recordings.push(song);
       }
     } else if (action === 'guess') {
       if (
         state.phase !== 'round' ||
         !state.round ||
         now < state.round.startsAt ||
-        state.round.awards.has(state.participants.get(access.actor)!.id)
+        state.round.awards.has(state.participants.get(access.actor)!.id) ||
+        state.round.years.has(state.participants.get(access.actor)!.id)
       )
         throw new UserError('This round is not accepting another answer from you.', 409);
       if (
@@ -554,6 +702,15 @@ export class GuessGame {
       )
         throw new UserError('Use a short answer without control characters.');
       answer = normalizeGuess(input.text);
+      if (
+        'year' in state.round.song &&
+        !(
+          /^\d{4}$/.test(answer) &&
+          +answer >= EARLIEST_YEAR &&
+          +answer <= new Date(now).getFullYear()
+        )
+      )
+        throw new UserError(`Answer with a year from ${EARLIEST_YEAR} until now.`);
     } else if (action === 'skip') {
       if (
         state.phase !== 'round' ||
@@ -582,31 +739,20 @@ export class GuessGame {
       if (player.rate.until <= now) player.rate = { until: now + 60_000, count: 0 };
       player.rate.count++;
       player.guesses.add(digest);
-      const accepted =
-        round.settings.answerMode === 'artist'
-          ? [round.song.artist]
-          : [round.song.title, ...round.song.aliases];
-      const correct = accepted.some((value) => normalizeGuess(value) === answer);
-      const awarded = correct
-        ? Math.max(
-            round.settings.minPoints,
-            Math.floor(
-              round.settings.maxPoints -
-                ((round.settings.maxPoints - round.settings.minPoints) * (now - round.startsAt)) /
-                  (round.settings.durationSeconds * 1000),
-            ),
-          )
-        : 0;
-      player.lastResult = { correct, awarded };
-      if (correct) {
-        round.awards.set(player.id, awarded);
-        player.total += awarded;
-      }
+      if ('year' in round.song) {
+        round.years.set(player.id, Number(answer));
+        if (this.everybodyAnswered(state, now)) {
+          this.finishRound(state);
+          state.phase = 'reveal';
+        }
+      } else this.award(round, round.song, player, answer!, now);
     } else if (action === 'skip') {
       this.budget('skip', key, 1200, 240, now);
       state.round!.skipVotes.add(state.participants.get(access.actor)!.id);
-      if (state.round!.skipVotes.size >= Math.floor(state.participants.size / 2) + 1)
+      if (state.round!.skipVotes.size >= Math.floor(state.participants.size / 2) + 1) {
+        this.finishRound(state);
         state.phase = 'reveal';
+      }
     } else {
       this.budget(
         moderation ? 'moderation' : 'host',
@@ -625,9 +771,13 @@ export class GuessGame {
       } else if (action === 'next') {
         if (state.roundNumber >= state.activeSettings!.roundCount) state.phase = 'results';
         else this.newRound(state, now);
-      } else if (action === 'reveal') state.phase = 'reveal';
-      else if (action === 'end') state.phase = 'results';
-      else if (action === 'reset') {
+      } else if (action === 'reveal') {
+        this.finishRound(state);
+        state.phase = 'reveal';
+      } else if (action === 'end') {
+        this.finishRound(state);
+        state.phase = 'results';
+      } else if (action === 'reset') {
         state.gameId = this.id();
         state.phase = 'lobby';
         state.activeSettings = null;
@@ -638,6 +788,7 @@ export class GuessGame {
         state.hostReceipts.clear();
         for (const player of state.participants.values()) {
           player.total = 0;
+          player.missed = 0;
           player.lastResult = null;
           player.guesses.clear();
         }
@@ -645,6 +796,7 @@ export class GuessGame {
     }
     receipts.add(input.eventId);
     state.revision++;
+    if (!guestAction || state.phase !== 'round') state.settled = state.revision;
     state.expires = now + TTL;
     return this.snapshot(state, access.actor, now, categories);
   }
@@ -663,12 +815,14 @@ export class GuessGame {
       input.sessionId !== state.sessionId ||
       input.roundId !== state.round?.id ||
       state.phase !== 'round' ||
-      now < state.round.startsAt
+      now < state.round.startsAt ||
+      !('mediaKey' in state.round.song)
     )
       throw new UserError('The game round changed.', 409);
     this.budget('media', key, 512, 128, now);
-    const descriptor = copyGuessMedia(this.catalog.media(state.round!.song.mediaKey));
-    if (descriptor.key !== state.round!.song.mediaKey)
+    const { song } = state.round;
+    const descriptor = copyGuessMedia(this.catalog.media(song.mediaKey));
+    if (descriptor.key !== song.mediaKey)
       throw new UserError('The eligible song media is unavailable.', 503);
     return descriptor;
   }

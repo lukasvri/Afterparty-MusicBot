@@ -9,12 +9,17 @@ import { NoMatchError, UserError, type Track } from './types.ts';
 
 /** A song for the quiz. Finding its recording may need a search. */
 export type QuizSong = { title: string; artist: string; find: () => Promise<Track> };
-type Pack = { id: string; name: string; songs: [title: string, artist: string, seconds: number][] };
-const packs = JSON.parse(
+type Pack = {
+  id: string;
+  name: string;
+  /** The year is when the song first came out. Songs whose sources disagree have none. */
+  songs: [title: string, artist: string, seconds: number, year?: number][];
+};
+export const SONG_PACKS = JSON.parse(
   readFileSync(new URL('./voice-quiz-songs.json', import.meta.url), 'utf8'),
 ) as Pack[];
 export const QUIZ_PACKS: { id: string; name: string }[] = [
-  ...packs.map(({ id, name }) => ({ id, name })),
+  ...SONG_PACKS.map(({ id, name }) => ({ id, name })),
   { id: 'mix', name: 'A mix of everything' },
   { id: 'server', name: 'Songs this server has played' },
 ];
@@ -69,7 +74,7 @@ export function quizSongs(pack: string, providers: Providers): QuizSong[] {
       );
     return songs;
   }
-  const chosen = packs.filter(({ id }) => id === pack || pack === 'mix');
+  const chosen = SONG_PACKS.filter(({ id }) => id === pack || pack === 'mix');
   if (!chosen.length) throw new UserError('Choose one of the listed song collections.');
   const songs = new Map<string, QuizSong>();
   for (const [title, artist, duration] of chosen.flatMap((p) => p.songs)) {

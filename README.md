@@ -44,14 +44,18 @@ Screenshots show a local preview with synthetic API responses, in English. They 
 
 ## Guess the Song in Discord
 
-Join a voice channel and type `/guess start`. The bot plays part of a song, and everybody presses one of four titles: the faster, the more points. Choose dance music, hits, Norwegian songs, a mix, or the songs your server has played. The music that was playing continues where it stopped. See [how it works](docs/GUESS_IN_DISCORD.md).
+Join a voice channel and type `/guess start`. The bot plays part of a song, and everybody presses one of four titles: the faster, the more points. Choose dance music, hits, Norwegian songs, a mix, or the songs your server has played. The music that was playing continues where it stopped. Signed in with Discord, you can play the same game on the **Games** page. See [how it works](docs/GUESS_IN_DISCORD.md).
+
+## Guess the Year in the browser
+
+Open **Games**, press **Host a game** and share the link. The songs play on the page in YouTube's player, and the closest year gets the most points. No Discord or account needed. See [how it works](docs/GUESS_THE_YEAR.md).
 
 ## Synthetic game preview
 
 The `2.3.0-alpha.1` source adds **Games / Guess the Song** for existing private
 rooms and authorized Discord servers. It is a focused preview, independent of
 concert extras and Discord Activities. Deployment remains a separate operator
-action. The default catalog is unavailable.
+action. Its own song catalog is empty by default.
 
 An operator may explicitly enable `GUESS_SYNTHETIC_TEST=1` on Core to test the
 shared game using five locally generated tones with fictional **Test Tone One**

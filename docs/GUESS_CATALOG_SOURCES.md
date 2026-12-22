@@ -460,6 +460,13 @@ running source.
 - [Deezer's developer terms](https://developers.deezer.com/termsofuse) restrict
   standard use to noncommercial/private family contexts and require approval
   for other purposes. A reachable preview does not authorize public quiz use.
+  The version of 27 October 2026 also rules out games with the recordings and
+  allows audio only through Deezer's own widget. Deezer's community manager
+  [wrote on 19 December 2026](https://en.deezercommunity.com/features-feedback-44/deezer-api-shutdown-in-january-2027-why-has-there-been-no-formal-announcement-83774)
+  that API access without a login ends in January 2027, which would also stop
+  the preview pilot above.
+- [Apple's search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html)
+  allows previews only to promote store content, not for entertainment.
 
 ## Commercial-hit candidates and launch requirements
 

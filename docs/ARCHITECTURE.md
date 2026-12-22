@@ -68,8 +68,8 @@ The native SvelteKit website in `apps/web` is the only interface. Shared API han
 | YouTube radio disclosure verification | `services/core/src/youtube-content.ts` | Bounded public watch-page identity/disclosure checks and shared cache; `radio-pipeline.ts` verifies winners and preferred video uploads; private versioned queue markers prevent unchecked pending suggestions from starting |
 | Shared browser-room seek bounds | `services/core/src/protocol.ts` | `roomSeekPosition` clamps Core/Worker seeks and native browser command targets; `lib/playback-sync.ts` converts device calibration before submission and confirmation |
 | Shared browser-room queue capacity | `services/core/src/protocol.ts` | `ROOM_QUEUE_LIMIT` and `roomQueueCapacity` reserve pending requests; Core and native room/library controls use the same bounds |
-| Guess the Song in a voice channel | `services/core/src/` | `voice-quiz.ts` owns the rules, rounds and song choice; `discord-quiz.ts` owns `/guess`, the card, its buttons and the sound; `voice-quiz-songs.json` is the collection. `engine.ts` lends the voice channel and takes it back (`lend`, `takeBack`); the engine never learns the song. See [Guess the Song in Discord](GUESS_IN_DISCORD.md) |
-| Core rooms, games and social authority | `services/core/src/` | `rooms.ts`, `guess-game.ts`, `social.ts` |
+| Guess the Song in a voice channel | `services/core/src/` | `voice-quiz.ts` owns the rules, rounds and song choice; `discord-quiz.ts` owns `/guess`, the card, its buttons and the sound; `quiz-http.ts` and `quiz-view.ts` own what the website may see and do; `voice-quiz-songs.json` is the collection. `engine.ts` lends the voice channel and takes it back (`lend`, `takeBack`); the engine never learns the song. See [Guess the Song in Discord](GUESS_IN_DISCORD.md) |
+| Core rooms, games and social authority | `services/core/src/` | `rooms.ts`, `guess-game.ts`, `social.ts`; `guess-year.ts` finds the videos for [Guess the Year](GUESS_THE_YEAR.md) |
 | Website schema and migrations | `db/`, `drizzle/` | Existing D1 migration sequence |
 | Core schema and data | `services/core/src/` | `store.ts`, `migrate.ts`; private data stays outside Git |
 | Local checks, builds and browser fixtures | `scripts/`, `apps/web/scripts/`, `apps/web/tests/`, `services/core/tests/` | `npm run check:all` plus browser suites; `apps/web/scripts/browser-ci.ts` owns conservative PR selection from the canonical browser command |
@@ -81,7 +81,7 @@ The v3 feature folders keep each component beside its client and behavior helper
 | --- | --- |
 | `rooms/` | Filtered room discovery and refresh recovery, lifecycle, queue disclosures and total time, song progress, public QR/TV sharing, synchronized player, local fullscreen and diagnostics |
 | `concert/` | Public Discord concert client, scoped search/additions, protected seek, session history and shared-clock audio adapter |
-| `games/` | Guess the Song client, presets, ranking and game audio |
+| `games/` | Guess the Song: the game with Discord voice (`VoiceGame.svelte`), and the room game's client, presets, ranking, audio and YouTube player (`YearVideo.svelte`) |
 | `library/` | Favorites/evenings, playlist import and festival catalog |
 | `social/` | Reactions and shared moments |
 | `admin/` | Server-scoped administration client, DJ desk and pure cue/transition rules |

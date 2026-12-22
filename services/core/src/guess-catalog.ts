@@ -7,7 +7,20 @@ export type GuessCategorySummary = {
   available: boolean;
   count: number;
   durations?: { seconds: number; count: number }[];
+  /** The songs play in YouTube's own player on the page, and the players guess the year. */
+  asks?: 'year';
+  /** How many of those songs have a video at hand, so a game can start with them at once. */
+  ready?: number;
 };
+/** A song with the year it came out, and the YouTube video every player's own page plays. */
+export type YearSong = {
+  title: string;
+  artist: string;
+  year: number;
+  video: { id: string; start: number };
+};
+/** The first year a player can answer with. */
+export const EARLIEST_YEAR = 1950;
 /** Private catalog metadata. Never serialize this into a live public round. */
 export type GuessSong = {
   id: string;

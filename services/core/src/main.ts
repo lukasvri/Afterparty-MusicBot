@@ -1,6 +1,7 @@
 import { CORE_PRESENCE_CAPABILITY } from './bridge-checkpoint.ts';
 import { importPreviousData } from './data-import.ts';
 import { GuessSourceManager } from './guess-source-manager.ts';
+import { YearSongs } from './guess-year.ts';
 import { join } from 'node:path';
 import { Client, Events, GatewayIntentBits, ActivityType } from 'discord.js';
 import { UserError } from './types.ts';
@@ -217,6 +218,7 @@ if (!closing) {
     oauth,
     guessCatalog: guessSource.catalog,
     guessMedia: guessSource.media,
+    guessYears: new YearSongs((song) => engine.providers.matchSong(song, 'link')),
     prepareSource: () => guessSource.reload(),
     sourceState: () => guessSource.status,
     applicationId: () => client.user?.id ?? '',

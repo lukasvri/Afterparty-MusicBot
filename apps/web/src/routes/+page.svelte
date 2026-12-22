@@ -94,7 +94,10 @@
     void view.connection;
     return client?.playback() ?? { position: 0, playing: false, stale: false, startsIn: 0 };
   });
+  /** A press before the page works would be lost without a trace. */
+  let ready = $state(false);
   onMount(() => {
+    ready = true;
     let answered = false;
     // One failed read is not the end: the client keeps trying, so keep waiting too.
     const finishOpening = () => {
@@ -311,7 +314,7 @@
           <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
           <p>Joining your people…</p>
           <!-- Leaving while a one-time host invitation is accepted would use it up. -->
-          <button class="button secondary" disabled={view.busy} onclick={leave}>
+          <button class="button secondary" disabled={view.busy || !ready} onclick={leave}>
             Back to start
           </button>
         </div>

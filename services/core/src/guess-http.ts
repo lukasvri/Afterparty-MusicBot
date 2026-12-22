@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { GuessGame, type GuessAccess } from './guess-game.ts';
 import { UnavailableGuessCatalog, type GuessCatalog } from './guess-catalog.ts';
 import type { GuessMediaSource } from './guess-media.ts';
+import type { YearSongs } from './guess-year.ts';
 import type { GuessSourceState } from './guess-source-manager.ts';
 import { guessWaveSeconds, guessAbort } from './guess-audio-format.ts';
 import { UserError } from './types.ts';
@@ -15,9 +16,12 @@ type Dependencies = {
   browserRoom: (id: string) => boolean;
   catalog?: GuessCatalog;
   media?: GuessMediaSource;
+  years?: YearSongs;
   prepareSource?: () => Promise<boolean>;
   sourceState?: () => GuessSourceState;
 };
+/** Shorter than the page waits for an answer. */
+const START_WAIT_MS = 5000;
 const controls = new Set(['configure', 'start', 'next', 'reveal', 'end', 'reset', 'prepare']);
 /** Anonymous scoped game transport. Bounded private media transport, without queue/room imports or playback dependency. */
 export class GuessHttp {
@@ -31,7 +35,11 @@ export class GuessHttp {
   constructor(deps: Dependencies) {
     this.deps = deps;
     this.catalog = deps.catalog ?? new UnavailableGuessCatalog();
-    this.game = new GuessGame({ catalog: this.catalog });
+    this.game = new GuessGame({
+      catalog: this.catalog,
+      years: deps.years,
+      recordings: () => this.sourceState() !== 'disabled',
+    });
   }
   private limit(key: string, max: number) {
     const now = Date.now();
@@ -96,6 +104,19 @@ export class GuessHttp {
     } catch {
       return 'unavailable';
     }
+  }
+  /** Finds the videos for a game of "guess the year" before it starts. False without such a game. */
+  private async findVideos(access: GuessAccess, signal: AbortSignal) {
+    const { years } = this.deps,
+      { game } = this.game.apply(access, { action: 'read' });
+    if (!years?.has(game.categoryId) || game.phase !== 'lobby') return false;
+    const wait = AbortSignal.any([signal, AbortSignal.timeout(START_WAIT_MS)]);
+    // Still not enough after the wait: the game itself says so, and the search goes on for the next try.
+    await guessAbort(years.prepare(game.categoryId, game.settings.roundCount), wait).catch(
+      () => {},
+    );
+    signal.throwIfAborted();
+    return true;
   }
   async handle(request: IncomingMessage, response: ServerResponse) {
     const peer = request.socket.remoteAddress ?? 'unknown';
@@ -333,7 +354,19 @@ export class GuessHttp {
                     : []),
               ];
       for (const name of names) if (input[name] !== undefined) fields[name] = input[name];
+      if (input.action === 'start' && (await this.findVideos(access, connectionSignal))) {
+        if (scope === 'guild') {
+          const guild = this.deps.guild(input.tokenCipher, scopeId, connectionSignal);
+          if (!(await guessAbort(guild, connectionSignal)).canManage)
+            throw new UserError('Host access required.', 403);
+        } else if (!this.deps.browserRoom(scopeId))
+          throw new UserError('This browser room is unavailable.', 404);
+      }
       const result = this.game.apply(access, fields);
+      // Finds the songs while the host is still in the lobby. Every question from the page gets it
+      // going again, also after YouTube did not answer.
+      if (host && result.game.phase === 'lobby')
+        void this.deps.years?.prepare(result.game.categoryId, result.game.settings.roundCount + 5);
       const sourceState = this.sourceState();
       if (!request.aborted && !response.destroyed)
         this.deps.json(response, 200, {

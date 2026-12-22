@@ -55,7 +55,7 @@ const validGame = (game: GuessPublicState) =>
   Number.isSafeInteger(game.settings.roundCount) &&
   typeof game.settings.hints === 'boolean' &&
   (game.settings.answerMode === undefined ||
-    ['title', 'artist'].includes(game.settings.answerMode)) &&
+    ['title', 'artist', 'year'].includes(game.settings.answerMode)) &&
   (game.round === null ||
     (game.round &&
       typeof game.round.roundId === 'string' &&
@@ -69,6 +69,11 @@ const validGame = (game: GuessPublicState) =>
         validCount(game.round.hints.titleWordCount, 1, 120)) &&
       ((game.round.skipVotes === undefined && game.round.skipRequired === undefined) ||
         (validCount(game.round.skipVotes, 0, 64) && validCount(game.round.skipRequired, 1, 64))) &&
+      (game.round.video === undefined ||
+        (/^[\w-]{11}$/.test(game.round.video.id) &&
+          validCount(game.round.video.start, 0, 86400) &&
+          typeof game.round.song?.title === 'string' &&
+          typeof game.round.song.artist === 'string')) &&
       (game.round.answer === undefined ||
         (['reveal', 'results'].includes(game.phase) &&
           typeof game.round.answer.title === 'string' &&

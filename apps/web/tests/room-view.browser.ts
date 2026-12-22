@@ -131,6 +131,8 @@ test('an invitation being accepted cannot be abandoned halfway', async (t) => {
 
 test('a slow room can be left before it opens', async (t) => {
   const { page, answer } = await open(t, 390);
+  const html = await (await page.request.get(`${origin}/?room=${code}`)).text();
+  assert.match(html, /<button[^>]* disabled[^>]*>Back to start/, 'no press before the page works');
   await page.getByRole('button', { name: 'Back to start' }).click();
   await page.getByRole('button', { name: 'Create private room' }).waitFor();
   answer();

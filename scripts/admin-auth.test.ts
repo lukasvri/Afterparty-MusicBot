@@ -50,6 +50,7 @@ const hooks = registerHooks({
             guilds:[{id:'222222222222222222',name:'Owner test guild',roomCode:'TESTROOM'},
               {id:'333333333333333333',name:'Other test guild',roomCode:'OTHERONE'}]
           };
+          if(args[0]==='/v1/oauth' && args[2]?.operation==='exchange')return {tokenCipher:'synthetic-sealed-grant',expiresAt:Date.now()+60000};
           if(args[0]==='/v1/oauth' && args[1]==='POST' && args[2]?.operation==='guilds')return {
             user:{name:'Synthetic server administrator'},
             guilds:[{id:'333333333333333333',name:'Other test guild'}],
@@ -84,6 +85,8 @@ const hooks = registerHooks({
 const { isAdmin, hash } = await import("../lib/server.ts");
 const { login, hasPasswordSession } = await import("../lib/admin-session.ts");
 const { adminGuilds, adminContext, adminState } = await import("../lib/discord-auth.ts");
+const oauthStart = await import("../lib/api/auth/discord/route.ts");
+const oauthCallback = await import("../lib/api/auth/discord/callback/route.ts");
 const session = await import("../lib/api/admin/session/route.ts");
 const guilds = await import("../lib/api/admin/guilds/route.ts");
 const me = await import("../lib/api/me/route.ts");
@@ -419,4 +422,34 @@ test("admin settings writes enforce origin, authenticated selected-guild scope a
     assert.equal((await control.POST(f.request('gk-discord=' + token, 'POST', input(foreign)))).status, 403,
       'Core rechecks the Discord grant on every settings write');
   } finally {f.sqlite.close();}
+});
+
+test("Discord sign-in returns to the page it came from, and never to an address from the browser", async () => {
+  for (const [query, page] of [["", "/admin"], ["?to=games", "/games"], ["?to=https://evil.example/x", "/admin"], ["?to=//evil.example", "/admin"]]) {
+    const f = setup();
+    try {
+      const jar = new Map<string, string>([["gk-oauth-return", "games"]]);
+      const visit = async (route: { GET: (request: Request) => Promise<Response> }, url: string) => {
+        const response = await route.GET(new Request(url, { headers: { cookie: [...jar].map(pair => pair.join("=")).join("; ") } }));
+        for (const line of response.headers.getSetCookie()) {
+          assert.match(line, /HttpOnly; Secure; SameSite=Lax/);
+          const [name, value] = line.split(";")[0].split("=");
+          if (value) jar.set(name, value); else jar.delete(name);
+        }
+        return response;
+      };
+      const sent = await visit(oauthStart, "https://afterparty.example/api/auth/discord" + query);
+      assert.equal(sent.status, 302);
+      const discord = new URL(sent.headers.get("Location")!);
+      assert.equal(discord.origin, "https://discord.com");
+      const callback = "https://afterparty.example/api/auth/discord/callback?state=";
+      const back = await visit(oauthCallback, callback + discord.searchParams.get("state") + "&code=synthetic&to=https://evil.example");
+      assert.equal(new URL(back.headers.get("Location")!, "https://afterparty.example").href, "https://afterparty.example" + page);
+      assert(jar.has("gk-discord"));
+      assert.equal(jar.has("gk-oauth-return"), false);
+      await visit(oauthStart, "https://afterparty.example/api/auth/discord" + query);
+      const failed = await oauthCallback.GET(new Request(callback + "wrong&code=x", { headers: { cookie: [...jar].map(pair => pair.join("=")).join("; ") } }));
+      assert.equal(failed.headers.get("Location"), "https://afterparty.example" + page + "?login=failed");
+    } finally { f.sqlite.close(); }
+  }
 });

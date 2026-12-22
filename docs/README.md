@@ -53,6 +53,7 @@ Core must stay online for Discord playback. The website needs its own Workers/D1
 
 - [D1 bridge write budget](D1_WRITE_BUDGET.md): measured write sources, unchanged snapshot handling and validation boundaries.
 
+- [Guess the Year in the browser](GUESS_THE_YEAR.md): songs that play on the Games page, without Discord.
 - [Guess the Song in Discord](GUESS_IN_DISCORD.md): how `/guess` plays, where its songs come from and what it does to the music.
 - [Music source investigation](MUSIC_SOURCE_INVESTIGATION.md): verified Jockie features, independently documented source architecture and current quiz scope.
 

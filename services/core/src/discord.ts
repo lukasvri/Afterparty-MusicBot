@@ -730,7 +730,7 @@ export class DiscordBot {
     this.engine.setConnection(false);
   }
   async sameVoice(
-    interaction: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction,
+    interaction: { guild: Guild | null; user: { id: string } },
     { join = false, ending = false } = {},
   ) {
     const member = await interaction.guild!.members.fetch(interaction.user.id),
