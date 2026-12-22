@@ -9,7 +9,8 @@
   import SongProgress from '#lib/rooms/SongProgress.svelte';
   import { queueTime } from '#lib/rooms/queue-time.ts';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
-  import { onMount } from 'svelte';
+  import { onMount, tick as afterRender } from 'svelte';
+  import { page } from '$app/state';
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
   import { request } from '../../../../../lib/browser-api.ts';
   import { time } from '../../../../../lib/types.ts';
@@ -64,8 +65,13 @@
     return client?.playback() ?? { position: 0, playing: false, stale: true };
   });
   let guildId = $state('');
+  /** A link or a choice named the server, so its concert comes before the form. */
+  let chosen = $state(/^\d{14,22}$/.test(page.url.searchParams.get('guildId') ?? ''));
+  let choosing = $state(false);
+  let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
   const concert = $derived(view.state);
+  const canChange = $derived(chosen && (view.loading || Boolean(concert)));
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
   const queueTotal = $derived(queueTime(queue));
   const online = $derived(view.connected && concert?.online === true);
@@ -122,7 +128,12 @@
     };
   });
   async function selectServer() {
+    // The form stays until a choice succeeds, whatever the page shows meanwhile.
+    choosing = true;
     if (await client?.connect(guildId || undefined)) {
+      chosen = Boolean(guildId);
+      choosing = false;
+      void afterRender().then(() => changeServer?.focus());
       const url = new URL(location.href);
       if (view.guildId) url.searchParams.set('guildId', view.guildId);
       else url.searchParams.delete('guildId');
@@ -169,54 +180,74 @@
           onToggle={toggleTV}
           onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
         />{/if}
+      {#if canChange && !tv}<button
+          class="button secondary"
+          bind:this={changeServer}
+          aria-expanded={choosing}
+          onclick={() => {
+            choosing = !choosing;
+            if (choosing)
+              void afterRender().then(() => document.getElementById('concert-server')?.focus());
+          }}
+        >
+          Change server
+        </button>{/if}
       {#if concert?.current}<button
           class="button primary"
           aria-expanded={invitationExpanded || tv}
           onclick={() => (invitationExpanded = !invitationExpanded)}
         >
-          Invite friends
+          <span>Invite <span class="phone-hidden">friends</span></span>
         </button>{/if}
     {/snippet}
     <PageToolbar
       title="Concerts"
-      description="One shared queue. Listen in Discord or enable synchronized video here."
+      description={canChange
+        ? undefined
+        : 'One shared queue. Listen in Discord or enable synchronized video here.'}
       actions={concertPageActions}
       compact={tv && Boolean(concert?.current)}
     />
-    <section class="server-picker context-bar" aria-labelledby="server-heading">
-      <h2 id="server-heading" class="sr-only">Choose a stage</h2>
-      <form
-        onsubmit={(event) => {
-          event.preventDefault();
-          void selectServer();
-        }}
+    {#if choosing || !canChange}<section
+        class="server-picker context-bar"
+        aria-labelledby="server-heading"
       >
-        {#if guilds.length}
-          <label for="concert-server">Discord server</label>
-          <select id="concert-server" bind:value={guildId}>
-            <option value="">Default concert</option>
-            {#each guilds as guild (guild.id)}<option value={guild.id}>{guild.name}</option>{/each}
-          </select>
-        {:else}
-          <label for="concert-server">Discord server ID <span>(optional)</span></label>
-          <input
-            id="concert-server"
-            bind:value={guildId}
-            inputmode="numeric"
-            pattern={'[0-9]{14,22}'}
-            placeholder="Default concert"
-            maxlength="22"
-          />
-        {/if}
-        <button class="button secondary" disabled={view.loading}>
-          Open concert <Icon name="arrow" size={16} />
-        </button>
-      </form>
-      <p>
-        <a href="/api/auth/discord" data-sveltekit-reload>Sign in with Discord</a> to choose servers
-        you manage. <a href="/api/bot/install" data-sveltekit-reload>Invite Afterparty</a>
-      </p>
-    </section>
+        <h2 id="server-heading" class="sr-only">Choose a stage</h2>
+        <form
+          onfocusin={() => (choosing = true)}
+          onsubmit={(event) => {
+            event.preventDefault();
+            void selectServer();
+          }}
+        >
+          {#if guilds.length}
+            <label for="concert-server">Discord server</label>
+            <select id="concert-server" bind:value={guildId}>
+              <option value="">Default concert</option>
+              {#each guilds as guild (guild.id)}<option value={guild.id}>
+                  {guild.name}
+                </option>{/each}
+            </select>
+          {:else}
+            <label for="concert-server">Discord server ID <span>(optional)</span></label>
+            <input
+              id="concert-server"
+              bind:value={guildId}
+              inputmode="numeric"
+              pattern={'[0-9]{14,22}'}
+              placeholder="Default concert"
+              maxlength="22"
+            />
+          {/if}
+          <button class="button secondary" disabled={view.loading}>
+            Open concert <Icon name="arrow" size={16} />
+          </button>
+        </form>
+        <p>
+          <a href="/api/auth/discord" data-sveltekit-reload>Sign in with Discord</a> to choose
+          servers you manage. <a href="/api/bot/install" data-sveltekit-reload>Invite Afterparty</a>
+        </p>
+      </section>{/if}
 
     {#if view.loading}<p class="empty-stage" role="status">Connecting to the stage…</p>
     {:else}

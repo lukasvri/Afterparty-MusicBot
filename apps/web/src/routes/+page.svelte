@@ -381,13 +381,19 @@
               onToggle={toggleTV}
               onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
             />
-            <button class="button secondary" onclick={leave}>Leave room</button><button
+            <button class="button secondary" onclick={leave}>
+              <span>Leave <span class="phone-hidden">room</span></span>
+            </button><button
               class="button primary invite"
               aria-expanded={invitationExpanded || tv}
               aria-controls="room-invitation"
               onclick={() => (invitationExpanded = !invitationExpanded)}
             >
-              <Icon name="link" />Invite friends<span class="room-code">{room.code}</span>
+              <Icon name="link" /><span>Invite <span class="phone-hidden">friends</span></span><span
+                class="room-code phone-hidden"
+              >
+                {room.code}
+              </span>
             </button>
           </div>
         {/snippet}
@@ -1342,12 +1348,17 @@
     display: none;
   }
   .tv-mode .section-heading,
-  .tv-mode .track-meta p {
+  .tv-mode .playback-footer .permission-note {
     display: none;
+  }
+  .tv-mode .track-meta p {
+    margin: 0;
+    font-size: var(--tv-body);
+    line-height: 1.45;
   }
   .tv-mode .track-meta {
     margin: 0;
-    padding: 8px 0;
+    padding: 0;
   }
   .tv-mode .track-meta h2 {
     font-size: var(--tv-track);

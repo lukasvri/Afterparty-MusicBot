@@ -379,3 +379,63 @@ test('patch notes start short, and links to older notes still open them', async 
   await page.goto(`${origin}/patch-notes#${id}`);
   await oldest.waitFor();
 });
+
+test('on a phone the buttons take one row, and every one still has its name', async (t) => {
+  const { page, errors, answer } = await open(t, 390);
+  answer();
+  const names = ['Theater mode', 'TV mode', 'Leave room'].map((name) =>
+    page.getByRole('button', { name, exact: true }),
+  );
+  names.push(page.getByRole('button', { name: /^Invite friends/ }));
+  await names[0].waitFor();
+  const boxes = await Promise.all(names.map((button) => button.boundingBox()));
+  assert.equal(new Set(boxes.map((box) => Math.round(box!.y))).size, 1, JSON.stringify(boxes));
+  assert(boxes.every((box) => box!.width >= 44 && box!.height >= 44));
+  await page.getByRole('button', { name: `Invite friends ${code}`, exact: true }).waitFor();
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await names[1].click();
+  // Alone in the TV view, the way out must be readable.
+  const exit = page.getByRole('button', { name: 'Exit TV mode', exact: true });
+  assert((await exit.boundingBox())!.width > 90);
+  assert.deepEqual(errors, []);
+});
+
+for (const [width, height] of [
+  [1920, 1080],
+  [1280, 720],
+])
+  test(`the TV shows the artist, and a problem where people can see it, at ${width}px`, async (t) => {
+    const { page, errors, answer, state } = await open(t, width);
+    await page.setViewportSize({ width, height });
+    state.current = song(1, long, 240);
+    answer();
+    await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+    const inside = async (locator: ReturnType<typeof page.locator>) => {
+      await locator.waitFor();
+      const box = (await locator.boundingBox())!;
+      const seen = await locator.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const top = document.elementFromPoint(x + width / 2, y + height / 2);
+        return element.contains(top) || Boolean(top?.contains(element));
+      });
+      return seen && box.y >= 0 && box.y + box.height <= height;
+    };
+    const artist = page.locator('.playback-footer .track-meta p');
+    assert.equal(await artist.innerText(), state.current.artist);
+    assert(await inside(artist));
+    assert(
+      await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1),
+      'a guest sees everything without scrolling',
+    );
+    // YouTube is unreachable here, so the player reports that it could not load.
+    assert(await inside(page.locator('.audio-message')), 'the player problem is on the screen');
+    assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
+    const enable = page.locator('.audio-message').getByRole('button', { name: 'Enable audio' });
+    await page.getByText('Room settings', { exact: true }).click({ trial: true });
+    await enable.click({ trial: true });
+    state.broken = true;
+    assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
+    await enable.click({ trial: true });
+    assert.deepEqual(errors, []);
+  });

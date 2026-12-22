@@ -124,7 +124,7 @@ client.on(Events.ShardReconnecting, () => {
   for (const s of guilds.sessions.values()) s.bot.gatewayLost();
 });
 client.on(Events.GuildCreate, (g) => {
-  void ensure(g.id).catch(() => console.warn('En Discord-server kunne ikke startes.'));
+  void ensure(g.id).catch(() => console.warn('A Discord server could not be started.'));
 });
 client.on(Events.GuildDelete, (g) => {
   const s = guilds.remove(g.id);

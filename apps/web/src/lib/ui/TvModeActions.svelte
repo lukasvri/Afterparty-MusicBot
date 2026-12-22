@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Icon from './Icon.svelte';
   import {
     enterFullscreen,
     fullscreenElement,
@@ -62,12 +63,14 @@
   <button class="button secondary" onclick={onVideoOnly}>Video only</button>
 {/if}
 <button
-  class="button secondary"
+  class={['button secondary', { 'phone-icon': !active }]}
   aria-pressed={active}
   title={active ? undefined : 'Full screen with the video, a QR code and the next songs'}
   onclick={toggle}
 >
-  {active ? 'Exit TV mode' : 'TV mode'}
+  {#if !active}<Icon name="tv" size={16} />{/if}<span class={{ 'phone-hidden': !active }}>
+    {active ? 'Exit TV mode' : 'TV mode'}
+  </span>
 </button>
 
 <style>

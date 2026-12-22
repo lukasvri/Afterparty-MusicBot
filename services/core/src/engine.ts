@@ -939,6 +939,17 @@ export class Engine extends EventEmitter {
     ].filter((t) => !t.radio);
     if (left.length) this.cleared = left;
   }
+  /** Takes the song before the current one, and forgets it so the next step goes further back. */
+  stepBack() {
+    const at = this.historyEntries.findLastIndex(
+      // Repeating a song adds it again. Going back means another recording.
+      (track) => track.entryId !== this.current?.entryId && track.id !== this.current?.id,
+    );
+    if (at < 0) return null;
+    const previous = this.historyEntries[at];
+    this.historyEntries = this.historyEntries.slice(0, at);
+    return previous;
+  }
   stop(clear = true) {
     if (clear) this.rememberCleared();
     this.generation++;

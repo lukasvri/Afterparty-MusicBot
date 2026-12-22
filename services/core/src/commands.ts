@@ -214,7 +214,7 @@ export class Commands {
         await e.seek(e.current?.offset ?? 0);
         break;
       case 'unskip': {
-        const previous = e.historyEntries.at(-2);
+        const previous = e.stepBack();
         if (!previous) throw new UserError('There is no previous song to return to.');
         if (e.current) e.queue.unshift(replayTrack(e.current));
         await e.startTrack(replayTrack(previous));
@@ -275,7 +275,7 @@ export class Commands {
         const snapshots = e.store.get<SavedQueue[]>('snapshots', []);
         snapshots.unshift({
           id: randomUUID(),
-          name: String(input.name ?? 'Spilleliste').slice(0, 80),
+          name: String(input.name ?? 'Saved queue').slice(0, 80),
           createdAt: new Date().toISOString(),
           tracks: [...(e.current ? [e.current] : []), ...e.queue],
         });

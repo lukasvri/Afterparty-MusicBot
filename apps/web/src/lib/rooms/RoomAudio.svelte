@@ -909,39 +909,58 @@
   });
 </script>
 
-<div
-  class={['audio-stage', { enabled, fullscreen, 'fullscreen-fallback': fullscreenFallback }]}
-  bind:this={stage}
->
-  {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
-  {#if fullscreen}<button
-      class="button secondary exit-fullscreen"
-      bind:this={exitButton}
-      onclick={() => {
-        void toggleFullscreen();
-      }}
-    >
-      Exit fullscreen
-    </button>{/if}
-  {#if !enabled}
-    <div class="audio-prompt">
-      {#if cover && brokenCover !== cover}
-        <img
-          class="backdrop"
-          src={cover}
-          alt=""
-          decoding="async"
-          referrerpolicy="no-referrer"
-          onerror={() => (brokenCover = cover)}
-        />
-        <img class="cover" src={cover} alt="" decoding="async" referrerpolicy="no-referrer" />
+<div class="player-area">
+  <div
+    class={['audio-stage', { enabled, fullscreen, 'fullscreen-fallback': fullscreenFallback }]}
+    bind:this={stage}
+  >
+    {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
+    {#if fullscreen}<button
+        class="button secondary exit-fullscreen"
+        bind:this={exitButton}
+        onclick={() => {
+          void toggleFullscreen();
+        }}
+      >
+        Exit fullscreen
+      </button>{/if}
+    {#if !enabled}
+      <div class="audio-prompt">
+        {#if cover && brokenCover !== cover}
+          <img
+            class="backdrop"
+            src={cover}
+            alt=""
+            decoding="async"
+            referrerpolicy="no-referrer"
+            onerror={() => (brokenCover = cover)}
+          />
+          <img class="cover" src={cover} alt="" decoding="async" referrerpolicy="no-referrer" />
+        {:else}
+          <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
+        {/if}
+        <button class="button primary" onclick={activate} disabled={loading}>
+          <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
+        </button>
+        <p>Listen together. Audio starts when you choose.</p>
+      </div>
+    {/if}
+  </div>
+  {#if message}
+    <div class="audio-message" role="status">
+      <p>{message}</p>
+      {#if failedSource?.key === identity() && failedSource.watchUrl}
+        <a
+          class="button secondary"
+          href={failedSource.watchUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Watch on YouTube
+        </a>
       {:else}
-        <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
+        <button class="button secondary" onclick={activate}>Enable audio</button>
       {/if}
-      <button class="button primary" onclick={activate} disabled={loading}>
-        <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
-      </button>
-      <p>Listen together. Audio starts when you choose.</p>
     </div>
   {/if}
 </div>
@@ -1060,25 +1079,11 @@
     </details>
   </div>
 </details>
-{#if message}
-  <div class="audio-message" role="status">
-    <p>{message}</p>
-    {#if failedSource?.key === identity() && failedSource.watchUrl}
-      <a
-        class="button secondary"
-        href={failedSource.watchUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        Watch on YouTube
-      </a>
-    {:else}
-      <button class="button secondary" onclick={activate}>Enable audio</button>
-    {/if}
-  </div>
-{/if}
 
 <style>
+  .player-area {
+    position: relative;
+  }
   .audio-prompt {
     overflow: hidden;
   }
