@@ -25,7 +25,7 @@ function favoriteFixture() {
     engine: {
       store,
       providers: {
-        search: async () => {
+        suggest: async () => {
           throw Error('Unexpected provider search');
         },
       },
@@ -170,7 +170,7 @@ test('fast typing searches once a second and answers for the last text', async (
   const t = favoriteFixture();
   const searches: string[] = [];
   try {
-    t.bot.engine.providers.search = async (query: string) => {
+    t.bot.engine.providers.suggest = async (query: string) => {
       searches.push(query);
       return [{ id: 'abcdefghijk', artist: 'Artist', title: query }] as never;
     };
@@ -223,19 +223,19 @@ test('typed text finds own favorites and recent songs beside, or instead of, the
       context.mock.timers.tick(5000);
       return call.replies[0];
     };
-    t.bot.engine.providers.search = async () =>
+    t.bot.engine.providers.suggest = async () =>
       [track('favorite001', 'Queen', 'Bohemian'), track('found000001', 'Queen', 'New')] as never;
     assert.deepEqual(await ask('bohemian queen'), [
       ...own,
       { name: 'Queen · New', value: link('found000001') },
     ]);
-    t.bot.engine.providers.search = async () => {
+    t.bot.engine.providers.suggest = async () => {
       throw Error('Provider unavailable');
     };
     assert.deepEqual(await ask('bohemian queen'), own);
-    t.bot.engine.providers.search = () => new Promise(() => {});
+    t.bot.engine.providers.suggest = () => new Promise(() => {});
     assert.deepEqual(await ask('bohemian queen', 2400), own, 'in time for the three seconds');
-    t.bot.engine.providers.search = async () => {
+    t.bot.engine.providers.suggest = async () => {
       throw Error('Unexpected provider search');
     };
     assert.deepEqual(await ask(link('found000001')), [], 'a pasted link is already an answer');
@@ -250,7 +250,7 @@ test('music autocomplete remains bounded and recovers provider failures', async 
     searches = 0;
   context.mock.method(Date, 'now', () => now);
   try {
-    t.bot.engine.providers.search = async () => {
+    t.bot.engine.providers.suggest = async () => {
       searches++;
       if (searches > 1) throw Error('Provider unavailable');
       return [{ id: 'abcdefghijk', artist: 'Artist', title: 'Example song' }] as never;

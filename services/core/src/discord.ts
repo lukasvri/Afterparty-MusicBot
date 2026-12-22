@@ -294,7 +294,7 @@ export class DiscordBot {
   private async searchWhileTyping(
     interaction: AutocompleteInteraction,
     query: string,
-  ): Promise<Track[]> {
+  ): Promise<Pick<Track, 'id' | 'title' | 'artist'>[]> {
     const author = interaction.user.id,
       started = Date.now(),
       last = this.autocompleteAt.get(author) ?? 0,
@@ -309,8 +309,8 @@ export class DiscordBot {
       if (this.autocompleteAt.size > 1000) this.autocompleteAt.clear();
       this.autocompleteAt.set(author, now);
       return await Promise.race([
-        this.engine.providers.search(query, 5),
-        new Promise<Track[]>((resolve) => {
+        this.engine.providers.suggest(query),
+        new Promise<never[]>((resolve) => {
           timeout = setTimeout(() => resolve([]), SUGGESTIONS_MS - (now - started));
         }),
       ]);

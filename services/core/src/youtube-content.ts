@@ -1,4 +1,5 @@
 import type { Track } from './types.ts';
+import { readYouTubePage } from './youtube-page.ts';
 
 export type ContentDisclosure = 'disclosed' | 'not-observed' | 'unknown';
 export type RadioContentVerifier = (
@@ -158,31 +159,7 @@ export class YouTubeContent {
     try {
       release = await this.acquire(controller.signal);
       controller.signal.throwIfAborted();
-      const response = await this.request(`https://www.youtube.com/watch?v=${id}&hl=en`, {
-        signal: controller.signal,
-        redirect: 'error',
-        headers: { 'Accept-Language': 'en' },
-      });
-      if (!response.ok || !response.body) {
-        await response.body?.cancel().catch(() => {});
-        return 'unknown';
-      }
-      const reader = response.body.getReader(),
-        decoder = new TextDecoder();
-      let bytes = 0,
-        html = '';
-      try {
-        while (true) {
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          bytes += chunk.value.byteLength;
-          if (bytes > MAX_PAGE_BYTES || controller.signal.aborted) return 'unknown';
-          html += decoder.decode(chunk.value, { stream: true });
-        }
-        html += decoder.decode();
-      } finally {
-        await reader.cancel().catch(() => {});
-      }
+      const html = await readYouTubePage(this.request, `/watch?v=${id}&hl=en`, controller.signal);
       return controller.signal.aborted ? 'unknown' : youtubeDisclosure(html, id);
     } catch {
       return 'unknown';

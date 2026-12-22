@@ -6,6 +6,9 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.origin === 'https://api.deezer.com' && /^\/(?:search|artist\/)/.test(url.pathname))
     return Response.json({ data: [] });
+  // Searches then use the injected or synthetic sources below the public result page.
+  if (url.origin === 'https://www.youtube.com' && url.pathname === '/results')
+    return new Response(null, { status: 503 });
   return live(input, init);
 };
 // The same goes for yt-dlp. A test that does not inject its own source must fail at once,

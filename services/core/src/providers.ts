@@ -22,6 +22,7 @@ import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from './spotify.ts';
 import { normalizePlaylistUrl } from './playlist-url.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent } from './youtube-content.ts';
+import { youtubeSearch } from './youtube-search.ts';
 import {
   rankMusicSearch,
   MUSIC_SEARCH_CACHE_MS,
@@ -286,6 +287,7 @@ const unavailablePlaylistEntry = (entry: Record<string, unknown>) =>
 
 export class Providers {
   verifyRadioContent = verifyRadioContent;
+  searchPage = youtubeSearch;
   store: Store;
   key: string;
   spotifyId: string;
@@ -590,6 +592,19 @@ export class Providers {
     if (result.unverified) onUnverified?.();
     return result.tracks;
   }
+  /** Names to choose from while somebody types. The chosen video is checked when it is added. */
+  async suggest(query: string, count = 5): Promise<Pick<Track, 'id' | 'title' | 'artist'>[]> {
+    const page = await this.searchPage.find(query).catch(() => []);
+    if (!page.length) return this.search(query, count);
+    return rankMusicSearch(
+      query,
+      page.map((entry) => ({
+        ...entry,
+        embeddable: true,
+        aiGenerated: metadataAiGenerated(entry.title, entry.artist),
+      })),
+    ).slice(0, count);
+  }
   async searchResult(
     query: string,
     count = 30,
@@ -719,6 +734,9 @@ export class Providers {
     musicOnly: boolean,
     signal: AbortSignal,
   ): Promise<string[]> {
+    const page = await this.searchPage.find(query).catch(() => []);
+    signal.throwIfAborted();
+    if (page.length) return page.slice(0, count).map((entry) => entry.id);
     let ids: string[];
     try {
       const data = await this.youtube(
