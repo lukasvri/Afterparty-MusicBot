@@ -746,10 +746,11 @@
                       </ul>{/if}
                   </section>
                 {/snippet}
-                {#snippet upNext()}
+                {#snippet upNext(starters)}
                   <RoomQueue
                     {room}
                     {client}
+                    {starters}
                     disabled={view.busy || view.connection !== 'connected'}
                   />
                 {/snippet}

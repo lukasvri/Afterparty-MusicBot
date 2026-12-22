@@ -12,7 +12,8 @@
     active?: 'queue' | 'discover' | 'library';
     search: Snippet;
     library: Snippet;
-    upNext: Snippet;
+    /** Receives the ways to find music, to place where the queue is empty. */
+    upNext: Snippet<[Snippet]>;
     queueCount?: number;
     searchInputId: string;
   } = $props();
@@ -35,7 +36,42 @@
         .querySelector<HTMLElement>(`[data-panel="${value}"]`)
         ?.focus({ preventScroll: true });
   }
+  async function browseFestivals() {
+    await select('library');
+    const show = () => {
+      const title = workspace.querySelector<HTMLElement>('#festival-title');
+      title?.scrollIntoView({ block: 'start' });
+      title?.focus({ preventScroll: true });
+      return Boolean(title);
+    };
+    if (show()) return;
+    // The library loads when it is first opened.
+    const loading = new MutationObserver(() => {
+      if (active !== 'library' || show()) loading.disconnect();
+    });
+    loading.observe(workspace, { childList: true, subtree: true });
+  }
 </script>
+
+{#snippet festivals()}
+  <button class="shortcut" onclick={() => void browseFestivals()}>
+    <Icon name="headphones" />
+    <span>
+      Browse festival sets<small>Full concerts from Tomorrowland, Ultra, EDC and more</small>
+    </span>
+    <Icon name="arrow" size={18} />
+  </button>
+{/snippet}
+{#snippet starters()}
+  <div class="starters">
+    <button class="shortcut" onclick={() => void select('discover')}>
+      <Icon name="search" />
+      <span>Find a song<small>Search by title or artist</small></span>
+      <Icon name="arrow" size={18} />
+    </button>
+    {@render festivals()}
+  </div>
+{/snippet}
 
 <div class="music-workspace" bind:this={workspace}>
   <nav class="workspace-nav" aria-label="Music workspace">
@@ -76,7 +112,7 @@
     hidden={active !== 'queue'}
     inert={active !== 'queue'}
   >
-    {@render upNext()}
+    {@render upNext(starters)}
   </section>
   <section
     id={`${id}-search`}
@@ -88,13 +124,7 @@
     inert={active !== 'discover'}
   >
     {@render search()}
-    <button class="festivals" onclick={() => void select('library')}>
-      <Icon name="headphones" />
-      <span>
-        Browse festival sets<small>Full concerts from Tomorrowland, Ultra, EDC and more</small>
-      </span>
-      <Icon name="arrow" size={18} />
-    </button>
+    {@render festivals()}
   </section>
   <section
     id={`${id}-library`}
@@ -172,6 +202,10 @@
     outline: 2px solid var(--red);
     outline-offset: -3px;
   }
+  .workspace-panel :global(#festival-title) {
+    outline: 0;
+    scroll-margin-top: 80px;
+  }
   .workspace-panel :global(.queue-panel) {
     border: 0;
     border-radius: 0;
@@ -185,12 +219,20 @@
     padding: 18px;
     background: transparent;
   }
-  .festivals {
+  .starters {
+    display: grid;
+    gap: 10px;
+    width: 100%;
+  }
+  .workspace-search > .shortcut {
+    width: calc(100% - 36px);
+    margin: 0 18px 18px;
+  }
+  .shortcut {
     display: flex;
     align-items: center;
     gap: 14px;
-    width: calc(100% - 36px);
-    margin: 0 18px 18px;
+    width: 100%;
     padding: 14px 16px;
     border: 1px solid var(--line);
     border-radius: 12px;
@@ -200,21 +242,21 @@
     font-weight: 600;
     text-align: left;
   }
-  .festivals:hover {
+  .shortcut:hover {
     border-color: #6b4651;
     background: #281b22;
   }
-  .festivals > :global(svg:first-child) {
+  .shortcut > :global(svg:first-child) {
     color: var(--red);
   }
-  .festivals > :global(svg) {
+  .shortcut > :global(svg) {
     flex: 0 0 auto;
   }
-  .festivals span {
+  .shortcut span {
     flex: 1;
     min-width: 0;
   }
-  .festivals small {
+  .shortcut small {
     display: block;
     margin-top: 3px;
     color: var(--muted);

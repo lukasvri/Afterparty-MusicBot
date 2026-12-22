@@ -496,6 +496,19 @@ test(
       await f.page.waitForFunction(() => document.querySelector('.count')?.textContent === '2');
       assert.equal(f.writes[0].videoId, wanted.videoId);
       assert.equal(await search.inputValue(), 'garrix 2025', 'the search stays for the next pick');
+      await catalog.getByLabel('Year', { exact: true }).selectOption('2024');
+      await search.fill('garrix');
+      await catalog.getByLabel('Festival', { exact: true }).selectOption('tomorrowland-belgium');
+      assert.equal(await search.inputValue(), 'garrix', 'a filter narrows the search');
+      assert.equal(await catalog.getByLabel('Year', { exact: true }).inputValue(), '0');
+      await catalog.getByText(/^\d+ matching sets? in Tomorrowland Belgium$/).waitFor();
+      // The shortcut opens the festival sets wherever the library was left.
+      await f.page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+      await f.page.getByRole('button', { name: 'Search', exact: true }).last().click();
+      await f.page.getByRole('button', { name: /^Browse festival sets/ }).click();
+      await f.page.waitForFunction(() => document.activeElement?.id === 'festival-title');
+      const top = (await catalog.getByRole('heading', { level: 2 }).boundingBox())!.y;
+      assert(top >= 0 && top < 400, `the festival sets are in view (${top})`);
       await search.fill('nobody plays under this name');
       await catalog.getByText(/^No sets match this search/).waitFor();
       assert.equal(

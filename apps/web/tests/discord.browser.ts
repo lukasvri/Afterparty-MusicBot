@@ -360,6 +360,12 @@ for (const width of [1440, 390])
         () => document.activeElement?.textContent?.trim() === 'Change server',
       );
       assert.equal(new URL(page.url()).searchParams.get('guildId'), other);
+      // An empty queue leads to the music on this page.
+      await page.getByRole('button', { name: /^Find a song/ }).click();
+      await page.waitForFunction(() => document.activeElement?.id === 'concert-search');
+      await page.getByRole('button', { name: 'Queue 0', exact: true }).click();
+      await page.getByRole('button', { name: /^Browse festival sets/ }).click();
+      await page.getByRole('region', { name: 'Festival concerts', exact: true }).waitFor();
       // The link fails at first: the form helps, and never vanishes under the keyboard.
       down = true;
       await page.goto(url);

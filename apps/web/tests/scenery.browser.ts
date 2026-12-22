@@ -260,6 +260,18 @@ for (const [width, height] of [
           'first-song action survives failed optional artwork',
         );
       }
+      await page.getByRole('button', { name: 'Queue 0', exact: true }).click();
+      await page.getByRole('button', { name: /^Find a song/ }).click();
+      assert(
+        await page
+          .getByRole('textbox', { name: 'Search songs or artists' })
+          .evaluate((node) => node === document.activeElement),
+        'the empty queue leads to the search',
+      );
+      await page.getByRole('button', { name: 'Queue 0', exact: true }).click();
+      await page.getByRole('button', { name: /^Browse festival sets/ }).click();
+      await page.getByRole('region', { name: 'Festival concerts', exact: true }).waitFor();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       assert.deepEqual(writes, [], 'decorative scenery causes no API mutations');
       assert.deepEqual(errors, []);
     },

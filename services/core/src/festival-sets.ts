@@ -1,19 +1,7 @@
 import data from './festival-sets.json' with { type: 'json' };
-import { normalized } from './matching.ts';
+import { hasWord, setRequest, setWords } from './set-words.ts';
 
-type FestivalSet = {
-  id: string;
-  name: string;
-  year: number;
-  artist: string;
-  words: string[];
-  stage: string[];
-};
-/** Words that ask for a whole set without naming one. */
-const ASKS = new Set('live set sets liveset full dj concert festival weekend'.split(' '));
-const SETS: FestivalSet[] = Object.entries(
-  data as Record<string, Record<string, Record<string, string>>>,
-)
+const SETS = Object.entries(data as Record<string, Record<string, Record<string, string>>>)
   .flatMap(([event, years]) =>
     Object.entries(years).flatMap(([year, sets]) =>
       Object.entries(sets).map(([id, value]) => {
@@ -22,9 +10,8 @@ const SETS: FestivalSet[] = Object.entries(
           id,
           name: [artist, `${event} ${year}`, detail, 'full set'].filter(Boolean).join(' · '),
           year: Number(year),
-          artist: normalized(artist),
-          words: normalized(`${artist} ${event} ${year}`).split(' '),
-          stage: normalized(detail ?? '').split(' '),
+          artist: setWords(artist),
+          words: setWords(`${value} ${event} ${year}`),
         };
       }),
     ),
@@ -36,24 +23,22 @@ const SETS: FestivalSet[] = Object.entries(
  * whether the words ask for a set and not only name an artist.
  */
 export function suggestSets(query: string, count = 5) {
-  const typed = normalized(query).split(' '),
-    terms = typed.filter((term) => !ASKS.has(term)),
+  const terms = setWords(query.slice(0, 100)),
     name = terms.join(' ');
   if (name.length < 3) return { wanted: false, sets: [] };
-  const begins = (words: string[], term: string) => words.some((word) => word.startsWith(term)),
-    byArtist = (set: FestivalSet) => ` ${set.artist}`.includes(` ${name}`),
-    // A stage alone is more often a word from a song.
+  const { festival, asks } = setRequest(query),
+    last = terms.length - 1,
+    matches = (words: string[]) => (term: string, index: number) =>
+      hasWord(words, term, index === last),
+    byArtist = (set: (typeof SETS)[number]) => ` ${set.artist.join(' ')}`.includes(` ${name}`),
+    isArtist = (set: (typeof SETS)[number]) => set.artist.join(' ') === name,
     found = SETS.filter(
       (set) =>
-        terms.some((term) => begins(set.words, term)) &&
-        terms.every((term) => begins(set.words, term) || begins(set.stage, term)),
+        // A stage or half a festival name alone is more often a word from a song.
+        (festival || terms.some(matches(set.artist))) && terms.every(matches(set.words)),
     ).sort(
       (a, b) =>
-        Number(b.artist === name) - Number(a.artist === name) ||
-        Number(byArtist(b)) - Number(byArtist(a)),
+        Number(isArtist(b)) - Number(isArtist(a)) || Number(byArtist(b)) - Number(byArtist(a)),
     );
-  return {
-    wanted: terms.length < typed.length || (found.length > 0 && !byArtist(found[0])),
-    sets: found.slice(0, count).map(({ id, name }) => ({ id, name })),
-  };
+  return { wanted: asks, sets: found.slice(0, count).map(({ id, name }) => ({ id, name })) };
 }

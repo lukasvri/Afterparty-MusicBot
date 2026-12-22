@@ -1,10 +1,11 @@
 import { CONCERT_CATALOG, type ConcertRecording } from '../../../../../lib/concert-catalog.ts';
 import { normalized } from '../../../../../services/core/src/matching.ts';
+import { hasWord, setWords } from '../../../../../services/core/src/set-words.ts';
 
 const words = new Map(
   CONCERT_CATALOG.map((entry) => [
     entry,
-    normalized(
+    setWords(
       `${entry.artist} ${entry.title} ${entry.stage ?? ''} ${entry.eventName} ${entry.year}`,
     ),
   ]),
@@ -22,19 +23,22 @@ export function concertSets(eventId = '', year = 0): ConcertRecording[] {
   ).sort((a, b) => b.year - a.year);
 }
 
-/** Every word must occur, in any order. Sets by the artist come before sets that mention them. */
+/** Every telling word must occur, in any order. Sets by the artist come before sets that mention them. */
 export function searchSets(sets: readonly ConcertRecording[], query: string): ConcertRecording[] {
-  const wanted = normalized(query);
+  const terms = setWords(query),
+    wanted = terms.join(' '),
+    last = terms.length - 1;
   if (!wanted) return [...sets];
-  const terms = wanted.split(' ');
   const rank = (entry: ConcertRecording) => {
-    const artist = normalized(entry.artist);
+    const artist = setWords(entry.artist).join(' ');
     if (artist === wanted) return 0;
     if (artist.startsWith(wanted)) return 1;
     return terms.some((term) => artist.includes(term)) ? 2 : 3;
   };
   return sets
-    .filter((entry) => terms.every((term) => words.get(entry)?.includes(term)))
+    .filter((entry) =>
+      terms.every((term, index) => hasWord(words.get(entry) ?? [], term, index === last)),
+    )
     .map((entry) => ({ entry, rank: rank(entry) }))
     .sort((a, b) => a.rank - b.rank)
     .map(({ entry }) => entry);

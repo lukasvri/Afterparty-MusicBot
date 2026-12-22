@@ -179,18 +179,18 @@ test('fast typing searches once a second and answers for the last text', async (
       t.bot.handleInteraction(call.interaction as never);
       return call;
     };
-    const first = type('Qwe');
+    const first = type('Exa');
     context.mock.timers.tick(400);
     await first.responded;
     context.mock.timers.tick(200);
-    const passed = type('Qwert');
+    const passed = type('Examp');
     context.mock.timers.tick(200);
-    const last = type('Qwerty song');
+    const last = type('Example song');
     await settle();
     assert.deepEqual(last.replies, [], 'the last text waits for its turn instead of going empty');
     context.mock.timers.tick(600);
     await Promise.all([passed.responded, last.responded]);
-    assert.deepEqual(searches, ['Qwe', 'Qwerty song']);
+    assert.deepEqual(searches, ['Exa', 'Example song']);
     assert.deepEqual(passed.replies, [[]]);
     // Half words in one go are not searched at all.
     context.mock.timers.tick(5000);
@@ -201,7 +201,7 @@ test('fast typing searches once a second and answers for the last text', async (
     await Promise.all([half.responded, whole.responded]);
     assert.deepEqual(searches.slice(2), ['Levels']);
     assert.deepEqual(last.replies, [
-      [{ name: 'Artist · Qwerty song', value: 'https://www.youtube.com/watch?v=abcdefghijk' }],
+      [{ name: 'Artist · Example song', value: 'https://www.youtube.com/watch?v=abcdefghijk' }],
     ]);
     assert.equal(t.bot.autocompleteLatest.size, 0);
   } finally {
