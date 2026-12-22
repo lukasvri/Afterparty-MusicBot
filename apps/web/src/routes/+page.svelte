@@ -22,7 +22,6 @@
   import SongProgress from '#lib/rooms/SongProgress.svelte';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import { time } from '../../../../lib/types.ts';
-  import { loadYoutube } from '../../../../lib/youtube-player.ts';
   import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
 
   // The server knows from the address what is being opened, so a shared link never
@@ -130,8 +129,6 @@
     const initialUrl = new URL(location.href);
     const initial = initialUrl.searchParams.get('room');
     welcomeScene = !initial;
-    // The player's own script takes as long as the room. Fetch both at once.
-    if (initial) void loadYoutube().catch(() => {});
     const access = new URLSearchParams(initialUrl.hash.slice(1));
     const invitation = access.get('host') ?? undefined;
     const credential = access.get('access');
@@ -274,7 +271,6 @@
   <meta property="og:title" content={sharedTitle} />
   <meta property="og:description" content={sharedText} />
   <meta name="robots" content="noindex, nofollow" />
-  {#if openedRoom}<link rel="preconnect" href="https://www.youtube.com" />{/if}
 </svelte:head>
 
 <a class="skip-link" href="#main">Skip to music</a>

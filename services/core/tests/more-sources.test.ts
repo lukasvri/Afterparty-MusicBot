@@ -302,7 +302,7 @@ test('radio still works when Deezer is gone, and does not ask again for every pi
       artist: 'Known DJ',
       related: ['Friend'],
     });
-    const seed = { ...audiusTrack(song)!, source: 'youtube' as const };
+    const seed = upload('Aster - Night Drive');
     assert.deepEqual(await catalog.similar(seed), []);
     assert.deepEqual(await catalog.similar(seed), []);
     assert.equal(asked.length, 1);
