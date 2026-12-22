@@ -9,14 +9,15 @@ const ANN = '200000000000000001',
 
 /** The real page and the real game in Core. Only Discord, the sign-in and the songs are synthetic. */
 test('two people play a whole game on the website, one on a phone', async (t) => {
-  const g = setup(t, [ANN, BOB], { answerMs: 60000, revealMs: 1200 }),
-    site = await website(t, g),
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: process.env.CHROMIUM_PATH,
-      args: ['--no-sandbox'],
-    });
+  // The browser closes first. A page that is still open would ask a server that is gone.
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
   t.after(() => browser.close());
+  const g = setup(t, [ANN, BOB], { answerMs: 60000, revealMs: 1200 }),
+    site = await website(t, g);
   g.seats.delete(BOB);
   const errors: string[] = [],
     seen: string[] = [];

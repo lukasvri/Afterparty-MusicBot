@@ -27,18 +27,19 @@ const YOUTUBE = `
 
 /** The real page and the real game in Core. Only YouTube and the room itself are synthetic. */
 test('two people guess the year while the songs play on the page', async (t) => {
+  // The browser closes first. A page that is still open would ask a server that is gone.
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  t.after(() => browser.close());
   let release = () => {};
   const found = new Promise<void>((resolve) => (release = resolve));
   const site = await yearGame(t, async () => {
-      await found;
-      return {};
-    }),
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: process.env.CHROMIUM_PATH,
-      args: ['--no-sandbox'],
-    });
-  t.after(() => browser.close());
+    await found;
+    return {};
+  });
   const errors: string[] = [];
   const open = async (host: boolean, width: number) => {
     const page = await (await browser.newContext({ viewport: { width, height: 844 } })).newPage();
@@ -106,6 +107,8 @@ test('two people guess the year while the songs play on the page', async (t) => 
 
   // Ann uses the keyboard, Bob the buttons.
   const year = ann.getByRole('slider', { name: 'Year', exact: true });
+  // The answer opens when the countdown is over.
+  await ann.locator('#year:enabled').waitFor();
   await year.focus();
   await ann.keyboard.press('ArrowRight');
   await ann.getByRole('button', { name: 'Lock in 1996', exact: true }).click();
@@ -161,13 +164,14 @@ test('two people guess the year while the songs play on the page', async (t) => 
 });
 
 test('a video player that did not load can be tried again', async (t) => {
-  const site = await yearGame(t),
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: process.env.CHROMIUM_PATH,
-      args: ['--no-sandbox'],
-    });
+  // The browser closes first. A page that is still open would ask a server that is gone.
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
   t.after(() => browser.close());
+  const site = await yearGame(t);
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   let blocked = true;
