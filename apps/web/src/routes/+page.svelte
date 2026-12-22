@@ -884,6 +884,7 @@
     background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
     overflow: hidden;
     aspect-ratio: 16 / 9;
+    place-self: stretch;
   }
   .room-forms {
     grid-column: 1;
@@ -946,6 +947,12 @@
   }
   .welcome-foot li :global(svg) {
     color: var(--red);
+  }
+  /* On a wide screen the picture would otherwise stretch the forms far past their content. */
+  @media (min-width: 1600px) {
+    .welcome-hero {
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    }
   }
   @media (max-width: 1100px) {
     .welcome-hero {

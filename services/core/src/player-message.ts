@@ -23,12 +23,15 @@ export function progressBar(position: number, duration: number) {
 /** Upload noise that says nothing about the song itself. */
 const noise =
   /\s*[([](?:official\s*)?(?:music\s*)?(?:video|audio|visuali[sz]er|lyrics?(?:\s*video)?|hd|hq|4k|remastered(?:\s*\d{4})?)[)\]]/gi;
+/** Shortens text for Discord without leaving half an emoji at the end. */
+export const cut = (text: string, max: number) =>
+  text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
 /** Markdown-safe single line, bounded for embed fields. Song titles drop upload noise. */
 export function plain(text: string, max = 80, song = true) {
   let line = String(text ?? '');
   if (song) line = line.replace(noise, '').replace(/\[.*?\]/g, '');
   line = line.replace(/\s+/g, ' ').trim();
-  const short = line.length > max ? line.slice(0, max - 1).trimEnd() + '…' : line;
+  const short = line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
   return short.replace(/([\\*_`~|[\]])/g, '\\$1');
 }
 const trackUrl = (track: { source?: string; url?: string; id: string }) =>
@@ -65,10 +68,15 @@ export function playerEmbed(bot: DiscordBot) {
       .setAuthor({ name: 'Afterparty' })
       .setTitle('Playback finished')
       .setDescription(
-        bot.engine.lastError
-          ? 'Could not play this track. Try another one with `/play`.'
-          : (last ? `Last song: **${plain(last.title, 100)}**\n` : '') +
-              'The queue is empty. Add something with `/play`.',
+        [
+          last ? `Last song: **${plain(last.title, 100)}**` : '',
+          bot.engine.lastError ? 'Could not play the latest track.' : '',
+          queue.length
+            ? `${queueSummary(queue)} waiting. Press **Continue** or use \`/play\`.`
+            : `The queue is empty. Add something with \`/play\`.`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
       );
   const status = bot.engine.waitingForNetwork
     ? 'Waiting for the network'
@@ -139,19 +147,21 @@ export function queueComponents(bot: DiscordBot, page = 1, size = 10) {
   const queue: Track[] = bot.engine.queue ?? [],
     { pageSize, pages, current } = queuePage(queue.length, page, size),
     first = (current - 1) * pageSize,
-    // Discord allows 25 choices in one menu.
-    songs = queue.slice(first, first + Math.min(pageSize, 25));
+    songs = queue.slice(first, first + pageSize);
   const rows: ActionRowBuilder<ButtonBuilder | StringSelectMenuBuilder>[] = [];
-  if (songs.length)
+  // Discord allows 25 choices in one menu. Without a voice connection nothing can be removed.
+  for (let from = 0; bot.engine.connected && from < songs.length; from += 25)
     rows.push(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
-          .setCustomId(`krutt:queue-remove:${current}:${pageSize}`)
-          .setPlaceholder('Remove a song from the queue')
+          .setCustomId(`krutt:queue-remove:${current}:${pageSize}:${from}`)
+          .setPlaceholder(
+            from ? `Remove song ${first + from + 1} or later` : 'Remove a song from the queue',
+          )
           .addOptions(
-            songs.map((song, i) => ({
-              label: `${first + i + 1}. ${song.title}`.slice(0, 100),
-              description: song.artist?.slice(0, 100) || undefined,
+            songs.slice(from, from + 25).map((song, i) => ({
+              label: cut(`${first + from + i + 1}. ${song.title}`, 100),
+              description: cut(song.artist ?? '', 100) || undefined,
               value: song.entryId,
             })),
           ),
@@ -287,6 +297,7 @@ const icons: Record<string, string> = {
   shuffle: '🔀',
   favorite: '⭐',
   again: '🔁',
+  continue: '▶️',
 };
 const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
   new ButtonBuilder()
@@ -320,8 +331,13 @@ export function playerComponents(bot: DiscordBot) {
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
-  if (bot.engine.suspended || !bot.engine.historyEntries?.length) return [];
-  return [new ActionRowBuilder<ButtonBuilder>().addComponents(control('again', 'Play again'))];
+  const waiting = bot.engine.queue.length > 0;
+  if (bot.engine.suspended || (!waiting && !bot.engine.historyEntries?.length)) return [];
+  return [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
+      waiting ? control('continue', 'Continue') : control('again', 'Play again'),
+    ),
+  ];
 }
 /** Secondary actions are private to the person opening the menu. */
 export function playerMoreComponents(bot: DiscordBot) {

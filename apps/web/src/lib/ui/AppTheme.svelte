@@ -112,15 +112,18 @@
     :where(input[type='range']) {
       accent-color: #ff4058;
     }
-    input[type='checkbox'] {
+    /* The repeated selector outranks the text field styles inside single components. */
+    input[type='checkbox'][type='checkbox'] {
       appearance: none;
       display: inline-grid;
       place-content: center;
       width: 22px;
       height: 22px;
+      min-height: 0;
       margin: 0;
-      flex-shrink: 0;
-      border: 1.5px solid #5b606d;
+      padding: 0;
+      flex: none;
+      border: 1.5px solid #747a88;
       border-radius: 6px;
       background: #101115;
       cursor: pointer;
@@ -133,7 +136,7 @@
       clip-path: polygon(14% 47%, 3% 59%, 39% 94%, 98% 20%, 86% 9%, 38% 70%);
       transform: scale(0);
     }
-    input[type='checkbox']:checked {
+    input[type='checkbox'][type='checkbox']:checked {
       border-color: var(--red);
       background: var(--red);
     }
@@ -145,7 +148,7 @@
       opacity: 0.5;
     }
     @media (forced-colors: active) {
-      input[type='checkbox'] {
+      input[type='checkbox'][type='checkbox'] {
         appearance: auto;
       }
     }
@@ -153,11 +156,11 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 3px;
       flex-shrink: 0;
-      min-width: 52px;
+      min-width: 44px;
       min-height: 44px;
-      padding: 8px 10px;
+      padding: 8px 6px;
       border: 1px solid var(--line);
       background: var(--surface-raised);
       color: var(--text);
@@ -1138,16 +1141,6 @@
       align-items: center;
       font-size: 14px;
       line-height: 1.7;
-    }
-    .room-forms .checkbox-label input {
-      width: 22px;
-      height: 22px;
-      padding: 0;
-      border: 1.5px solid #5b606d;
-    }
-    .room-forms .checkbox-label input:checked {
-      border-color: var(--red);
-      background: var(--red);
     }
     @media (max-width: 800px) {
       button.nav-link {

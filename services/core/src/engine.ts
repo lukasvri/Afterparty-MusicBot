@@ -168,6 +168,8 @@ export class Engine extends EventEmitter {
       track.entryId !== this.lastEntry
     ) {
       this.lastEntry = track.entryId;
+      // Sound is out, so an earlier failure no longer describes the player.
+      this.lastError = '';
       // The same entry can start again after a lost voice connection.
       if (this.historyEntries.at(-1)?.entryId !== track.entryId) this.historyEntries.push(track);
       this.historyEntries = this.historyEntries.slice(-50);

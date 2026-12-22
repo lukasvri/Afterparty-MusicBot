@@ -1223,11 +1223,6 @@
     align-items: center;
     gap: 10px;
   }
-  .toggle input {
-    width: 18px;
-    min-height: 18px;
-    accent-color: #ff263e;
-  }
   .start-bar {
     display: flex;
     align-items: center;

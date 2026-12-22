@@ -164,6 +164,10 @@ for (const [width, height] of [
       await page.locator('#copyright-locations').fill('https://example.com/fictional-track');
       await page.locator('#copyright-good-faith').check();
       await page.locator('#copyright-accuracy').check();
+      for (const id of ['#copyright-good-faith', '#copyright-accuracy']) {
+        const box = (await page.locator(id).boundingBox())!;
+        assert.deepEqual([box.width, box.height], [22, 22], 'checkboxes keep one square shape');
+      }
       await page.locator('#copyright-signature').fill('Synthetic Rights Holder');
       await page.getByRole('button', { name: 'Prepare notice', exact: true }).click();
       const preview = page.getByLabel('Prepared copyright notice', { exact: true });

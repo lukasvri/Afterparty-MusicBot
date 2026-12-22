@@ -35,6 +35,7 @@ import {
   helpEmbed,
   actionReply,
   plain,
+  cut,
 } from './player-message.ts';
 import { youtubeId } from './providers.ts';
 import { Engine } from './engine.ts';
@@ -194,16 +195,21 @@ export class DiscordBot {
   /** Favorites and recent songs to choose from before anything is typed. */
   private suggestions(author: string, query: string) {
     const wanted = query.toLocaleLowerCase(),
+      matches = (value: string, name: string) =>
+        value.length <= 100 && name.toLocaleLowerCase().includes(wanted),
       choices = new Map<string, string>();
-    for (const f of this.engine.store.favorites(author)) choices.set(f.query, '⭐ ' + f.name);
+    // Leave room for recent songs below a long list of favorites.
+    for (const f of this.engine.store
+      .favorites(author)
+      .filter((f) => matches(f.query, f.name))
+      .slice(0, 10))
+      choices.set(f.query, '⭐ ' + f.name);
     for (const { video } of this.engine.store.history(50)) {
-      const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id;
-      if (!choices.has(link)) choices.set(link, video.artist + ' · ' + video.title);
+      const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id,
+        name = video.artist + ' · ' + video.title;
+      if (!choices.has(link) && matches(link, name)) choices.set(link, name);
     }
-    return [...choices]
-      .filter(([value, name]) => value.length <= 100 && name.toLocaleLowerCase().includes(wanted))
-      .slice(0, 15)
-      .map(([value, name]) => ({ name: name.slice(0, 100), value }));
+    return [...choices].slice(0, 25).map(([value, name]) => ({ name: cut(name, 100), value }));
   }
   async autocomplete(interaction: AutocompleteInteraction) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -246,7 +252,7 @@ export class DiscordBot {
       ]);
       await interaction.respond(
         tracks.map((t) => ({
-          name: (t.artist + ' · ' + t.title).slice(0, 100),
+          name: cut(t.artist + ' · ' + t.title, 100),
           value: 'https://www.youtube.com/watch?v=' + t.id,
         })),
       );
@@ -602,6 +608,14 @@ export class DiscordBot {
       if (interaction.isButton()) {
         const id = playerAction(interaction.customId);
         const e = this.engine;
+        if (id === 'continue') {
+          await this.sameVoice(interaction, { join: true });
+          if (!e.current && e.queue.length)
+            await this.commands.execute({ action: 'resume' }, 'discord', interaction.user.id);
+          await this.updateMessage(true);
+          await interaction.deleteReply();
+          return;
+        }
         if (id === 'again') {
           const last = e.historyEntries.at(-1);
           if (!last) throw new UserError('There is no song to play again. Use `/play`.');

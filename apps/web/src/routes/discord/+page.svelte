@@ -226,7 +226,13 @@
             <h2>{concert?.guildName ?? 'Discord concert'}</h2>
             <span class="top-status">
               <span class={['status-dot', { online }]}></span>
-              {!online ? 'Offline' : concert?.connected ? 'Live in Discord' : 'Ready in Discord'}
+              {!online
+                ? 'Offline'
+                : !concert?.connected || !concert.current
+                  ? 'Ready in Discord'
+                  : concert.playing
+                    ? 'Live in Discord'
+                    : 'Paused in Discord'}
             </span>
           </div>
           {#if concert?.current}
@@ -266,9 +272,11 @@
                 /><span class="eyebrow">{concert.playing ? 'ON AIR' : 'PAUSED'}</span>
               </div>
             {/if}
-            {#if !view.audioLive}<p class="clock-phase" role="status">
-                {view.audioPhase} Video and sound start here when it is back.
-              </p>{/if}
+            <p class={['clock-phase', { 'sr-only': view.audioLive }]} role="status">
+              {view.audioPhase}{view.audioLive
+                ? ''
+                : ' Video and sound start here when it is back.'}
+            </p>
             <div class="concert-playback">
               <div class="track-meta">
                 <h2>{concert.current.title}</h2>
@@ -450,28 +458,33 @@
                       {#each queue as video, index (video.entryId ?? video.id)}
                         <li>
                           <QueueTrack {video} {index} />
-                          <button
-                            class="vote-button"
-                            aria-label={`Vote for ${video.title}`}
-                            disabled={view.busy || !view.connected || !view.queue || !video.entryId}
-                            onclick={() => {
-                              void client?.queueAction('vote', { videoId: video.entryId });
-                            }}
-                          >
-                            <Icon name="up" size={16} />{view.queue?.state.voteCounts?.[
-                              video.entryId ?? ''
-                            ] ?? 0}
-                          </button>
-                          {#if canManage}<button
-                              class="icon-button"
-                              aria-label={`Remove ${video.title}`}
-                              disabled={view.busy || !view.connected}
+                          <div class="song-actions">
+                            <button
+                              class="vote-button"
+                              aria-label={`Vote for ${video.title}`}
+                              disabled={view.busy ||
+                                !view.connected ||
+                                !view.queue ||
+                                !video.entryId}
                               onclick={() => {
-                                void client?.queueAction('remove', { videoId: video.entryId });
+                                void client?.queueAction('vote', { videoId: video.entryId });
                               }}
                             >
-                              <Icon name="close" size={18} />
-                            </button>{/if}
+                              <Icon name="up" size={16} />{view.queue?.state.voteCounts?.[
+                                video.entryId ?? ''
+                              ] ?? 0}
+                            </button>
+                            {#if canManage}<button
+                                class="icon-button"
+                                aria-label={`Remove ${video.title}`}
+                                disabled={view.busy || !view.connected}
+                                onclick={() => {
+                                  void client?.queueAction('remove', { videoId: video.entryId });
+                                }}
+                              >
+                                <Icon name="close" size={18} />
+                              </button>{/if}
+                          </div>
                         </li>
                       {/each}
                     </ol>
@@ -807,6 +820,18 @@
   }
   .concert-queue .queue-list {
     max-height: 520px;
+  }
+  /* The buttons move below a title that would otherwise get less than 150px. */
+  .concert-queue ol li {
+    flex-wrap: wrap;
+  }
+  .concert-queue ol li :global(.track-info) {
+    flex: 1 1 min(150px, calc(100% - 118px));
+  }
+  .song-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
   }
   .moderation {
     border-top: 1px solid var(--line);

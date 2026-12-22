@@ -1023,6 +1023,18 @@
     color: var(--muted);
   }
   @media (max-width: 800px) {
+    /* The buttons take their own line, so the title keeps the width. */
+    .queue li {
+      flex-wrap: wrap;
+      gap: 10px 15px;
+    }
+    .queue li :global(.track-info) {
+      flex: 1 1 0;
+    }
+    .queue-actions {
+      flex: 1 0 100%;
+      justify-content: flex-end;
+    }
     .tabs {
       gap: 6px;
       padding-block: 10px;
