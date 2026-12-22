@@ -31,7 +31,16 @@ condition instead of pretending that local settings control Discord.
 - The decoder's six-second data deadline precedes the sink's seven-second missed-frame limit.
   An unfinished sink source is an interruption, not a natural end. Recovery retries the same
   entry at the consumed position at most twice, then advances. Explicit stop and pause remain
-  separate. Live-source recovery starts at the live edge.
+  separate. Live-source recovery starts at the live edge. Two minutes of healthy playback
+  start a new set of attempts.
+- Before Core gives up on a song, it checks whether the host can reach YouTube at all. During
+  an outage it holds the song at its position and checks every five seconds for up to ten
+  minutes, so a short outage cannot use up the queue. A song that fails while the network
+  works is still dropped at once.
+- A voice connection has 20 seconds to recover. After that, Core keeps the song and its
+  position, and tries to rejoin the channel for about five minutes while a listener is there.
+  Removing the bot, stopping playback or an empty channel ends this. A new `/play` or a Core
+  restart also continues the held song.
 - Buffering freezes the reported authoritative audio position without reporting an explicit
   pause. The browser retains its player during the stall, then uses normal sustained-drift
   correction after recovery. Explicit pause remains immediate.

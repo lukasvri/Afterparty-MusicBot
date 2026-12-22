@@ -11,6 +11,7 @@ See [release policy](docs/RELEASING.md).
 - TV mode fills the whole screen with the video, a QR code and the next songs. Video only shows just the video, in rooms and in concerts. Browsers that do not allow full screen still show the TV layout.
 - Room links open the room directly and keep trying through a short outage. Rooms show song progress, covers in the queue and how long the queue lasts. Links shared in chat apps get a picture and a general invitation that never reveals the room's name, code or music.
 - YouTube songs start and seek faster in Discord. Interrupted streams recover where they stopped more often, and a long concert is no longer skipped because of separate short outages.
+- A network outage no longer ends a concert in Discord or uses up the queue. The bot waits, returns to the voice channel and continues where the music stopped.
 - Radio finds related songs through YouTube's own mix and an open music catalog, and no longer gets stuck on one artist by retrying songs that cannot be played. A full DJ set or festival show is followed by another full set from a related performer.
 - Precise alignment is the default on devices without a saved choice, and a muted video closes small delays with a brief speed change instead of a jump. Stable connection remains available in playback settings.
 - Search prefers full sets for concerts and the original song over loops, sound-altered edits and lyric channels. Spotify songs with edition notes or featured artists match better, and playlist imports keep songs whose availability YouTube does not report.

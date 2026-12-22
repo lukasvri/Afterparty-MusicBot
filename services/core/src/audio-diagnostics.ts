@@ -9,6 +9,7 @@ export type AudioReason =
   | 'stream-error'
   | 'recovery'
   | 'recovery-exhausted'
+  | 'network-wait'
   | 'crossfade-unavailable'
   | 'voice-disconnected'
   | 'voice-error'

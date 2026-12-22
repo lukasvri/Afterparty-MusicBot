@@ -18,6 +18,7 @@ import {
 import {
   joinVoiceChannel,
   entersState,
+  VoiceConnectionDisconnectReason,
   VoiceConnectionStatus,
   type VoiceConnection,
 } from '@discordjs/voice';
@@ -51,6 +52,24 @@ function adminLink(site: string, guildId?: string) {
     return '';
   }
 }
+/** Discord's gateway was offline when the library asked to rejoin the channel. */
+function adapterUnavailable({ state }: VoiceConnection) {
+  return (
+    state.status === VoiceConnectionStatus.Disconnected &&
+    state.reason === VoiceConnectionDisconnectReason.AdapterUnavailable
+  );
+}
+/** The connection broke by itself. A person removing the bot gives a WebSocket close instead. */
+function voiceOutage(connection: VoiceConnection) {
+  return (
+    connection.state.status !== VoiceConnectionStatus.Ready &&
+    (connection.state.status !== VoiceConnectionStatus.Disconnected ||
+      adapterUnavailable(connection))
+  );
+}
+const VOICE_REJOIN_MS = 2000;
+/** About five minutes, for a router restart or a short provider outage. */
+const VOICE_RETURN_DELAYS_MS = [5000, 10000, 15000, 30000, 60000, 60000, 60000, 60000];
 export class DiscordBot {
   metrics: Metrics;
   ownsClient: boolean;
@@ -58,6 +77,7 @@ export class DiscordBot {
   roomCode: string;
   stateListener: (() => void) | null = null;
   joining = false;
+  private returning: AbortController | null = null;
   private voiceJoin: { channelId: string; task: Promise<void> } | null = null;
   client: Client;
   engine: Engine;
@@ -189,6 +209,9 @@ export class DiscordBot {
     if (after.guild.id !== this.guildId || !this.connection) return;
     const channelId = this.connection.joinConfig.channelId;
     if (after.id === this.client.user?.id && !after.channelId) {
+      // Discord also removes a bot whose network went away. A person removing it
+      // closes a working connection, which reports code 4014.
+      if (voiceOutage(this.connection)) return;
       this.disconnect();
       return;
     }
@@ -229,23 +252,25 @@ export class DiscordBot {
         .update(true, true)
         .catch(() => console.warn('The player message could not be moved.'));
   }
-  async restore(guild: Guild) {
+  /** Continues saved playback. True means that joining failed and may be tried again. */
+  async restore(guild: Guild): Promise<boolean> {
     const id = this.engine.store.get<string | null>('voice-channel', null),
       recovery = this.engine.store.get<{
         paused: boolean;
       } | null>('recovery', null);
-    if (!id || !this.engine.queue.length) return;
+    if (!id || (!this.engine.queue.length && !this.engine.suspended)) return false;
     const channel = await guild.channels.fetch(id).catch(() => null);
-    if (!channel?.isVoiceBased() || !channel.members.some((m) => !m.user.bot)) return;
+    if (!channel?.isVoiceBased() || !channel.members.some((m) => !m.user.bot)) return false;
     try {
       await this.join(channel);
     } catch (error) {
       if (!(error instanceof UserError)) throw error;
       this.engine.lastError = 'Could not restore the voice connection. Use /play to try again.';
       this.engine.changed();
-      return;
+      return true;
     }
     await this.engine.startNext(recovery?.paused === true);
+    return false;
   }
   async diagnostic() {
     if (this.engine.current || this.engine.queue.length || this.engine.connected)
@@ -363,12 +388,55 @@ export class DiscordBot {
         this.engine.settings.turnDownVolumeWhenPeopleSpeak && this.talking.size > 0;
     });
   }
+  /** Discord or the network ended the connection. Hold the song and try to come back. */
+  private loseVoice(removed: boolean) {
+    const hold = !removed && !this.testing && Boolean(this.engine.current);
+    if (hold) this.engine.suspend();
+    this.disconnect();
+    if (hold) void this.returnToVoice();
+  }
+  private async returnToVoice() {
+    const attempt = new AbortController(),
+      { signal } = attempt;
+    this.returning = attempt;
+    for (const delay of VOICE_RETURN_DELAYS_MS) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, delay);
+        timer.unref();
+        signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+      });
+      // A listener may have brought the bot back, or stopped the held song.
+      if (signal.aborted || this.connection || this.voiceJoin || !this.engine.suspended) break;
+      if (!this.client.isReady()) continue;
+      try {
+        const guild = await this.client.guilds.fetch(this.guildId);
+        if (signal.aborted) break;
+        if (!(await this.restore(guild))) break;
+      } catch {
+        // The gateway can drop again between the check and the request.
+      }
+    }
+    if (this.returning === attempt) this.returning = null;
+  }
   watchVoiceRecovery(connection: VoiceConnection) {
     let deadline: ReturnType<typeof setTimeout> | null = null;
+    let rejoin: ReturnType<typeof setTimeout> | null = null;
     let disconnectedAt: number | null = null;
     const clearDeadline = () => {
       if (deadline !== null) clearTimeout(deadline);
+      if (rejoin !== null) clearTimeout(rejoin);
       deadline = null;
+      rejoin = null;
+    };
+    // The library asks to rejoin once and gives up when Discord itself is offline.
+    const retryRejoin = () => {
+      if (rejoin !== null) return;
+      rejoin = setTimeout(() => {
+        rejoin = null;
+        if (this.connection !== connection || !adapterUnavailable(connection)) return;
+        if (!this.client.isReady() || !connection.rejoin()) retryRejoin();
+      }, VOICE_REJOIN_MS);
+      rejoin.unref();
     };
     connection.on('stateChange', (_before, after) => {
       if (after.status === VoiceConnectionStatus.Destroyed) {
@@ -377,7 +445,7 @@ export class DiscordBot {
           this.engine.lastError =
             'The Discord voice connection was closed. Use /play to try again.';
           this.engine.diagnostics.note('voice-error');
-          this.disconnect();
+          this.loseVoice(false);
         }
         return;
       }
@@ -390,6 +458,7 @@ export class DiscordBot {
         }
         return;
       }
+      if (adapterUnavailable(connection)) retryRejoin();
       // Ordinary WebSocket reconnects go straight from Ready to Signalling.
       // Bound the entire recovery, rather than only waiting to leave Disconnected.
       if (deadline !== null) return;
@@ -406,7 +475,8 @@ export class DiscordBot {
         this.engine.lastError =
           'Could not restore the Discord voice connection. Use /play to try again.';
         this.engine.diagnostics.note('voice-error');
-        this.disconnect();
+        clearDeadline();
+        this.loseVoice(!voiceOutage(connection));
       }, 20000);
       deadline.unref();
     });
@@ -422,6 +492,8 @@ export class DiscordBot {
     });
   }
   disconnect() {
+    this.returning?.abort();
+    this.returning = null;
     const connection = this.connection;
     this.connection = null;
     this.voiceJoin = null;

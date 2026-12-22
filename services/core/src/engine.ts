@@ -33,7 +33,10 @@ export function positionFromSegments(segments: Segment[], duration: number) {
       }
     : { track: null, position: 0 };
 }
+type Recovery = { track: Track; position: number; paused: boolean };
 const RECOVERED_AFTER_SECONDS = 120;
+const NETWORK_POLL_MS = 5000;
+const NETWORK_WAIT_MS = 600000;
 export class Engine extends EventEmitter {
   diagnostics = new AudioDiagnostics();
   recoveryEntry = '';
@@ -77,7 +80,13 @@ export class Engine extends EventEmitter {
   radioRetryAt = 0;
   radioGeneration = 0;
   radioSeed: Track | null;
+  /** Tells an outage from a broken song. Production checks the music source itself. */
+  online: () => Promise<boolean> = async () => true;
+  networkPollMs = NETWORK_POLL_MS;
+  networkWaitMs = NETWORK_WAIT_MS;
   private restoringEntry: string | null = null;
+  /** Playback that lost its voice connection. The next start continues it. */
+  private suspension: Recovery | null = null;
   constructor(store: Store, providers: Providers, sink: Sink) {
     super();
     this.store = store;
@@ -87,26 +96,8 @@ export class Engine extends EventEmitter {
     this.volume = this.settings.defaultVolume;
     this.queue = store.get<Track[]>('queue', []);
     this.radioSeed = store.get<Track | null>('radio-seed', null);
-    const recovery = store.get<{
-      track: Track;
-      position: number;
-      paused: boolean;
-    } | null>('recovery', null);
-    this.restoringEntry = recovery?.track?.entryId ?? null;
-    if (recovery?.track) {
-      // A crossfade's consumed entry can still be in the persisted queue.
-      // Recovery owns its exact offset and must precede ordinary queued music.
-      this.queue = this.queue.filter((t) => t.entryId !== recovery.track.entryId);
-      this.queue.unshift({
-        ...recovery.track,
-        offset: recovery.track.live
-          ? 0
-          : Math.min(
-              Number.isFinite(recovery.position) ? Math.max(0, recovery.position) : 0,
-              Math.max(0, recovery.track.duration - 1),
-            ),
-      });
-    }
+    const recovery = store.get<Recovery | null>('recovery', null);
+    if (recovery?.track) this.requeue(recovery);
     sink.onUnderrun = (durationMs) => this.diagnostics.note('voice-underrun', durationMs);
     sink.onIdle = (id) => {
       if (id === this.runId) {
@@ -130,6 +121,21 @@ export class Engine extends EventEmitter {
       void this.recoverAudio();
     };
     this.timer = setInterval(() => this.tick(), 100);
+  }
+  private requeue({ track, position }: Recovery) {
+    this.restoringEntry = track.entryId ?? null;
+    // A crossfade's consumed entry can still be in the persisted queue.
+    // Recovery owns its exact offset and must precede ordinary queued music.
+    this.queue = this.queue.filter((t) => t.entryId !== track.entryId);
+    this.queue.unshift({
+      ...track,
+      offset: track.live
+        ? 0
+        : Math.min(
+            Number.isFinite(position) ? Math.max(0, position) : 0,
+            Math.max(0, track.duration - 1),
+          ),
+    });
   }
   serialize<T>(fn: () => Promise<T> | T): Promise<T> {
     const job = this.mutationTail.catch(() => {}).then(fn);
@@ -248,6 +254,7 @@ export class Engine extends EventEmitter {
   checkpoint() {
     const clock = this.playbackClock(),
       track = clock.track ?? this.current;
+    if (!track && this.suspension) return;
     // An empty voice channel can leave recovery queued across multiple restarts.
     if (
       !track &&
@@ -297,6 +304,21 @@ export class Engine extends EventEmitter {
       this.stop(false);
     }
     this.changed();
+  }
+  /** Voice was lost, not stopped. Keep the song at its position for a later return. */
+  suspend() {
+    const clock = this.playbackClock(),
+      track = clock.track ?? this.current;
+    if (track) {
+      this.adoptTrack(track);
+      this.checkpoint();
+      this.suspension = { track, position: clock.position, paused: this.paused };
+    }
+    this.setConnection(false);
+  }
+  /** False once the suspended song was stopped or something else started. */
+  get suspended() {
+    return this.suspension !== null;
   }
   setSettings(change: Partial<Settings>) {
     if (change.radio !== undefined && change.radio !== this.settings.radio) {
@@ -476,21 +498,29 @@ export class Engine extends EventEmitter {
     if (!track || !this.connected) return;
     this.adoptTrack(track);
     // A long concert may meet several short outages. Only failures close together
-    // mean that the source itself does not work.
+    // mean that the source itself does not work. The position alone cannot tell:
+    // it goes back after a seek, and a live broadcast starts again from zero.
     if (
       this.recoveryEntry !== track.entryId ||
-      clock.position - this.recoveryPosition >= RECOVERED_AFTER_SECONDS
+      clock.position - this.recoveryPosition >= RECOVERED_AFTER_SECONDS ||
+      this.sink.duration() >= RECOVERED_AFTER_SECONDS * 1000
     ) {
       this.recoveryEntry = track.entryId;
       this.recoveryAttempts = 0;
     }
     this.recoveryPosition = clock.position;
-    if (this.recoveryAttempts++ >= 2) {
-      this.diagnostics.note('recovery-exhausted');
-      await this.skip();
-      return;
-    }
     const position = clock.position;
+    if (this.recoveryAttempts++ >= 2) {
+      const generation = this.generation;
+      const online = await this.online();
+      if (generation !== this.generation) return;
+      if (online) {
+        this.diagnostics.note('recovery-exhausted');
+        await this.skip();
+        return;
+      }
+      this.recoveryAttempts = 1;
+    }
     this.diagnostics.note('recovery');
     await this.startTrack(
       track,
@@ -498,6 +528,24 @@ export class Engine extends EventEmitter {
       this.paused,
       'standard',
     );
+  }
+  /**
+   * After a failed start: true when the network was down and is back, so the same song
+   * can be tried again. Without this a short outage would use up the whole queue.
+   */
+  private async outageEnded(generation: number) {
+    if (await this.online()) return false;
+    if (generation !== this.generation) return false;
+    this.lastError = 'The network connection was lost. The music continues when it returns.';
+    this.diagnostics.note('network-wait');
+    this.changed();
+    const deadline = performance.now() + this.networkWaitMs;
+    while (performance.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, this.networkPollMs).unref());
+      if (generation !== this.generation) return false;
+      if (await this.online()) return generation === this.generation;
+    }
+    return false;
   }
   async startTrack(
     track: Track,
@@ -508,6 +556,7 @@ export class Engine extends EventEmitter {
   ) {
     this.bitrate = audioBitrate(this.channelBitrate, this.settings.audioBitrateKbps);
     const generation = ++this.generation;
+    this.suspension = null;
     this.runId = null;
     this.abort?.abort();
     this.mixer?.destroy();
@@ -576,6 +625,12 @@ export class Engine extends EventEmitter {
         }
       } else buffered?.decoder.stop();
       if (generation !== this.generation || signal.aborted) return;
+      if (await this.outageEnded(generation)) {
+        this.lastError = '';
+        await this.startTrack(track, offset, this.paused, 'standard');
+        return;
+      }
+      if (generation !== this.generation) return;
       this.loading = false;
       this.current = null;
       this.segments = [];
@@ -589,6 +644,7 @@ export class Engine extends EventEmitter {
   }
   async startNext(paused = false) {
     if (!this.connected) return;
+    if (this.suspension) this.requeue(this.suspension);
     this.dropUnsafeRadio(this.radioSeed ?? this.current);
     const next = this.queue.shift();
     if (!next) {
@@ -726,7 +782,7 @@ export class Engine extends EventEmitter {
       this.sink.resume();
       this.checkpoint();
       this.changed();
-    } else if (this.queue.length) void this.startNext();
+    } else if (this.suspension || this.queue.length) void this.startNext();
     else throw new UserError('There is no song to resume.');
   }
   async skip(count = 1) {
@@ -799,6 +855,7 @@ export class Engine extends EventEmitter {
     this.paused = false;
     this.lastEntry = '';
     if (clear) {
+      this.suspension = null;
       this.restoringEntry = null;
       this.radioSeed = null;
       this.queue = [];
