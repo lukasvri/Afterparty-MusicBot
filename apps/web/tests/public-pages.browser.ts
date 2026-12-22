@@ -231,3 +231,45 @@ test('a page whose files are missing during an update loads again, but not forev
     await page.context().close();
   }
 });
+
+test('a page that works after all, or has no network, is not loaded again', async (context) => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  context.after(() => browser.close());
+  for (const offline of [false, true]) {
+    const page = await (await browser.newContext()).newPage();
+    let loads = 0,
+      failed = 0;
+    await page.clock.install();
+    await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+    // Either one preload fails and the import that follows works, or nothing arrives.
+    await page.route('**/afterparty-app/**/*.js', (route) =>
+      loads === 1 && (offline || !failed++) ? route.abort() : route.fallback(),
+    );
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) loads++;
+    });
+    await page.goto(`${origin}/games`);
+    if (offline) {
+      await page.context().setOffline(true);
+      await page.clock.runFor(120_000);
+      await page.waitForTimeout(150);
+      assert.equal(loads, 1);
+      await page.getByRole('heading', { level: 1 }).waitFor();
+      await page.context().setOffline(false);
+      await page.locator('html[data-motion]').waitFor({ state: 'attached' });
+      assert.equal(loads, 2, 'the page loads again when the network is back');
+    } else {
+      await page.locator('html[data-motion]').waitFor({ state: 'attached' });
+      assert.equal(failed > 0, true);
+      assert(await page.evaluate(() => sessionStorage.getItem('afterparty:reloads')));
+      await page.clock.runFor(120_000);
+      await page.waitForTimeout(150);
+      assert.equal(loads, 1, 'somebody may already be using it');
+    }
+    await page.context().close();
+  }
+});

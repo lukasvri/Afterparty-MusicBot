@@ -32,7 +32,7 @@ function frame(index: number) {
   }
   return out;
 }
-function song(frames = Infinity, sound = frame) {
+function song(frames = Infinity, sound: (index: number) => Buffer | Promise<Buffer> = frame) {
   let next = 0;
   const decoder = { frame: async () => (next < frames ? sound(next++) : null), stop() {} };
   return new Mixer({
@@ -236,6 +236,101 @@ test('pausing in the player gives the encoder a new start', async (t) => {
   await step(5);
   assert(sent.length >= 4 && sent.every((packet) => !isSilent(packet)));
   assert.equal(sink.duration() - played, sent.length * FRAME_MS);
+});
+
+test('music that stops because the source ran dry comes back whole and at full strength', async (t) => {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve)),
+    normal = new OpusStream(song(), 96000),
+    { sink, sent, step } = listener(t),
+    waits: number[] = [];
+  t.after(() => normal.destroy());
+  const stream = new OpusStream(
+    song(Infinity, async (index) => {
+      if (index >= 60) await gate;
+      return frame(index);
+    }),
+    96000,
+  );
+  sink.onUnderrun = (ms) => waits.push(ms);
+  sink.play(stream, 'song');
+  await once(stream, 'readable');
+  const paced = async (steps: number) => {
+    for (let i = 0; i < steps; i++) {
+      await step();
+      await pause(4);
+    }
+  };
+  await paced(110);
+  const before = sent.findIndex(isSilent);
+  assert(before >= 50 && before < 60, String(before));
+  assert(sent.slice(before).every(isSilent), 'one clean break, without a blip in the middle');
+  open();
+  await pause(300);
+  await paced(30);
+  const after = sent.findIndex((packet, i) => i > before && !isSilent(packet));
+  assert(sent.slice(after).every((packet) => !isSilent(packet)));
+  assert.equal(waits.length, 1);
+  const heard = listen(sent),
+    expected = listen(await packets(normal, before + 20));
+  for (let i = 1; i < 12; i++) {
+    const change = loudness(heard, after + i) - loudness(expected, before + i);
+    assert(Math.abs(change) < 1, `${i * FRAME_MS} ms after the break: ${change} dB`);
+  }
+});
+
+test('skipping songs on one server loses nothing on another', async (t) => {
+  // This one runs on the library's own timer, which all servers share.
+  const numbered = () => {
+    let next = 0;
+    return new Readable({
+      objectMode: true,
+      read() {
+        const packet = Buffer.alloc(40);
+        packet.writeUInt32LE(next++);
+        this.push(packet);
+      },
+    });
+  };
+  const server = () => {
+    const sink = new DiscordSink(),
+      sent: number[] = [];
+    let ready: Buffer | undefined;
+    // Like a voice connection, it keeps one prepared packet, and a second one replaces it.
+    const connection = {
+      state: { status: 'ready' },
+      setSpeaking() {},
+      prepareAudioPacket(packet: Buffer) {
+        ready = packet;
+      },
+      dispatchAudio() {
+        if (ready && !isSilent(ready)) sent.push(ready.readUInt32LE());
+        ready = undefined;
+      },
+    };
+    (sink.player as unknown as { subscribers: unknown[] }).subscribers.push({ connection });
+    t.after(() => sink.stop());
+    return { sink, sent };
+  };
+  const one = server(),
+    other = server();
+  one.sink.play(numbered(), '0');
+  await pause(100);
+  for (let i = 1; i <= 3; i++) {
+    one.sink.stop();
+    one.sink.play(numbered(), String(i));
+    await pause(180);
+  }
+  other.sink.play(numbered(), 'other');
+  await pause(100);
+  const busy = performance.now() + 45;
+  while (performance.now() < busy);
+  await pause(800);
+  for (const { sent } of [one, other]) {
+    const last = sent.slice(-30);
+    assert.equal(last.length, 30);
+    assert.equal(last.at(-1)! - last[0], 29, 'packets were lost: ' + last.join(' '));
+  }
 });
 
 test('a song that is cut off ends in silence before the next one starts', async (t) => {

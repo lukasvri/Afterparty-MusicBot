@@ -22,7 +22,16 @@
         const key = 'afterparty:reloads',
           waits = [2, 5, 10, 20, 40],
           root = document.documentElement;
-        let planned = false;
+        let planned = false,
+          unstyled = false;
+        // The layout sets the motion choice once the page works.
+        const works = () => root.dataset.motion && !unstyled;
+        const reload = () => {
+          // Files that arrived after all, or somebody who already uses the page: leave it.
+          if (works()) planned = false;
+          else if (navigator.onLine) location.reload();
+          else addEventListener('online', reload, { once: true });
+        };
         const retry = () => {
           if (planned) return;
           planned = true;
@@ -31,24 +40,23 @@
               tries = Date.now() - at < 300000 ? count : 0;
             if (!(tries < waits.length)) return;
             sessionStorage.setItem(key, JSON.stringify([tries + 1, Date.now()]));
-            setTimeout(() => location.reload(), waits[tries] * 1000);
+            setTimeout(reload, waits[tries] * 1000);
           } catch {
             // Without storage there is no limit, so leave the page as it is.
           }
         };
-        // The layout sets the motion choice once the page works.
-        const starting = () => !root.dataset.motion || document.readyState !== 'complete';
         addEventListener(
           'error',
           ({ target }) => {
             const file = target && (target.href || target.src);
-            if (typeof file === 'string' && file.includes('/afterparty-app/') && starting())
-              retry();
+            if (typeof file !== 'string' || !file.includes('/afterparty-app/') || works()) return;
+            if (target.rel === 'stylesheet') unstyled = true;
+            retry();
           },
           true,
         );
         addEventListener('unhandledrejection', ({ reason }) => {
-          if (/import|module/i.test(String(reason && reason.message)) && starting()) retry();
+          if (/import|module/i.test(String(reason && reason.message)) && !works()) retry();
         });
       })();
     </script>

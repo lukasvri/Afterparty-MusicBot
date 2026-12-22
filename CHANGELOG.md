@@ -4,6 +4,14 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
+## v3.0.0-alpha.6: Cleaner starts and pauses in Discord
+
+2026-12-22
+
+- Music in Discord is back at full strength at once after a pause, a skip or a new song, instead of fading up from near silence.
+- A song that ends or is skipped stops cleanly, without leftover sound.
+- The website loads a page again by itself if it opens in the middle of an update. This remains a preview release.
+
 ## v3.0.0-alpha.5: Full-screen TV rooms, faster starts and better radio
 
 2026-12-22
