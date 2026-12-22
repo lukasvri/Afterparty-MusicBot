@@ -8,3 +8,6 @@ globalThis.fetch = async (input, init) => {
     return Response.json({ data: [] });
   return live(input, init);
 };
+// The same goes for yt-dlp. A test that does not inject its own source must fail at once,
+// not ask YouTube and wait for an answer that depends on the machine and the day.
+process.env.YTDLP_PATH = '/tests-have-no-extractor';

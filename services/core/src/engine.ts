@@ -661,7 +661,7 @@ export class Engine extends EventEmitter {
         prepared.decoder.stop();
         return;
       }
-      const mixer = new Mixer({
+      const mixer: Mixer = new Mixer({
         onDiagnostic: (reason) => this.diagnostics.note(reason),
         first: prepared,
         initialFrames: buffered?.frames,
