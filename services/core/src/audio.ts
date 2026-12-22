@@ -144,20 +144,22 @@ export class PcmDecoder {
       this.wake?.();
     }
   }
-  /** Waits for this much music, or the end of the source, within the data deadline. */
-  private async waitFor(bytes: number, deadline: number) {
-    while (this.queued < bytes && !this.ended && !this.error) {
-      const left = deadline - performance.now();
-      if (left <= 0) return;
-      void this.fill();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await new Promise<void>((resolve) => {
+  /** Waits for this much music, the end of the source, or the time limit. */
+  private async waitFor(bytes: number, limitMs: number) {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      this.wake?.();
+    }, limitMs);
+    while (this.queued < bytes && !this.ended && !this.error && !expired) {
+      const news = new Promise<void>((resolve) => {
         this.wake = resolve;
-        timer = setTimeout(resolve, left);
       });
-      this.wake = null;
-      clearTimeout(timer);
+      void this.fill();
+      await news;
     }
+    this.wake = null;
+    clearTimeout(timer);
   }
   private take(): Buffer {
     const parts: Buffer[] = [];
@@ -174,12 +176,12 @@ export class PcmDecoder {
   }
   async frame(): Promise<Buffer | null> {
     if (this.queued < FRAME_BYTES && !this.ended) {
-      const asked = performance.now(),
-        deadline = asked + DECODER_TIMEOUT_MS;
-      await this.waitFor(FRAME_BYTES, deadline);
+      const asked = performance.now();
+      await this.waitFor(FRAME_BYTES, DECODER_TIMEOUT_MS);
+      const waited = performance.now() - asked;
       // The finished music has run out by now, so listeners already hear the gap.
-      if (this.started && performance.now() - asked > MIX_AHEAD_FRAMES * FRAME_MS)
-        await this.waitFor(REBUFFER_FRAMES * FRAME_BYTES, deadline);
+      if (this.started && waited > MIX_AHEAD_FRAMES * FRAME_MS)
+        await this.waitFor(REBUFFER_FRAMES * FRAME_BYTES, DECODER_TIMEOUT_MS - waited);
       if (this.queued < FRAME_BYTES && !this.ended) {
         const error = this.error ?? new Error('The audio stream stopped delivering data.');
         this.stop();
