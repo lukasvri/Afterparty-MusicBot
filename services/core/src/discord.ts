@@ -44,6 +44,7 @@ import { Commands } from './commands.ts';
 import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
+import { suggestSets } from './festival-sets.ts';
 function adminLink(site: string, guildId?: string) {
   try {
     const url = new URL('/admin', site);
@@ -280,13 +281,19 @@ export class DiscordBot {
       }
       const choices = own.slice(0, OWN_SUGGESTIONS),
         known = new Set(choices.map((choice) => youtubeId(choice.value))),
-        tracks = await this.searchWhileTyping(interaction, query).catch(() => []);
-      for (const t of tracks)
-        if (!known.has(t.id))
-          choices.push({
-            name: cut(t.artist + ' · ' + t.title, 100),
-            value: 'https://www.youtube.com/watch?v=' + t.id,
-          });
+        tracks = (await this.searchWhileTyping(interaction, query).catch(() => [])).map((t) => ({
+          id: t.id,
+          name: t.artist + ' · ' + t.title,
+        })),
+        festival = suggestSets(query);
+      // Whoever names a festival or asks for a set gets sets first. Otherwise songs come first.
+      for (const { id, name } of festival.wanted
+        ? [...festival.sets, ...tracks]
+        : [...tracks, ...festival.sets.slice(0, 3)]) {
+        if (known.has(id)) continue;
+        known.add(id);
+        choices.push({ name: cut(name, 100), value: 'https://www.youtube.com/watch?v=' + id });
+      }
       await interaction.respond(choices);
     } catch {
       if (!interaction.responded) await interaction.respond([]).catch(() => {});

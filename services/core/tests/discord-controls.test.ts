@@ -179,18 +179,18 @@ test('fast typing searches once a second and answers for the last text', async (
       t.bot.handleInteraction(call.interaction as never);
       return call;
     };
-    const first = type('Exa');
+    const first = type('Qwe');
     context.mock.timers.tick(400);
     await first.responded;
     context.mock.timers.tick(200);
-    const passed = type('Examp');
+    const passed = type('Qwert');
     context.mock.timers.tick(200);
-    const last = type('Example song');
+    const last = type('Qwerty song');
     await settle();
     assert.deepEqual(last.replies, [], 'the last text waits for its turn instead of going empty');
     context.mock.timers.tick(600);
     await Promise.all([passed.responded, last.responded]);
-    assert.deepEqual(searches, ['Exa', 'Example song']);
+    assert.deepEqual(searches, ['Qwe', 'Qwerty song']);
     assert.deepEqual(passed.replies, [[]]);
     // Half words in one go are not searched at all.
     context.mock.timers.tick(5000);
@@ -201,7 +201,7 @@ test('fast typing searches once a second and answers for the last text', async (
     await Promise.all([half.responded, whole.responded]);
     assert.deepEqual(searches.slice(2), ['Levels']);
     assert.deepEqual(last.replies, [
-      [{ name: 'Artist · Example song', value: 'https://www.youtube.com/watch?v=abcdefghijk' }],
+      [{ name: 'Artist · Qwerty song', value: 'https://www.youtube.com/watch?v=abcdefghijk' }],
     ]);
     assert.equal(t.bot.autocompleteLatest.size, 0);
   } finally {
@@ -255,6 +255,46 @@ test('typed text finds own favorites and recent songs beside, or instead of, the
   }
 });
 
+test('full festival sets are suggested without a search, first when somebody asks for one', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const t = favoriteFixture();
+  const ask = async (value: string) => {
+    const call = autocompleteInteraction('play', 'query', value);
+    t.bot.handleInteraction(call.interaction as never);
+    context.mock.timers.tick(400);
+    await call.responded;
+    context.mock.timers.tick(5000);
+    return call.replies[0] as { name: string; value: string }[];
+  };
+  const isSet = (choice: { name: string }) => choice.name.endsWith(' · full set');
+  try {
+    const known = suggestSets('hardwell ultra').sets[0];
+    t.bot.engine.providers.suggest = async () =>
+      [
+        { id: 'abcdefghijk', artist: 'Hardwell', title: 'Spaceman' },
+        { id: known.id, artist: 'Hardwell', title: 'Live at Ultra' },
+      ] as never;
+    const asked = await ask('hardwell ultra');
+    assert.equal(asked[0].name, known.name);
+    assert.equal(asked.at(-1)!.name, 'Hardwell · Spaceman');
+    assert.equal(new Set(asked.map((choice) => choice.value)).size, asked.length);
+    const artist = await ask('hardwell');
+    assert.deepEqual(
+      artist.slice(0, 2).map(isSet),
+      [false, false],
+      'a name alone gives songs first',
+    );
+    assert(artist.slice(2).length > 0 && artist.slice(2).every(isSet));
+    t.bot.engine.providers.suggest = async () => {
+      throw Error('Provider unavailable');
+    };
+    assert((await ask('hardwell ultra')).every(isSet), 'sets remain when YouTube does not answer');
+    assert.deepEqual(await ask('hardwell spaceman'), []);
+  } finally {
+    t.close();
+  }
+});
+
 test('music autocomplete remains bounded and recovers provider failures', async (context) => {
   const t = favoriteFixture();
   let now = 10_000,
@@ -266,7 +306,7 @@ test('music autocomplete remains bounded and recovers provider failures', async 
       if (searches > 1) throw Error('Provider unavailable');
       return [{ id: 'abcdefghijk', artist: 'Artist', title: 'Example song' }] as never;
     };
-    const first = autocompleteInteraction('play', 'query', 'Example');
+    const first = autocompleteInteraction('play', 'query', 'Qwerty');
     t.bot.handleInteraction(first.interaction as never);
     await first.responded;
     assert.deepEqual(first.replies[0], [
@@ -567,3 +607,4 @@ test('saved queue restoration replays chosen recordings without changing the sav
     }
   }
 });
+import { suggestSets } from '../src/festival-sets.ts';
