@@ -228,7 +228,7 @@ test('every song on the largest page can be chosen within the limits Discord enf
 test('an empty play field offers favorites first, then recent songs, without a search', async () => {
   const t = fixture();
   try {
-    t.engine.providers.search = async () => {
+    t.engine.providers.suggest = async () => {
       throw Error('Unexpected provider search');
     };
     t.store.favorite('listener', 'Evening', 'https://youtu.be/favorite001');

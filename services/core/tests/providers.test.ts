@@ -295,7 +295,8 @@ test('the last search cancellation aborts provider work and cannot cache a late 
     p.video = async () => [track()];
     const cancelled = p.search('abandoned search', 1, false, controller.signal);
     const rejection = assert.rejects(cancelled, /cancel/i);
-    await Promise.resolve();
+    // The public result page is asked before the API, so let that attempt finish.
+    await new Promise((resolve) => setImmediate(resolve));
     controller.abort();
     gate.resolve();
     await rejection;

@@ -19,7 +19,7 @@ See [release policy](docs/RELEASING.md).
 - When everyone leaves the voice channel, the music pauses for a minute and continues if someone returns. The sleep timer now also works after a restart.
 - After a mistaken stop, the player offers the songs back from the same place. It also says when a requested song had to be skipped, and shows votes to skip.
 - A new volume in Discord is heard in under a second instead of after more than fifteen. An uneven connection gives a short pause instead of stuttering.
-- In Discord, /queue turns pages and removes songs, and a finished player can play the last song again. While you type, /play suggests your favorites and recent songs.
+- In Discord, /queue turns pages and removes songs, and a finished player can play the last song again. While you type, /play quickly suggests songs and your favorites.
 - The Discord player, queue, history and help have a clearer layout, and commands confirm what changed. This remains a preview release.
 - Skipping to another point inside a room video is shared with everyone, instead of now and then jumping back.
 

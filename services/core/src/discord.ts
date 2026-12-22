@@ -74,6 +74,8 @@ const VOICE_RETURN_DELAYS_MS = [5000, 10000, 15000, 30000, 60000, 60000, 60000, 
 const SUGGESTIONS_MS = 2400;
 /** Shortest time between two searches for one listener. */
 const SEARCH_GAP_MS = 1000;
+/** A pause in the typing. Searching for every half word would only waste requests. */
+const QUIET_MS = 400;
 const OWN_SUGGESTIONS = 5;
 /** Names the command and the kind of error. Messages can hold links and song requests. */
 function logFailure(action: string, error: unknown) {
@@ -294,23 +296,23 @@ export class DiscordBot {
   private async searchWhileTyping(
     interaction: AutocompleteInteraction,
     query: string,
-  ): Promise<Track[]> {
+  ): Promise<Pick<Track, 'id' | 'title' | 'artist'>[]> {
     const author = interaction.user.id,
       started = Date.now(),
       last = this.autocompleteAt.get(author) ?? 0,
       // The clock can be set back, which must not make anyone wait longer.
-      wait = Math.min(SEARCH_GAP_MS, last + SEARCH_GAP_MS - started);
+      wait = Math.max(QUIET_MS, Math.min(SEARCH_GAP_MS, last + SEARCH_GAP_MS - started));
     let timeout: ReturnType<typeof setTimeout> | undefined;
     this.autocompleteLatest.set(author, interaction);
     try {
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      await new Promise((resolve) => setTimeout(resolve, wait));
       if (this.autocompleteLatest.get(author) !== interaction) return [];
       const now = Date.now();
       if (this.autocompleteAt.size > 1000) this.autocompleteAt.clear();
       this.autocompleteAt.set(author, now);
       return await Promise.race([
-        this.engine.providers.search(query, 5),
-        new Promise<Track[]>((resolve) => {
+        this.engine.providers.suggest(query),
+        new Promise<never[]>((resolve) => {
           timeout = setTimeout(() => resolve([]), SUGGESTIONS_MS - (now - started));
         }),
       ]);

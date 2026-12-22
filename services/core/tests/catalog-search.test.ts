@@ -246,7 +246,8 @@ test('sixty-four distinct pending searches bound provider work while shared join
   const pending = Array.from({ length: 64 }, (_, index) => p.search('Query ' + index, 30));
   try {
     const joined = p.search('Query 0', 30);
-    await Promise.resolve();
+    // The public result page is asked before the API, so let that attempt finish.
+    await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls, 64);
     await assert.rejects(p.search('Another query', 30), /busy/);
     assert.equal(calls, 64);

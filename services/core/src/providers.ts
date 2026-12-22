@@ -22,6 +22,7 @@ import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from './spotify.ts';
 import { normalizePlaylistUrl } from './playlist-url.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent } from './youtube-content.ts';
+import { youtubeSearch, type PageUse } from './youtube-search.ts';
 import {
   rankMusicSearch,
   MUSIC_SEARCH_CACHE_MS,
@@ -286,6 +287,7 @@ const unavailablePlaylistEntry = (entry: Record<string, unknown>) =>
 
 export class Providers {
   verifyRadioContent = verifyRadioContent;
+  searchPage = youtubeSearch;
   store: Store;
   key: string;
   spotifyId: string;
@@ -533,7 +535,10 @@ export class Providers {
             ? Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60 + Number(parts[3] ?? 0)
             : 0,
           live: v.snippet.liveBroadcastContent === 'live',
-          embeddable: v.status.embeddable !== false,
+          // An age-restricted video needs a login, so it can be neither shown nor streamed.
+          embeddable:
+            v.status.embeddable !== false &&
+            v.contentDetails.contentRating?.ytRating !== 'ytAgeRestricted',
           entryId: randomUUID(),
           source: 'youtube',
         });
@@ -585,16 +590,34 @@ export class Providers {
     musicOnly = false,
     signal?: AbortSignal,
     onUnverified?: () => void,
+    pageUse?: PageUse | null,
   ): Promise<Track[]> {
-    const result = await this.searchResult(query, count, musicOnly, signal);
+    const result = await this.searchResult(query, count, musicOnly, signal, pageUse);
     if (result.unverified) onUnverified?.();
     return result.tracks;
+  }
+  /**
+   * Names to choose from while somebody types. The chosen video is checked when it is added.
+   * Half-typed words never use up the daily API searches or start the extractor.
+   */
+  async suggest(query: string, count = 5): Promise<Pick<Track, 'id' | 'title' | 'artist'>[]> {
+    const page = await this.searchPage.find(query, 'typing').catch(() => []);
+    return rankMusicSearch(
+      query,
+      page.map((entry) => ({
+        ...entry,
+        embeddable: true,
+        aiGenerated: metadataAiGenerated(entry.title, entry.artist),
+      })),
+    ).slice(0, count);
   }
   async searchResult(
     query: string,
     count = 30,
     musicOnly = false,
     signal?: AbortSignal,
+    /** Null leaves the result page out, for long imports. */
+    pageUse: PageUse | null = musicOnly ? 'radio' : 'search',
   ): Promise<SearchResult> {
     signal?.throwIfAborted();
     query = query.trim();
@@ -660,7 +683,8 @@ export class Providers {
         };
         try {
           const ids =
-            continuation?.ids ?? (await this.discoverSearchIds(query, count, musicOnly, signal));
+            continuation?.ids ??
+            (await this.discoverSearchIds(query, count, musicOnly, signal, pageUse));
           const partial = !musicOnly;
           const verified = await this.video(
             ids,
@@ -683,7 +707,20 @@ export class Providers {
           );
           signal.throwIfAborted();
           const complete = !partial || (!hydration.signal.aborted && !metadataFailed);
-          const tracks = musicOnly ? verified : rankMusicSearch(query, verified);
+          // The result page has no filters. Radio and matching get playable music when there is
+          // any, and a person sees what cannot be shown after what can.
+          const fitting = verified.filter((track) => track.embeddable && track.music !== false),
+            ranked = rankMusicSearch(query, verified),
+            tracks = (
+              musicOnly
+                ? fitting.length
+                  ? fitting
+                  : verified
+                : [
+                    ...ranked.filter((track) => track.embeddable),
+                    ...ranked.filter((track) => !track.embeddable),
+                  ]
+            ).slice(0, count);
           const unverified = musicOnly && metadataFailed ? { unverified: true } : {};
           if (complete) {
             this.searchContinuations.delete(key);
@@ -718,7 +755,13 @@ export class Providers {
     count: number,
     musicOnly: boolean,
     signal: AbortSignal,
+    pageUse: PageUse | null,
   ): Promise<string[]> {
+    const page = pageUse ? await this.searchPage.find(query, pageUse).catch(() => []) : [];
+    signal.throwIfAborted();
+    // With a key, one request covers the details of a few extra videos to choose among.
+    if (page.length)
+      return page.slice(0, Math.min(50, count + (this.key ? 10 : 0))).map((entry) => entry.id);
     let ids: string[];
     try {
       const data = await this.youtube(
@@ -738,6 +781,8 @@ export class Providers {
       ids = data.items.map((i) => i.id.videoId);
     } catch {
       signal.throwIfAborted();
+      if (this.searchPage.refused)
+        throw new UserError('YouTube search needs a break. Try again later, or paste a link.', 503);
       const data = await this.extract(
         ['--flat-playlist', '--dump-single-json', '--skip-download', `ytsearch${count}:${query}`],
         signal,
@@ -1331,9 +1376,11 @@ export class Providers {
     const onUnverified = () => {
       unverified = true;
     };
+    // A playlist can hold hundreds of songs, far more than the result page should be asked for.
+    const pageUse = forRadio ? 'radio' : null;
     let candidates: Track[] = [];
     if (song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc))
-      candidates = await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified);
+      candidates = await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified, pageUse);
     let ranked = best(candidates);
     if (!ranked.length) {
       candidates = await this.search(
@@ -1342,6 +1389,7 @@ export class Providers {
         true,
         undefined,
         onUnverified,
+        pageUse,
       );
       ranked = best(candidates);
     }
