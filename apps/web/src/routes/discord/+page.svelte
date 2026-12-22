@@ -82,7 +82,7 @@
       view.audioRoom?.current &&
       view.audioLive &&
       view.audioRoom.current.embeddable !== false &&
-      view.audioRoom.current.source !== 'soundcloud',
+      (view.audioRoom.current.source ?? 'youtube') === 'youtube',
     ),
   );
   const controlsUnavailable = $derived(
@@ -451,7 +451,7 @@
                               !concert?.online ||
                               !concert?.connected ||
                               video.embeddable === false ||
-                              video.source === 'soundcloud'}
+                              (video.source ?? 'youtube') !== 'youtube'}
                             onclick={() => void addTracks([video.id])}
                           >
                             <Icon name="add" />

@@ -1,0 +1,244 @@
+import { appleArtistSongs } from './apple-music.ts';
+import type { CatalogSong } from './matching.ts';
+import { catalogTitle, normalized } from './matching.ts';
+
+const LABS = 'https://labs.api.listenbrainz.org/';
+const LISTENBRAINZ = 'https://api.listenbrainz.org/1/';
+const MUSICBRAINZ = 'https://musicbrainz.org/ws/2/';
+const REST_MS = 60_000;
+const REFUSED_REST_MS = 6 * 3600_000;
+/** People who listened to both in one sitting, over about twenty years of listening. */
+const TOGETHER =
+  'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30';
+// The service answers with an error page when the address gets much longer than this allows.
+const SIMILAR_ARTISTS = 60;
+const RELATED = 20;
+const SONGS_PER_ARTIST = 3;
+/** Below this, two artists share listeners but hardly a style. */
+const SAME_STYLE = 0.4;
+const MBID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+type Json = Record<string, unknown>;
+const object = (value: unknown): Json =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
+const rows = (value: unknown): Json[] => (Array.isArray(value) ? value.map(object) : []);
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+const mbid = (value: unknown) => (typeof value === 'string' && MBID.test(value) ? value : null);
+/** Lengths are in milliseconds, and unknown for some recordings. */
+const seconds = (value: unknown) =>
+  typeof value === 'number' && value > 0 ? Math.round(value / 1000) : 0;
+
+/** How often people gave an artist each genre. Large counts are damped. */
+const styleOf = (artist: Json) =>
+  new Map(
+    rows(object(artist.tag).artist)
+      .filter((tag) => tag.genre_mbid && Number(tag.count) > 0)
+      .map((tag) => [text(tag.tag), Math.sqrt(Number(tag.count))] as const),
+  );
+/** 1 for the same mix of genres, 0 for nothing in common. */
+function likeness(a: Map<string, number> | undefined, b: Map<string, number> | undefined) {
+  if (!a?.size || !b?.size) return 0;
+  let shared = 0;
+  for (const [tag, weight] of a) shared += weight * (b.get(tag) ?? 0);
+  return shared / Math.hypot(...a.values()) / Math.hypot(...b.values());
+}
+
+/**
+ * Related artists and their most played songs from ListenBrainz and MusicBrainz. Both are open
+ * databases (CC0) that need no account. They supply names only, never audio.
+ */
+export class OpenCatalog {
+  private readonly request: typeof fetch;
+  private readonly now: () => number;
+  /** A service that asks for fewer requests is left alone for a while. */
+  private readonly resting = new Map<string, number>();
+  constructor(request: typeof fetch = fetch, now: () => number = Date.now) {
+    this.request = request;
+    this.now = now;
+  }
+  private async read(url: URL, body?: unknown): Promise<unknown> {
+    if ((this.resting.get(url.host) ?? 0) > this.now())
+      throw new Error('The open music catalog is resting');
+    const response = await this.request(url, {
+      signal: AbortSignal.timeout(6000),
+      headers: {
+        'User-Agent': 'Afterparty/3.0',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+    });
+    if (response.status === 429 || response.status === 503)
+      this.resting.set(url.host, this.now() + REST_MS);
+    // Some parts now ask for an account. A refusal is an answer, not something to try again.
+    if (response.status === 401 || response.status === 403)
+      this.resting.set(url.host, this.now() + REFUSED_REST_MS);
+    if (!response.ok) throw new Error('The open music catalog is unavailable');
+    return response.json();
+  }
+  private url(base: string, path: string, query: Record<string, string> = {}) {
+    const url = new URL(path, base);
+    url.search = new URLSearchParams(query).toString().replaceAll('%2C', ',');
+    return url;
+  }
+  /** The artist of a song that the catalog knows by both names. */
+  private async artistOf(artist: string, title: string) {
+    const wanted = normalized(artist),
+      song = normalized(catalogTitle(title));
+    if (!wanted || !song) return null;
+    const same = (credit: unknown, recording: unknown) => {
+      const name = normalized(text(credit));
+      return (
+        Boolean(name) &&
+        normalized(catalogTitle(text(recording))) === song &&
+        (name === wanted || name.startsWith(wanted + ' ') || wanted.startsWith(name + ' '))
+      );
+    };
+    const found = rows(
+      await this.read(this.url(LABS, 'acr-lookup/json'), [
+        { artist_credit_name: artist, recording_name: catalogTitle(title) },
+      ]),
+    )[0];
+    if (found && same(found.artist_credit_name, found.recording_name))
+      return mbid((found.artist_mbids as unknown[] | undefined)?.[0]);
+    // The exact lookup misses a song that credits a guest. The search finds it by its words.
+    const hit = rows(
+      await this.read(this.url(LABS, 'recording-search/json'), [
+        { query: `${artist} ${catalogTitle(title)}` },
+      ]),
+    ).find((row) => mbid(row.recording_mbid) && same(row.artist_credit_name, row.recording_name));
+    if (!hit) return null;
+    const recording = String(hit.recording_mbid);
+    const details = await this.recordings([recording]);
+    return mbid(rows(object(object(details[recording]).artist).artists)[0]?.artist_mbid);
+  }
+  /** Without a song to confirm it, the name must be exactly the same. */
+  private async artistNamed(name: string) {
+    const wanted = normalized(name);
+    if (!wanted) return null;
+    try {
+      const answer = object(
+        await this.read(
+          this.url(MUSICBRAINZ, 'artist', {
+            query: `artist:"${name.replace(/["\\]/g, ' ')}"`,
+            fmt: 'json',
+            limit: '3',
+          }),
+        ),
+      );
+      const first = rows(answer.artists)[0] ?? {},
+        id = mbid(first.id);
+      return id && normalized(text(first.name)) === wanted ? { id, name: text(first.name) } : null;
+    } catch {
+      // MusicBrainz is often too busy to answer. One of the artist's own songs leads there too.
+      const songs = (await appleArtistSongs(name, this.request)).filter(
+        (song) => normalized(song.artist) === wanted,
+      );
+      for (const song of songs.slice(0, 3)) {
+        const id = await this.artistOf(name, song.title);
+        if (id) return { id, name: song.artist };
+      }
+      return null;
+    }
+  }
+  /**
+   * Artists that share both listeners and style with this one, closest first. Shared listeners
+   * alone favor whoever is famous: a festival DJ would lead to pop stars.
+   */
+  private async around(id: string) {
+    const answer = await this.read(this.url(LABS, 'similar-artists/json'), [
+      { artist_mbids: [id], algorithm: TOGETHER },
+    ]);
+    const list = Array.isArray(answer) && Array.isArray(answer[0]) ? answer[0] : answer;
+    const near = rows(list)
+      .map((row) => ({
+        id: mbid(row.artist_mbid),
+        name: text(row.name),
+        together: Number(row.score) || 0,
+      }))
+      .filter((row) => row.id && row.id !== id && row.name && row.name.length <= 100)
+      .slice(0, SIMILAR_ARTISTS) as { id: string; name: string; together: number }[];
+    if (!near.length) return [];
+    const styles = new Map(
+      rows(
+        await this.read(
+          this.url(LISTENBRAINZ, 'metadata/artist/', {
+            inc: 'tag',
+            artist_mbids: [id, ...near.map((artist) => artist.id)].join(','),
+          }),
+        ).catch(() => []),
+      ).map((row) => [row.artist_mbid, styleOf(row)]),
+    );
+    const own = styles.get(id);
+    const ranked = near
+      .map((artist) => ({ ...artist, style: likeness(own, styles.get(artist.id)) }))
+      .sort((a, b) => b.style * Math.sqrt(b.together) - a.style * Math.sqrt(a.together));
+    const alike = ranked.filter((artist) => artist.style >= SAME_STYLE);
+    // Small and local artists often have no style noted. Shared listeners are then all there is.
+    return own?.size ? alike.slice(0, RELATED) : near.slice(0, RELATED);
+  }
+  /** Songs that people play around the artist of this song. */
+  async similar(artist: string, title: string): Promise<CatalogSong[]> {
+    const id = await this.artistOf(artist, title);
+    if (!id) return [];
+    const near = await this.around(id);
+    if (!near.length) return [];
+    const answer = object(
+      await this.read(
+        this.url(LISTENBRAINZ, `lb-radio/artist/${id}`, {
+          mode: 'easy',
+          max_similar_artists: String(SIMILAR_ARTISTS),
+          max_recordings_per_artist: '10',
+          pop_begin: '90',
+          pop_end: '100',
+        }),
+      ),
+    );
+    const picks = near.map((artist) =>
+      rows(answer[artist.id])
+        .filter((song) => mbid(song.recording_mbid))
+        .sort((a, b) => Number(b.total_listen_count) - Number(a.total_listen_count))
+        .slice(0, SONGS_PER_ARTIST)
+        .map((song) => String(song.recording_mbid)),
+    );
+    // One song by everybody before the second by anybody.
+    const ids = Array.from({ length: SONGS_PER_ARTIST }, (_, index) =>
+      picks.flatMap((songs) => songs[index] ?? []),
+    )
+      .flat()
+      .slice(0, SIMILAR_ARTISTS);
+    if (!ids.length) return [];
+    const details = await this.recordings(ids);
+    return ids.flatMap((recording) => {
+      const item = object(details[recording]),
+        song = object(item.recording),
+        credit = object(item.artist);
+      const title = text(song.name),
+        name = text(credit.name);
+      if (!title || !name) return [];
+      const artists = rows(credit.artists).map((member) => text(member.name));
+      return [
+        {
+          title,
+          artist: name,
+          ...(artists.length > 1 && artists.every(Boolean) ? { artists } : {}),
+          duration: seconds(song.length),
+        },
+      ];
+    });
+  }
+  private async recordings(ids: string[]) {
+    return object(
+      await this.read(
+        this.url(LISTENBRAINZ, 'metadata/recording/', {
+          inc: 'artist',
+          recording_mbids: ids.join(','),
+        }),
+      ),
+    );
+  }
+  async related(name: string): Promise<{ artist: string; related: string[] } | null> {
+    const found = await this.artistNamed(name);
+    if (!found) return null;
+    return { artist: found.name, related: (await this.around(found.id)).map((near) => near.name) };
+  }
+}

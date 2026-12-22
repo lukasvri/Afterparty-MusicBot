@@ -1,4 +1,4 @@
-import type { Track } from './types.ts';
+import { onYouTube, type Track } from './types.ts';
 import { readYouTubePage } from './youtube-page.ts';
 
 export type ContentDisclosure = 'disclosed' | 'not-observed' | 'unknown';
@@ -108,7 +108,7 @@ export class YouTubeContent {
     this.now = now;
   }
   check: RadioContentVerifier = async (track) => {
-    if (track.source === 'soundcloud') return 'not-observed';
+    if (!onYouTube(track)) return 'not-observed';
     if (!/^[A-Za-z0-9_-]{11}$/.test(track.id)) return 'unknown';
     const cached = this.cached.get(track.id);
     if (cached && this.now() - cached.at < (cached.value === 'disclosed' ? 86400000 : 3600000))

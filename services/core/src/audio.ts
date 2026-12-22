@@ -404,7 +404,7 @@ export class Mixer extends Readable {
       prepared.track.entryId !== track.entryId ||
       prepared.track.id !== track.id ||
       (prepared.track.source ?? 'youtube') !== (track.source ?? 'youtube') ||
-      (track.source === 'soundcloud' && prepared.track.url !== track.url) ||
+      prepared.track.url !== track.url ||
       (prepared.track.offset ?? 0) !== (track.offset ?? 0)
     )
       return;

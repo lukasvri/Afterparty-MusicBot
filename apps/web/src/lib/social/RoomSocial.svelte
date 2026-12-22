@@ -10,7 +10,7 @@
     mode = $derived(room.mode),
     guildId = $derived(room.guildId),
     playbackKey = $derived(room.playbackKey);
-  const eligible = $derived(Boolean(room.current) && room.current?.source !== 'soundcloud');
+  const eligible = $derived(Boolean(room.current) && (room.current?.source ?? 'youtube') === 'youtube');
   let open = $state(false),
     selected = $state('reactions'),
     text = $state(''),

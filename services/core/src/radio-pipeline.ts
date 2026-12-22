@@ -1,6 +1,6 @@
 import type { CatalogSong } from './matching.ts';
 import { normalized, scoreMatch } from './matching.ts';
-import { NoMatchError, type PublicTrack, type Track } from './types.ts';
+import { NoMatchError, onYouTube, type PublicTrack, type Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
 import { isRadioSet } from './concert-radio.ts';
@@ -134,7 +134,7 @@ async function uploaderArtistSeed(
 ): Promise<Track | null> {
   const channel = seed.artist.replace(/\s*official$/i, '').trim();
   if (
-    seed.source === 'soundcloud' ||
+    !onYouTube(seed) ||
     !channel ||
     /\s[-–—|]\s|:\s/.test(seed.title) ||
     uploaderOnly.test(channel)

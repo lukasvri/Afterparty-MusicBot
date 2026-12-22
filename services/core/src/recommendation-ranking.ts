@@ -8,11 +8,12 @@ import {
   radioTitle,
 } from './radio.ts';
 import type { PublicTrack, Track } from './types.ts';
+import { audiusUrl } from './audius.ts';
 import { metadataAiGenerated } from './music-content.ts';
 
 type Candidate = { track: Track; related: boolean; index: number; themeMatch?: boolean };
 export type FavoriteRecording =
-  { source: 'youtube'; id: string } | { source: 'soundcloud'; url: string };
+  { source: 'youtube'; id: string } | { source: 'soundcloud' | 'audius'; url: string };
 /** Resolve only recognized identities locally. Favorite search text is never fetched or treated as an identity. */
 export function favoriteRecording(query: unknown): FavoriteRecording | null {
   if (typeof query !== 'string' || query.length > 2000 || /[\p{Cc}\p{Cf}]/u.test(query))
@@ -47,6 +48,8 @@ export function favoriteRecording(query: unknown): FavoriteRecording | null {
       source: 'soundcloud',
       url: `https://soundcloud.com${url.pathname.replace(/\/$/, '')}`,
     };
+  if (audiusUrl(query) && /^\/[^/]+\/[^/]+\/?$/.test(url.pathname))
+    return { source: 'audius', url: `https://audius.co${url.pathname.replace(/\/$/, '')}` };
   return null;
 }
 const text = (value: unknown, maximum: number): value is string =>
@@ -124,21 +127,23 @@ export function createRecommendationRanking(
       if (recording?.source === 'youtube' && /^[\w-]{11}$/.test(recording.id))
         return [`youtube:${recording.id}`];
       const canonical =
-        recording?.source === 'soundcloud' ? favoriteRecording(recording.url) : null;
-      return canonical?.source === 'soundcloud' ? [`soundcloud:${canonical.url}`] : [];
+        recording && recording.source !== 'youtube' ? favoriteRecording(recording.url) : null;
+      return canonical && canonical.source !== 'youtube'
+        ? [`${canonical.source}:${canonical.url}`]
+        : [];
     }),
   );
   const favoriteTrack = (track: Track) => {
     const identity =
       (track.source ?? 'youtube') === 'youtube'
         ? `youtube:${track.id}`
-        : track.source === 'soundcloud'
-          ? favoriteRecording(track.url)
-          : null;
+        : favoriteRecording(track.url);
     return (
       (typeof identity === 'string'
         ? identities.has(identity)
-        : identity?.source === 'soundcloud' && identities.has(`soundcloud:${identity.url}`)) ||
+        : identity !== null &&
+          identity.source !== 'youtube' &&
+          identities.has(`${identity.source}:${identity.url}`)) ||
       favorite(radioArtist(track), radioTitle(track))
     );
   };

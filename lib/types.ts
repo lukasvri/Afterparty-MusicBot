@@ -10,7 +10,7 @@ export type Video = {
   live: boolean;
   embeddable: boolean;
   concert?: boolean;
-  source?: "youtube" | "soundcloud";
+  source?: "youtube" | "soundcloud" | "audius";
   url?: string;
   genres?: string[];
   music?: boolean;

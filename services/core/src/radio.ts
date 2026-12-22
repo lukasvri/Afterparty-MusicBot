@@ -1,6 +1,6 @@
 import { isRadioSet } from './concert-radio.ts';
 import type { CatalogSong } from './matching.ts';
-import type { PublicTrack, Track } from './types.ts';
+import { onYouTube, type PublicTrack, type Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 
 const normalize = (s: string) =>
@@ -176,7 +176,7 @@ export function radioArtist(track: RadioTrack) {
       ? prefix
       : officialArtist.test(track.artist) && !publisherArtist.test(channel)
         ? channel
-        : track.source === 'soundcloud'
+        : !onYouTube(track)
           ? track.artist
           : '');
   if (!track.catalog?.artist && publisherArtist.test(artist.trim())) return '';
