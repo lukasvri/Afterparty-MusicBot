@@ -32,7 +32,15 @@ import {
 import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deezer.ts';
 import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Recommendations } from './recommendations.ts';
-import { catalogTitle, scoreMatch, normalized, mapLimited, type CatalogSong } from './matching.ts';
+import {
+  catalogTitle,
+  scoreMatch,
+  scoreRadioEdit,
+  preferMatch,
+  normalized,
+  mapLimited,
+  type CatalogSong,
+} from './matching.ts';
 export { normalized, scoreMatch } from './matching.ts';
 import { selectRadio, type RadioCatalog } from './radio-pipeline.ts';
 import { favoriteRecording } from './recommendation-ranking.ts';
@@ -170,6 +178,11 @@ export type PlaylistImportResult = {
   total?: number;
   skipped: number;
   limited: boolean;
+};
+/** What is known about a long list before all of it is matched. */
+export type ListProgress = {
+  first?: (track: Track) => void;
+  skipped?: ((count: number) => void) | undefined;
 };
 type SearchResult = {
   tracks: Track[];
@@ -631,7 +644,7 @@ export class Providers {
     )
       throw new UserError('Invalid music search.');
     const key =
-        (musicOnly ? 'search:v7:' : MANUAL_MUSIC_SEARCH_CACHE_PREFIX) +
+        (musicOnly ? 'search:v8:music:' : MANUAL_MUSIC_SEARCH_CACHE_PREFIX) +
         JSON.stringify([query.trim().normalize('NFKC').toLowerCase(), count, musicOnly]),
       cached = this.store.get<{ at: number; tracks: Track[]; unverified?: boolean } | null>(
         key,
@@ -1052,6 +1065,7 @@ export class Providers {
     query: string,
     offerStartupSource?: (prime: () => void) => void,
     signal?: AbortSignal,
+    onList?: ListProgress,
   ): Promise<Track[]> {
     query = query.trim();
     if (!query || query.length > 2000) throw new UserError('Enter a search or a valid music link.');
@@ -1101,8 +1115,7 @@ export class Providers {
     }
     const spotify = spotifyRef(query);
     if (spotify) {
-      const items = await this.spotify(spotify.kind, spotify.id);
-      return mapLimited(items, 3, (item) => this.matchSong(item));
+      return this.matchList(await this.spotify(spotify.kind, spotify.id), onList);
     }
     const deezer = deezerRef(query),
       deezerSharing = deezerShareUrl(query);
@@ -1110,8 +1123,10 @@ export class Providers {
       if (!this.deezerMetadata)
         throw new UserError('Deezer link matching is not enabled for this installation.');
       const ref = deezer ?? (await expandDeezerLink(deezerSharing!));
-      const items = await loadDeezer(ref, Math.min(500, this.store.settings().playlistLimit));
-      return mapLimited(items, 3, (item) => this.matchSong(item));
+      return this.matchList(
+        await loadDeezer(ref, Math.min(500, this.store.settings().playlistLimit)),
+        onList,
+      );
     }
     if (soundcloudUrl(query) || /^sc(?:search)?:/i.test(query))
       return resolveSoundcloud(query, this.store.settings().playlistLimit, (args) =>
@@ -1318,7 +1333,7 @@ export class Providers {
       mix: (original, eligible) => this.youtubeMix(original, eligible),
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
-      match: (song) => this.matchSong(song, true),
+      match: (song) => this.matchSong(song, 'radio'),
       unplayableSongs:
         this.unplayableSongs.size > 2000
           ? (this.unplayableSongs.clear(), this.unplayableSongs)
@@ -1338,8 +1353,28 @@ export class Providers {
         }),
     };
   }
+  /** One song without an upload does not take the rest of its list along. */
+  private async matchList(items: CatalogSong[], onList?: ListProgress): Promise<Track[]> {
+    // One song may ask the result page, which costs no daily search. A long list may not.
+    if (items.length === 1) return [await this.matchSong(items[0], 'link')];
+    let failure: unknown;
+    const found = await mapLimited(items, 3, async (item) => {
+      try {
+        const track = await this.matchSong(item);
+        if (item === items[0]) onList?.first?.(track);
+        return track;
+      } catch (error) {
+        failure ??= error;
+      }
+    });
+    const tracks = found.filter((track) => track !== undefined);
+    if (!tracks.length && failure) throw failure;
+    if (tracks.length < items.length) onList?.skipped?.(items.length - tracks.length);
+    return tracks;
+  }
   /** Radio only takes uploads that also pass its own recording check. */
-  async matchSong(input: CatalogSong, forRadio = false): Promise<Track> {
+  async matchSong(input: CatalogSong, use: 'list' | 'link' | 'radio' = 'list'): Promise<Track> {
+    const forRadio = use === 'radio';
     let song = input;
     if (input.id && !input.isrc) {
       try {
@@ -1349,16 +1384,14 @@ export class Providers {
       }
     }
     const key =
-      (forRadio ? 'radio-match:v1:' : 'match:v2:') +
+      (forRadio ? 'radio-match:v2:' : 'match:v3:') +
       JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
+    const score = (track: Track) =>
+      scoreMatch(song, track) || (forRadio ? 0 : scoreRadioEdit(song, track));
     const cached = this.store.get<{ at: number; track: Track } | null>(key, null);
     if (cached && Date.now() - cached.at < 7 * 86400000) {
       const fresh = (await this.video([cached.track.id]))[0];
-      if (
-        fresh &&
-        scoreMatch(song, fresh) >= 0.85 &&
-        (!forRadio || uploadMatchesCatalog(song, fresh))
-      )
+      if (fresh && score(fresh) >= 0.85 && (!forRadio || uploadMatchesCatalog(song, fresh)))
         return {
           ...fresh,
           catalog: matchedCatalog(song, fresh, cached.track),
@@ -1367,17 +1400,25 @@ export class Providers {
     }
     const best = (tracks: Track[]) =>
       tracks
-        .map((track) => ({ track, score: scoreMatch(song, track) }))
+        .map((track) => ({ track, score: score(track), named: scoreMatch(song, track) > 0 }))
         .filter(
           (item) => item.score >= 0.85 && (!forRadio || uploadMatchesCatalog(song, item.track)),
         )
-        .sort((a, b) => b.score - a.score);
+        .map((item) => ({ ...item, prefer: preferMatch(song, item.track) }))
+        .sort(
+          (a, b) =>
+            a.prefer.ai - b.prefer.ai ||
+            Number(b.named) - Number(a.named) ||
+            b.prefer.own - a.prefer.own ||
+            a.prefer.extra - b.prefer.extra ||
+            b.score - a.score,
+        );
     let unverified = false;
     const onUnverified = () => {
       unverified = true;
     };
     // A playlist can hold hundreds of songs, far more than the result page should be asked for.
-    const pageUse = forRadio ? 'radio' : null;
+    const pageUse = forRadio ? 'radio' : use === 'link' ? 'search' : null;
     let candidates: Track[] = [];
     if (song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc))
       candidates = await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified, pageUse);

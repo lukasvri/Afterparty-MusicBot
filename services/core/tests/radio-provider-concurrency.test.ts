@@ -197,7 +197,7 @@ test('an expired search releases its metadata subscriber while a later search st
     gate.resolve();
     assert.equal((await survivor)[0].id, ids[1]);
     assert.equal(calls, 1);
-    assert.equal(store.get('search:v8:["first cold search",1,false]', null), null);
+    assert.equal(store.get('search:v9:["first cold search",1,false]', null), null);
   } finally {
     gate.resolve();
     context.mock.timers.reset();

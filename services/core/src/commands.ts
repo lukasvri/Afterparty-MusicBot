@@ -63,6 +63,8 @@ export class Commands {
       shuffle?: boolean;
       concert?: boolean;
       moderated?: boolean;
+      /** Songs in a list that no upload fits. */
+      onSkipped?: (count: number) => void;
     } = {},
   ) {
     const e = this.engine,
@@ -82,6 +84,8 @@ export class Commands {
     };
     if (startup) e.on('state', abortStopped);
     let prime: (() => void) | undefined;
+    let open!: (first?: Track) => void;
+    const opening = new Promise<Track | undefined>((resolve) => (open = resolve));
     const found = e.providers
       .resolve(
         query,
@@ -91,7 +95,9 @@ export class Commands {
             }
           : undefined,
         startup?.signal,
+        { first: open, skipped: options.onSkipped },
       )
+      .finally(() => open())
       .then(
         (tracks) => ({ tracks }),
         (error) => ({ error }),
@@ -100,13 +106,28 @@ export class Commands {
     const result = this.enqueueTail
       .catch(() => {})
       .then(async () => {
-        const outcome = await found;
-        if ('error' in outcome) throw outcome.error;
-        const tracks = outcome.tracks.map((t) => ({
+        const own = (t: Track): Track => ({
           ...t,
           requestedBy: author,
           concert: options.concert === true,
-        }));
+        });
+        // Matching a long list takes a while. Its first song can already play meanwhile.
+        const first = await opening;
+        let started = false;
+        if (
+          first &&
+          !options.shuffle &&
+          !options.moderated &&
+          !options.concert &&
+          epoch === e.queueGeneration &&
+          e.connected &&
+          !e.current &&
+          !e.queue.length
+        )
+          started = e.enqueue([own(first)]) > 0;
+        const outcome = await found;
+        if ('error' in outcome) throw outcome.error;
+        const tracks = outcome.tracks.slice(started ? 1 : 0).map(own);
         const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
         if (start && !tracks[0].live && start < tracks[0].duration) tracks[0].offset = start;
         if (
@@ -123,10 +144,16 @@ export class Commands {
             const j = Math.floor(Math.random() * (i + 1));
             [tracks[i], tracks[j]] = [tracks[j], tracks[i]];
           }
-        const count =
-          options.moderated && this.concertQueue.request(tracks)
-            ? tracks.length
-            : e.enqueue(tracks, options.next, options.immediate, prime);
+        let count: number;
+        if (started) {
+          // Every other song can be the first one again, under another link.
+          const others = tracks.filter((t) => t.id !== first!.id);
+          count = 1 + (others.length ? e.enqueue(others) : 0);
+        } else
+          count =
+            options.moderated && this.concertQueue.request(tracks)
+              ? tracks.length
+              : e.enqueue(tracks, options.next, options.immediate, prime);
         this.note(
           options.concert ? 'Added a concert to Discord and Afterparty' : 'Added music to Discord',
         );

@@ -1,8 +1,8 @@
-import { normalized } from './matching.ts';
+import { channelName, normalized } from './matching.ts';
 
 export const MUSIC_SEARCH_CACHE_MS = 3600000;
 export const EMPTY_MUSIC_SEARCH_CACHE_MS = 60000;
-export const MANUAL_MUSIC_SEARCH_CACHE_PREFIX = 'search:v8:';
+export const MANUAL_MUSIC_SEARCH_CACHE_PREFIX = 'search:v9:';
 
 type SearchRecording = {
   id: string;
@@ -34,24 +34,46 @@ const formats = [
   /\bfull album\b/,
   /\b(?:full|dj) set\b/,
 ];
-const bracket = /\s*[[(][^\])]*[\])]/g;
-const uploadNote = /\b(?:official|lyrics?|hd|hq|4k|remaster(?:ed)?|visuali[sz]er)\b/;
-const channelSuffix = /(?:topic|vevo|official|music)$/;
-/** A channel name without Topic, VEVO, Official or Music suffixes, spaces removed. */
-function channelName(value: string) {
-  let name = compact(value);
-  for (let previous = ''; name !== previous;) {
-    previous = name;
-    name = name.replace(channelSuffix, '');
+// Versions that a person names when they want them. Kept apart so the last format stays the set.
+const variants = [
+  /\bextended\b/,
+  /\b(?:bootleg|hardstyle|phonk)\b/,
+  /\b(?:acoustic|akustisk|unplugged)\b/,
+  /\b(?:parody|parodi|choreography|teaser|trailer)\b/,
+  /\bgreatest hits\b|\bbest (?:of|songs)\b|\bmix 20\d\d\b/,
+];
+/** One wrong, missing, extra or swapped letter in a longer word is a typing mistake. */
+function nearWord(word: string, others: Set<string>) {
+  if (word.length < 5) return false;
+  for (const other of others) {
+    if (other[0] !== word[0] || other.length < 5 || Math.abs(other.length - word.length) > 1)
+      continue;
+    let start = 0;
+    while (start < word.length && word[start] === other[start]) start++;
+    let end = 0;
+    while (
+      end < Math.min(word.length, other.length) - start &&
+      word.at(-1 - end) === other.at(-1 - end)
+    )
+      end++;
+    const a = word.slice(start, word.length - end),
+      b = other.slice(start, other.length - end);
+    if (a.length <= 1 && b.length <= 1) return true;
+    if (a.length === 2 && b.length === 2 && a[0] === b[1] && a[1] === b[0]) return true;
   }
-  return name;
+  return false;
 }
+const connectors = new Set(['ft', 'feat', 'featuring', 'and', 'x', 'by', 'og']);
+const trailingNote = /(?:\s+(?:official|audio|video|music video|lyrics?))+$/;
+const bracket = /\s*[[(][^\])]*[\])]/g;
+const uploadNote =
+  /\b(?:official|offisiell|audio|video|musikkvideo|lyrics?|hd|hq|4k|remaster(?:ed)?|visuali[sz]er)\b/;
 const compact = (value: string) => normalized(value).replace(/ /g, '');
 const spokenIntent = /\b(?:tutorial|reaction|interview|podcast)\b/;
 const syntheticIntent = /\b(?:ai|suno|udio|synthetic)\b/;
 // Festival, club-stream and live-set words: the person wants a whole performance.
 const concertIntent =
-  /\b(?:tomorrowland|ultra|edc|creamfields|rai|festival|concert|set|mainstage|main stage|b2b|boiler room|cercle|coachella|lollapalooza|awakenings|defqon|untold|parookaville|sphere|burning man|ushuaia|essential mix|mixmag|afterlife|konsert)\b/;
+  /\b(?:tomorrowland|ultra|edc|creamfields|rai|festival|concert|(?:live|dj|full) set|set (?:at|from|live)|set$|mainstage|main stage|b2b|boiler room|cercle|coachella|lollapalooza|awakenings|defqon|untold|parookaville|sphere|burning man|ushuaia|essential mix|mixmag|afterlife|konsert)\b/;
 const SET_SECONDS = 20 * 60;
 
 /** Rank the existing bounded result pool, without changing the provider query or making lookups. */
@@ -60,8 +82,23 @@ export function rankMusicSearch<T extends SearchRecording>(
   tracks: readonly T[],
 ): T[] {
   // Negative provider terms are exclusions, never desired recording words.
-  const wanted = normalized(query.slice(0, 2000).replace(/(?:^|\s)-(?:(?:"[^"]*")|\S+)/g, ' '));
-  const words = [...new Set(wanted.split(' ').filter(Boolean))];
+  const asked = normalized(query.slice(0, 2000).replace(/(?:^|\s)-(?:(?:"[^"]*")|\S+)/g, ' '));
+  const wanted = asked.replace(trailingNote, '') || asked;
+  const allWords = [...new Set(wanted.split(' ').filter(Boolean))];
+  const named = allWords.filter((word) => !connectors.has(word));
+  const words = named.length ? named : allWords;
+  const wordSet = new Set(words),
+    pairs = new Set(words.slice(1).map((word, i) => words[i] + word));
+  const requestedVariants = variants.map((variant) => variant.test(wanted));
+  // Two or more songs credited to exactly these words: an artist was asked for, not a title.
+  const artistOnly =
+    tracks.slice(0, 50).filter((track) => {
+      const credit = /\s+[-–—]\s+/.exec(track.title);
+      return (
+        (credit && normalized(track.title.slice(0, credit.index)) === wanted) ||
+        normalized(track.artist.replace(/\s*-\s*Topic$/i, '')) === wanted
+      );
+    }).length > 1;
   // A title word such as "Live Forever" is not a performance request. A
   // trailing qualifier or an explicit venue/version context expresses intent.
   const requestedFormats = formats.map((format, i) =>
@@ -69,6 +106,7 @@ export function rankMusicSearch<T extends SearchRecording>(
       ? /\blive(?:$|\s+(?:at|from|in|on|version|performance|session|set|lounge)\b)/.test(wanted)
       : format.test(wanted),
   );
+  const namedFormats = [...requestedFormats];
   const concert = concertIntent.test(wanted);
   if (concert) {
     requestedFormats[0] = true;
@@ -86,7 +124,13 @@ export function rankMusicSearch<T extends SearchRecording>(
       const artist = normalized(rawArtist.replace(/(?:\s*-\s*Topic|VEVO)$/i, ''));
       const label = `${title} ${artist}`;
       const availableWords = new Set(label.split(' '));
-      const coverage = words.filter((word) => availableWords.has(word)).length;
+      const covers = (word: string) => availableWords.has(word) || nearWord(word, availableWords);
+      const coverage = words.filter(
+        (word, i) =>
+          covers(word) ||
+          (i > 0 && availableWords.has(words[i - 1] + word)) ||
+          (i + 1 < words.length && availableWords.has(word + words[i + 1])),
+      ).length;
       // Upload notes such as (Official Video Remastered) or [HD] are not title words,
       // but a note that names a version, such as (Official Remix), still counts.
       const cleanRaw = rawTitle.replace(bracket, (note) => {
@@ -102,18 +146,6 @@ export function rankMusicSearch<T extends SearchRecording>(
         credit && !formats.some((format) => format.test(credited))
           ? normalized(cleanRaw.slice(credit.index + credit[0].length))
           : '';
-      const exact = Number(
-        Boolean(wanted) &&
-          (cleanTitle === wanted ||
-            songTitle === wanted ||
-            cleanTitle === `${artist} ${wanted}` ||
-            wanted === `${artist} ${cleanTitle}`),
-      );
-      // The credited lead artist's own channel, such as EminemMusic or Queen Official.
-      const lead = credit
-        ? compact(cleanRaw.slice(0, credit.index).split(/,|&|\bx\b|\bfeat/i)[0])
-        : '';
-      const ownChannel = Boolean(lead) && channelName(rawArtist) === lead;
       const observedFormats = formats.map((format, i) =>
         i === 0
           ? track.live ||
@@ -121,9 +153,55 @@ export function rankMusicSearch<T extends SearchRecording>(
             /[[(][^\])]*\blive\b/i.test(rawTitle)
           : format.test(title),
       );
+      // Guest credits and label text after "|" do not change which song it is.
+      const featured = /[[(]?\b(?:feat(?:uring)?|ft)\b\.?[^\])|]*[\])]?/gi;
+      const guests = normalized((cleanRaw.match(featured) ?? []).join(' '));
+      const songOnly =
+        songTitle || !credit
+          ? normalized(
+              cleanRaw
+                .slice(songTitle ? credit!.index + credit![0].length : 0)
+                .split('|')[0]
+                .replace(featured, ' '),
+            )
+          : '';
+      const songWords = songOnly.split(' ').filter((word) => word && !connectors.has(word));
+      const nameWords = new Set(
+        `${songOnly} ${songTitle ? credited : ''} ${artist} ${guests}`.split(' '),
+      );
+      const compactArtist = channelName(rawArtist);
+      // The same words in another order, "levels avicii", name the same recording.
+      const sameSong =
+        songWords.length > 0 &&
+        namedFormats.every((named, i) => !named || observedFormats[i]) &&
+        songWords.every(
+          (word) => nearWord(word, wordSet) || wordSet.has(word) || pairs.has(word),
+        ) &&
+        words.every(
+          (word, i) =>
+            nameWords.has(word) ||
+            nearWord(word, nameWords) ||
+            compactArtist.includes(word) ||
+            nameWords.has(words[i - 1] + word) ||
+            nameWords.has(word + words[i + 1]),
+        );
+      const exact = Number(
+        Boolean(wanted) &&
+          !artistOnly &&
+          (cleanTitle === wanted ||
+            songTitle === wanted ||
+            cleanTitle === `${artist} ${wanted}` ||
+            wanted === `${artist} ${cleanTitle}` ||
+            sameSong),
+      );
+      // The credited lead artist's own channel, such as EminemMusic or Queen Official.
+      const lead = credit
+        ? compact(cleanRaw.slice(0, credit.index).split(/,|&|\bx\b|\bfeat/i)[0])
+        : '';
+      const ownChannel = Boolean(lead) && channelName(rawArtist) === lead;
       const unwantedFormats = observedFormats.reduce(
         (count, observed, i) => count + Number(!requestedFormats[i] && observed),
-        0,
+        variants.filter((variant, i) => !requestedVariants[i] && variant.test(title)).length,
       );
       const requested = observedFormats.reduce(
         (count, observed, i) => count + Number(requestedFormats[i] && observed),
@@ -160,8 +238,8 @@ export function rankMusicSearch<T extends SearchRecording>(
     .sort(
       (a, b) =>
         b.coverage - a.coverage ||
-        b.exact - a.exact ||
         a.unsuitable - b.unsuitable ||
+        b.exact - a.exact ||
         b.fullSet - a.fullSet ||
         b.requested - a.requested ||
         a.unwantedFormats - b.unwantedFormats ||

@@ -385,7 +385,10 @@ export class Engine extends EventEmitter {
     if (!fresh.length) throw new UserError('This song is already in the queue.');
     if (queued.length + fresh.length > this.settings.playlistLimit)
       throw new UserError('The queue is full.');
-    this.queue = next ? [...fresh, ...queued] : [...queued, ...fresh];
+    // Radio only fills silence, so what somebody asks for comes before it.
+    this.queue = next
+      ? [...fresh, ...queued]
+      : [...queued.filter((t) => !t.radio), ...fresh, ...queued.filter((t) => t.radio)];
     this.lastAdded = fresh.length === 1 ? fresh[0] : null;
     this.cleared = [];
     this.mixer?.invalidateNext();
