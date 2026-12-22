@@ -49,8 +49,8 @@ export function readLiveState(value: unknown): LiveState | null {
       Number.isFinite(video.duration) &&
       video.duration >= 0 &&
       typeof video.live === "boolean" &&
-      (video.source === "soundcloud"
-        ? typeof video.url === "string" && video.url.startsWith("https://soundcloud.com/")
+      (video.source === "soundcloud" || video.source === "audius"
+        ? typeof video.url === "string" && video.url.startsWith(`https://${video.source === "audius" ? "audius.co" : "soundcloud.com"}/`)
         : /^[\w-]{11}$/.test(video.id)),
     );
   if (!valid(state.current) || state.queue.some((video) => !video || !valid(video)))

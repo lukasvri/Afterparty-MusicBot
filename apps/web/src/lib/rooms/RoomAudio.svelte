@@ -953,7 +953,7 @@
             const watchUrl =
               (code === 101 || code === 150) &&
               track &&
-              track.source !== 'soundcloud' &&
+              (track.source ?? 'youtube') === 'youtube' &&
               /^[A-Za-z0-9_-]{11}$/.test(track.id)
                 ? `https://www.youtube.com/watch?v=${track.id}`
                 : null;

@@ -14,6 +14,7 @@
   import Icon from '#lib/ui/Icon.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
@@ -459,6 +460,11 @@
               </ol>
             </section>
           {/if}
+          {#if tvLayout}{#key room.code}<ReactionBar
+                {room}
+                subscribe={client?.onReaction}
+                tv
+              />{/key}{/if}
         </div>
         {#snippet roomControls()}
           <section class="room-settings" aria-labelledby="settings-title">
@@ -497,6 +503,18 @@
                     });
                   }}
                 /> Approve guest requests
+              </label>
+              <label class="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={room.voteOrder === true}
+                  disabled={view.busy || view.connection !== 'connected'}
+                  onchange={(event) => {
+                    void client?.action('vote-order', {
+                      enabled: event.currentTarget.checked,
+                    });
+                  }}
+                /> Play the songs with most votes first
               </label>
               {#if room.isOwner}<label class="checkbox-label">
                   <input
@@ -667,7 +685,8 @@
                     {#if !room.isHost}<p class="permission-note">
                         The host controls playback. Everyone can add to the queue.
                       </p>{/if}
-                  </div>{/if}
+                  </div>
+                  {#if !tvLayout}<ReactionBar {room} subscribe={client?.onReaction} />{/if}{/if}
               {/snippet}
               {#key room.code}<RoomAudio
                   bind:this={player}

@@ -352,7 +352,7 @@ test('the catalog canonicalizes bounded metadata and deduplicates artist/title i
       { title: 'Morning', artist: 'Beryl', duration: 200 },
     ]);
     assert.equal(calls, 1);
-    const cacheKey = 'radio-catalog:v4:' + JSON.stringify(['similar', 'Aster', 'Opening']);
+    const cacheKey = 'radio-catalog:v5:' + JSON.stringify(['similar', 'Aster', 'Opening']);
     store.set(cacheKey, {
       at: Date.now(),
       songs: [{ ...song('Beryl', 'Cached'), nested: { token: 'private' } }],

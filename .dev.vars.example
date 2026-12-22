@@ -5,6 +5,8 @@ GUTTA_CORE_PUBLIC_URL=https://core.example.com
 # GUTTA_CORE_BRIDGE_MODE=legacy
 GUTTA_CORE_SITE_ORIGIN=https://afterparty.example.com
 YOUTUBE_API_KEY=
+# Optional: client ID (public) of a Spotify app with the redirect URI <origin>/spotify.
+SPOTIFY_CONNECT_CLIENT_ID=
 # Optional owner-password fallback. Store a PBKDF2 hash, never a plaintext password.
 ADMIN_PASSWORD_HASH=
 # Optional private HTTPS updater link, shown only during owner-password sessions.

@@ -109,7 +109,7 @@ for (const width of [1440, 390])
         if (body.action === 'read') return route.fulfill({ json: { social, canManage: true } });
         writes.push(body);
         assert.equal(body.token, 'synthetic.scoped-grant');
-        assert.equal(body.revision, social.revision);
+        if (body.action !== 'reaction') assert.equal(body.revision, social.revision);
         if (body.action === 'reaction')
           social.reactions.push({
             id: String(body.eventId),
@@ -144,12 +144,26 @@ for (const width of [1440, 390])
       });
       assert.equal(await games.getAttribute('href'), `/games?room=${code}`);
       assert.equal(await page.getByRole('link', { name: 'Play Guess the Song' }).count(), 0);
-      assert.equal(joins, 0, 'closed extras must not request a grant');
-      const section = page.getByRole('region', { name: 'Concert extras' });
-      await section.getByRole('button', { name: 'Open extras' }).click();
-      await section.getByRole('button', { name: 'Fire', exact: true }).click();
-      await section.getByRole('status').filter({ hasText: 'Reaction sent.' }).waitFor();
-      await section.getByRole('button', { name: 'Shared moments', exact: true }).click();
+      assert.equal(joins, 0, 'listening alone must not request a grant');
+      const bar = page.getByRole('region', { name: 'Reactions' });
+      const accepted = page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/social') &&
+          response.request().postDataJSON().action === 'reaction',
+      );
+      await bar.getByRole('button', { name: 'Fire', exact: true }).click();
+      const floating = bar.locator('.stage span');
+      await floating.waitFor();
+      assert.equal((await accepted).status(), 200);
+      assert.equal(await floating.count(), 1, 'a press shows once');
+      // YouTube's player must never be covered.
+      const [stage, video] = await Promise.all([
+        bar.locator('.stage').boundingBox(),
+        page.locator('.audio-stage').boundingBox(),
+      ]);
+      assert(stage && video && stage.y >= video.y + video.height);
+      const section = page.getByRole('region', { name: 'Shared moments' });
+      await section.getByRole('button', { name: 'Open moments' }).click();
       await section.getByLabel('What made this moment?').fill('The synthetic chorus');
       await section.getByRole('button', { name: 'Save this moment' }).click();
       const moment = section.getByRole('link', { name: /The synthetic chorus/ });
@@ -160,7 +174,7 @@ for (const width of [1440, 390])
       );
       assert.equal(await section.getByRole('button', { name: 'Concert bingo' }).count(), 0);
       await page.waitForTimeout(1200);
-      assert.equal(joins, 1, 'polling the same playback must not recreate grants');
+      assert.equal(joins, 2, 'the bar and the panel each join once, and polling never again');
       assert.deepEqual(
         writes.map((write) => write.action),
         ['reaction', 'highlight'],
@@ -168,8 +182,8 @@ for (const width of [1440, 390])
       assert.equal(new Set(writes.map((write) => write.eventId)).size, 2);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       assert.deepEqual(errors, []);
-      await section.getByRole('button', { name: 'Close extras' }).click();
-      assert.equal(await section.getByRole('button', { name: 'Fire', exact: true }).count(), 0);
+      await section.getByRole('button', { name: 'Close moments' }).click();
+      assert.equal(await section.getByLabel('What made this moment?').count(), 0);
     } finally {
       await browser.close();
     }

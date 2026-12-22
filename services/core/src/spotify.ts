@@ -1,11 +1,15 @@
 import { UserError } from './types.ts';
-import type { CatalogSong } from './matching.ts';
+import { catalogTitle, normalized, type CatalogSong } from './matching.ts';
+const DEFAULT_PAUSE_SECONDS = 30;
+const MAX_PAUSE_SECONDS = 24 * 3600;
+const LIST_CACHE_MS = 5 * 60_000;
+const LIST_CACHE_SIZE = 20;
 type SpotifySong = {
   id?: string;
   name?: string;
   is_local?: boolean;
   type?: string;
-  artists?: { name: string }[];
+  artists?: { id?: string; name: string }[];
   external_ids?: { isrc?: string };
   duration_ms?: number;
 };
@@ -35,13 +39,13 @@ type EmbedData = {
   };
 };
 export function spotifyRef(query: string): { kind: string; id: string } | null {
-  const uri = query.match(/^spotify:(track|album|playlist):([A-Za-z0-9]{22})$/);
+  const uri = query.match(/^spotify:(track|album|playlist|artist):([A-Za-z0-9]{22})$/);
   if (uri) return { kind: uri[1], id: uri[2] };
   try {
     const u = new URL(query);
     if (u.protocol !== 'https:' || u.hostname !== 'open.spotify.com') return null;
     const m = u.pathname.match(
-      /^\/(?:intl-[a-z-]+\/)?(track|album|playlist)\/([A-Za-z0-9]{22})\/?$/,
+      /^\/(?:intl-[a-z-]+\/)?(track|album|playlist|artist)\/([A-Za-z0-9]{22})\/?$/,
     );
     return m ? { kind: m[1], id: m[2] } : null;
   } catch {
@@ -69,6 +73,8 @@ function catalog(t: SpotifySong | null | undefined): CatalogSong | null {
 }
 export class SpotifyCatalog {
   token = { value: '', until: 0 };
+  private pausedUntil = 0;
+  private readonly lists = new Map<string, { at: number; list: SpotifyLoadSummary }>();
   private refreshing: Promise<string> | null = null;
   private id: string;
   private secret: string;
@@ -106,6 +112,7 @@ export class SpotifyCatalog {
       throw new UserError('Invalid Spotify page.');
     for (let attempt = 0; attempt < 2; attempt++) {
       signal?.throwIfAborted();
+      if (Date.now() < this.pausedUntil) throw this.paused();
       const token = await this.access();
       signal?.throwIfAborted();
       const r = await this.request(url, {
@@ -119,18 +126,60 @@ export class SpotifyCatalog {
         this.token.until = 0;
         continue;
       }
+      if (r.status === 429) {
+        // Spotify says how long. Asking again before that only makes the wait longer.
+        const wait = Number(r.headers.get('retry-after'));
+        this.pausedUntil =
+          Date.now() + 1000 * Math.min(MAX_PAUSE_SECONDS, wait > 0 ? wait : DEFAULT_PAUSE_SECONDS);
+        await r.body?.cancel().catch(() => {});
+        throw this.paused();
+      }
       if (!r.ok)
         throw new UserError(
-          r.status === 429
-            ? 'Spotify is busy. Try again shortly.'
-            : 'This Spotify playlist is private or unavailable.',
-          r.status === 429 ? 429 : 502,
+          r.status === 404 || r.status === 403
+            ? `This Spotify ${path.startsWith('playlists') ? 'playlist' : 'link'} is private or unavailable.`
+            : 'Spotify is unavailable. Try again later.',
+          502,
         );
       const value = (await r.json()) as T;
       signal?.throwIfAborted();
       return value;
     }
     throw new UserError('Spotify access has expired.', 502);
+  }
+  /** Everybody shares one allowance, so a long wait gets a time instead of "shortly". */
+  private paused() {
+    const minutes = Math.ceil((this.pausedUntil - Date.now()) / 60_000);
+    return new UserError(
+      minutes <= 1
+        ? 'Spotify is busy. Try again shortly.'
+        : minutes < 90
+          ? `Spotify takes no more requests from Afterparty right now. Try again in ${minutes} minutes.`
+          : `Spotify takes no more requests from Afterparty right now. Try again in ${Math.ceil(minutes / 60)} hours.`,
+      429,
+    );
+  }
+  /** What Spotify finds first for this artist. Its own top list is closed to new apps. */
+  private async artistSongs(id: string, limit: number, signal?: AbortSignal) {
+    const artist = await this.api<{ name?: string }>(`artists/${id}`, signal);
+    if (!artist.name) throw new UserError('This Spotify artist is unavailable.', 502);
+    const query = new URLSearchParams({
+      q: `artist:"${artist.name.replaceAll('"', ' ')}"`,
+      type: 'track',
+      limit: '10',
+    });
+    const found = await this.api<{ tracks?: { items?: SpotifySong[] } }>(`search?${query}`, signal);
+    const seen = new Set<string>();
+    const items = (found.tracks?.items ?? [])
+      .filter((song) => song?.artists?.some((credit) => credit.id === id))
+      .flatMap((song) => catalog(song) ?? [])
+      .filter((song) => {
+        const name = normalized(catalogTitle(song.title));
+        return !seen.has(name) && seen.add(name);
+      })
+      .slice(0, limit);
+    if (!items.length) throw new UserError('No songs found for this Spotify artist.');
+    return { items, skipped: 0, limited: false };
   }
   async apiLoad(kind: string, id: string, limit: number): Promise<CatalogSong[]> {
     return (await this.apiLoadWithSummary(kind, id, limit)).items;
@@ -150,6 +199,7 @@ export class SpotifyCatalog {
       if (!t) throw new UserError('This Spotify track cannot be played.');
       return { items: [t], total: 1, skipped: 0, limited: false };
     }
+    if (kind === 'artist') return this.artistSongs(id, limit, signal);
     let path: string | null =
       kind === 'playlist' ? `playlists/${id}/items?limit=50` : `albums/${id}/tracks?limit=50`;
     const tracks: CatalogSong[] = [];
@@ -207,11 +257,27 @@ export class SpotifyCatalog {
     signal?.throwIfAborted();
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000)
       throw new UserError('Invalid Spotify playlist limit.');
+    const key = `${kind}:${id}:${limit}`,
+      known = this.lists.get(key);
+    if (known && Date.now() - known.at < LIST_CACHE_MS) return structuredClone(known.list);
+    const list = await this.readList(kind, id, limit, signal);
+    this.lists.delete(key);
+    this.lists.set(key, { at: Date.now(), list: structuredClone(list) });
+    if (this.lists.size > LIST_CACHE_SIZE) this.lists.delete(this.lists.keys().next().value!);
+    return list;
+  }
+  private async readList(
+    kind: string,
+    id: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<SpotifyLoadSummary> {
     try {
       return await this.apiLoadWithSummary(kind, id, limit, signal);
     } catch (error) {
       signal?.throwIfAborted();
       if (error instanceof UserError && error.status === 429) throw error;
+      if (kind === 'artist') throw error;
       // Preserve the former public-embed fallback for public playlists unavailable to the app.
       const r = await this.request(`https://open.spotify.com/embed/${kind}/${id}`, {
         signal: signal

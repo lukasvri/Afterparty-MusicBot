@@ -10,7 +10,7 @@ export type Video = {
   live: boolean;
   embeddable: boolean;
   concert?: boolean;
-  source?: "youtube" | "soundcloud";
+  source?: "youtube" | "soundcloud" | "audius";
   url?: string;
   genres?: string[];
   music?: boolean;
@@ -37,6 +37,7 @@ export type Room = {
   commandReceipt?: import("../services/core/src/protocol.ts").RoomCommandReceipt;
   isOwner?: boolean;
   approvalRequired?: boolean;
+  voteOrder?: boolean;
   requests?: Video[];
   history?: Video[];
   voteCounts?: Record<string, number>;

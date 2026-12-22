@@ -32,6 +32,20 @@ type Options = {
 };
 const hostActions = new Set<SocialAction>(SOCIAL_HOST_ACTIONS);
 
+/** Who is asking: the browser's own random name, and the host key when there is one. */
+export function socialHeaders(storage: Pick<typeof browserStorage, 'get' | 'set'>, code: string) {
+  let visitor = storage.get('afterparty-visitor');
+  if (!visitor) {
+    visitor = crypto.randomUUID();
+    storage.set('afterparty-visitor', visitor);
+  }
+  const host = storage.get(`afterparty-host:${code}`);
+  return {
+    'Content-Type': 'application/json',
+    'X-Afterparty-Visitor': visitor,
+    ...(host ? { Authorization: `Bearer ${host}` } : {}),
+  };
+}
 /** Independent opt-in social channel. Reconnection reads authority and never replays events. */
 export function createRoomSocialClient(
   room: Pick<Room, 'code' | 'mode' | 'guildId' | 'playbackKey'>,
@@ -79,19 +93,7 @@ export function createRoomSocialClient(
     }
   };
   const active = (version: number) => alive && epoch === version && available();
-  const headers = () => {
-    let visitor = storage.get('afterparty-visitor');
-    if (!visitor) {
-      visitor = crypto.randomUUID();
-      storage.set('afterparty-visitor', visitor);
-    }
-    const host = storage.get(`afterparty-host:${room.code}`);
-    return {
-      'Content-Type': 'application/json',
-      'X-Afterparty-Visitor': visitor,
-      ...(host ? { Authorization: `Bearer ${host}` } : {}),
-    };
-  };
+  const headers = () => socialHeaders(storage, room.code);
   const invalidate = () => {
     epoch++;
     requestController?.abort();

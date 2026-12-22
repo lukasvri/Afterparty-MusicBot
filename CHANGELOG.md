@@ -4,13 +4,16 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
-## v3.0.0-alpha.7: Music games on the website
+## v3.0.0-alpha.7: Music games, more sources and livelier rooms
 
 2026-12-22
 
 - New game: Guess the Year. The songs play right on the Games page, in a YouTube player, and the closest year gets the most points. Share the room code and play with friends, without Discord or an account.
 - Play Guess the Song with real songs on the Games page. Sign in with Discord, join a voice channel and answer on the website while the bot plays the song. The scores are shared with everyone who plays in Discord.
-- The Guess the Song card in Discord links to the website when a game is over. This remains a preview release.
+- The Guess the Song card in Discord links to the website when a game is over.
+- React together: tap an emoji under the video and everyone sees it at once, in rooms, in concerts and on the TV. In new rooms, the songs with most votes play first.
+- Rooms react faster. Play, pause and next take a shorter way, and a new song waits only as long as the slowest device needs.
+- More music sources: Apple Music songs, albums and artists, Audius links and search with au:, and Spotify artist links. Radio finds related artists in open catalogs. This remains a preview release.
 
 ## v3.0.0-alpha.6: Festival sets, tighter sync and a radio that keeps going
 

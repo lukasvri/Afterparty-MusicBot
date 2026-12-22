@@ -39,6 +39,17 @@ const cleanText = (value: unknown, length: number) =>
   value.length <= length &&
   // eslint-disable-next-line no-control-regex -- Reject or strip control characters at the input boundary.
   !/[\u0000-\u001f\u007f]/.test(value);
+export type LiveReaction = SocialState['reactions'][number];
+export const validReaction = (reaction: unknown): reaction is LiveReaction => {
+  const value = reaction as LiveReaction | null;
+  return Boolean(
+    value &&
+    typeof value.id === 'string' &&
+    value.id.length <= 128 &&
+    SOCIAL_REACTIONS.some((emoji) => emoji === value.emoji) &&
+    Number.isFinite(value.at),
+  );
+};
 export function validSocial(value: SocialState): boolean {
   return Boolean(
     value &&
@@ -49,14 +60,7 @@ export function validSocial(value: SocialState): boolean {
     typeof value.enabled === 'boolean' &&
     Array.isArray(value.reactions) &&
     value.reactions.length <= 20 &&
-    value.reactions.every(
-      (reaction) =>
-        reaction &&
-        typeof reaction.id === 'string' &&
-        reaction.id.length <= 128 &&
-        SOCIAL_REACTIONS.some((emoji) => emoji === reaction.emoji) &&
-        Number.isFinite(reaction.at),
-    ) &&
+    value.reactions.every(validReaction) &&
     Array.isArray(value.highlights) &&
     value.highlights.length <= 30 &&
     value.highlights.every(

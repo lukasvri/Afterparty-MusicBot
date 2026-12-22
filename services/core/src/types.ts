@@ -11,7 +11,7 @@ export type Track = RadioContentProof & {
   duration: number;
   live: boolean;
   embeddable: boolean;
-  source?: 'youtube' | 'soundcloud';
+  source?: 'youtube' | 'soundcloud' | 'audius';
   url?: string;
   requestedBy?: string;
   entryId: string;
@@ -21,6 +21,9 @@ export type Track = RadioContentProof & {
   offset?: number;
   catalog?: CatalogSong;
 };
+/** Every other source plays from its own address instead of a video ID. */
+export const onYouTube = (track: { source?: string | undefined }) =>
+  (track.source ?? 'youtube') === 'youtube';
 export type PublicTrack = Pick<
   Track,
   | 'genres'
@@ -69,7 +72,7 @@ export function publicTrack(t: Track | null): PublicTrack | null {
         ...(t.music !== undefined ? { music: t.music } : {}),
         ...(t.aiGenerated === true ? { aiGenerated: true } : {}),
         concert: t.concert === true,
-        ...(t.source === 'soundcloud' ? { source: t.source, url: t.url } : {}),
+        ...(onYouTube(t) ? {} : { source: t.source, url: t.url }),
       }
     : null;
 }

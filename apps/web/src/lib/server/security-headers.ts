@@ -1,7 +1,11 @@
 import { validErrorDsn } from '../../../../../lib/error-reporting.ts';
 
 /** Restrict browser connections to this host and explicitly configured services. */
-export function browserConnections(coreOrigin: string | null, sentryDsn?: string): string[] {
+export function browserConnections(
+  coreOrigin: string | null,
+  sentryDsn?: string,
+  spotify = false,
+): string[] {
   const sources = ["'self'"];
   if (coreOrigin) {
     const url = new URL(coreOrigin);
@@ -10,6 +14,7 @@ export function browserConnections(coreOrigin: string | null, sentryDsn?: string
     sources.push(url.origin, url.origin.replace(/^https:/, 'wss:'));
   }
   if (validErrorDsn(sentryDsn)) sources.push(new URL(sentryDsn).origin);
+  if (spotify) sources.push('https://accounts.spotify.com', 'https://api.spotify.com');
   return sources;
 }
 

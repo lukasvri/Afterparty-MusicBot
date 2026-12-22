@@ -115,16 +115,16 @@ export class Social extends EventEmitter {
       reactionKey = key + ':' + playback.playbackKey;
     let token: string | undefined;
     if (input.action === 'join') {
-      this.budget('joins', 30);
-      this.budget(key + ':joins', 12);
+      this.budget('joins', 120);
+      this.budget(key + ':joins', 60);
       const payload = Buffer.from(
         JSON.stringify({ scope: key, id: randomUUID(), expires: now + 1800000 }),
       ).toString('base64url');
       token = payload + '.' + this.signature(payload);
     }
     const actor = this.actor(token ?? input.token, key);
-    this.budget('global', 240);
-    this.budget(key, 90);
+    this.budget('global', 400);
+    this.budget(key, 240);
     this.store.prepare('DELETE FROM concert_social WHERE expires<=?').run(now);
     this.store.prepare('DELETE FROM concert_social_receipts WHERE expires<=?').run(now);
     const saved = this.store.prepare('SELECT data FROM concert_social WHERE scope=?').get(key);
@@ -192,13 +192,13 @@ export class Social extends EventEmitter {
     )
       throw new UserError('Event already received.', 409);
     if (this.recent.size >= 4096) throw new UserError('Social is busy. Try later.', 429);
-    this.budget(key + ':' + actor, 20);
+    this.budget(key + ':' + actor, 50);
     if (input.action === 'reaction') {
       if (!SOCIAL_REACTIONS.some((emoji) => emoji === input.emoji))
         throw new UserError('Choose a reaction.');
-      this.budget('reactions', 90);
-      this.budget(key + ':reactions', 30);
-      this.budget(key + ':' + actor + ':reaction', 6);
+      this.budget('reactions', 240);
+      this.budget(key + ':reactions', 180);
+      this.budget(key + ':' + actor + ':reaction', 40);
       if (!this.reactions.has(reactionKey) && this.reactions.size >= 128) {
         for (const [id, events] of this.reactions)
           if (!events.some((e) => now - e.at < 6000)) this.reactions.delete(id);

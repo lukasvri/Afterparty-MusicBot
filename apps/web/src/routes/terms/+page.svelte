@@ -28,7 +28,7 @@
   <p>
     Only request or share content you are entitled to use. The service grants no rights to music,
     videos, artwork or other third-party content. Respect the terms and restrictions of Discord,
-    YouTube, Spotify, SoundCloud and any other source you use.
+    YouTube, Spotify, SoundCloud, Apple Music, Audius and any other source you use.
   </p>
   <p>
     Do not use the service for unlawful content, harassment, spam, unauthorized access, bypassing

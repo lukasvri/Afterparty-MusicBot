@@ -65,19 +65,24 @@
     the people in the bot’s voice channel and in the channel with the game’s message. Rooms are
     private by default; choosing public visibility lists the room. Shared concert playback and
     concert history can appear on the public website. Ordinary Discord music and private member
-    details are filtered from the public concert feed.
+    details are filtered from the public concert feed. Reactions in rooms and concerts are shown to
+    everyone listening, without a name.
   </p>
   <p>
     Discord processes bot interactions and optional sign-in. The website hosting platform and
     Cloudflare provide website delivery and database infrastructure; the bot’s operator runs the
     audio engine and its local databases. Searches, requested links and playback requests are sent
-    to the media or metadata providers needed for that feature, including YouTube/Google, Spotify
-    and SoundCloud. Embedded YouTube players and thumbnails make requests from your browser,
-    including the festival pictures on the front page. Music rooms load the YouTube player
-    automatically when a video is available, including when you join using a room link or add the
-    first song. Guess the Year on the Games page loads it when a round starts, unless you chose to
-    listen on another screen. Your browser may require a further tap to allow sound. Display fonts
-    are served by the website. Media providers may process connection data under their own policies.
+    to the media or metadata providers needed for that feature, including YouTube/Google, Spotify,
+    SoundCloud, Apple Music and Audius. Radio asks ListenBrainz, MusicBrainz, Apple and Deezer about
+    artists and songs, never about people. If you connect Spotify in the library, your browser reads
+    your own playlists directly from Spotify and keeps the access only in the open page. The names
+    of the songs you choose are sent to us to find them. Embedded YouTube players and thumbnails
+    make requests from your browser, including the festival pictures on the front page. Music rooms
+    load the YouTube player automatically when a video is available, including when you join using a
+    room link or add the first song. Guess the Year on the Games page loads it when a round starts,
+    unless you chose to listen on another screen. Your browser may require a further tap to allow
+    sound. Display fonts are served by the website. Media providers may process connection data
+    under their own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data
@@ -89,8 +94,11 @@
     </a>, <a href="https://openai.com/policies/privacy-policy/">the hosting platform</a>,
     <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>,
     <a href="https://policies.google.com/privacy">Google</a>,
-    <a href="https://www.spotify.com/legal/privacy-policy/">Spotify</a>
-    and <a href="https://soundcloud.com/pages/privacy">SoundCloud</a>.
+    <a href="https://www.spotify.com/legal/privacy-policy/">Spotify</a>,
+    <a href="https://soundcloud.com/pages/privacy">SoundCloud</a>,
+    <a href="https://www.apple.com/legal/privacy/">Apple</a>,
+    <a href="https://audius.co/legal/privacy-policy">Audius</a>
+    and <a href="https://metabrainz.org/privacy">MetaBrainz</a>.
   </p>
   <h2>Storage and retention</h2>
   <p>

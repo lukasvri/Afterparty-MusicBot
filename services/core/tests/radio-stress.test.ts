@@ -32,7 +32,7 @@ const track = (
   ...extra,
 });
 const seed = track('anchor00001', 'Anchor', 'Opening', { concert: true, radio: false });
-const cacheKey = 'radio-catalog:v4:' + JSON.stringify(['similar', 'Anchor', 'Opening']);
+const cacheKey = 'radio-catalog:v5:' + JSON.stringify(['similar', 'Anchor', 'Opening']);
 
 test(
   'an exhausted similar pool refreshes once without blocking radio selection',

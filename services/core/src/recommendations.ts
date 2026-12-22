@@ -4,6 +4,8 @@ import { catalogTitle, normalized } from './matching.ts';
 import { radioArtist, radioTitle } from './radio.ts';
 import { copyRadioDescriptor } from './recommendation-ranking.ts';
 import { deezerSong } from './deezer.ts';
+import { appleArtistSongs } from './apple-music.ts';
+import type { OpenCatalog } from './open-catalog.ts';
 import type { Store } from './store.ts';
 
 const POSITIVE_CACHE_MS = 86400000;
@@ -23,17 +25,19 @@ type DeezerTrack = {
 const DEEZER = 'https://api.deezer.com/';
 
 /**
- * Deezer's public catalog supplies discovery metadata only: the artist radio
- * mixes the artist with related artists. Playback still requires a safe matched
- * recording. No account or key is needed.
+ * Which songs and artists belong together. The open catalog answers first. Deezer's public
+ * catalog fills in while it exists: it closes for programs without a login in January 2027.
+ * Both supply names only. Playback still requires a safe matched recording.
  */
 export class Recommendations {
   private store: Store;
   private request: typeof fetch;
+  private open: OpenCatalog | null;
   private refreshing = false;
-  constructor(store: Store, request: typeof fetch = fetch) {
+  constructor(store: Store, request: typeof fetch = fetch, open: OpenCatalog | null = null) {
     this.store = store;
     this.request = request;
+    this.open = open;
   }
   async similar(
     seed: Track,
@@ -45,30 +49,39 @@ export class Recommendations {
     return this.discover('top', seed);
   }
   /**
-   * The first of the given names that Deezer knows as an artist, with up to 20
+   * The first of the given names that a catalog knows as an artist, with up to 20
    * related artists. Used to follow a DJ set with sets by similar performers.
    */
   async relatedPerformers(names: string[]): Promise<{ artist: string; related: string[] } | null> {
-    const cacheKey = 'radio-performers:v1:' + JSON.stringify(names);
+    const cacheKey = 'radio-performers:v2:' + JSON.stringify(names);
     const cached = this.store.get<{
       at: number;
       value: { artist: string; related: string[] } | null;
     } | null>(cacheKey, null);
     if (cached && Date.now() - cached.at < POSITIVE_CACHE_MS) return cached.value;
-    let value: { artist: string; related: string[] } | null = null;
+    let value: { artist: string; related: string[] } | null = null,
+      outage: unknown;
     for (const name of names.slice(0, 4)) {
       const wanted = normalized(name);
       if (!wanted) continue;
-      const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
-        (item) => typeof item.name === 'string' && normalized(item.name) === wanted,
-      );
-      if (typeof found?.id !== 'number' || !Number.isSafeInteger(found.id)) continue;
-      const related = (await this.deezer(`artist/${found.id}/related`, { limit: '20' }))
-        .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
-        .filter((item) => item && item.length <= 100);
-      value = { artist: found.name as string, related };
-      break;
+      value = (await this.open?.related(name).catch(() => null)) ?? null;
+      if (value?.related.length) break;
+      try {
+        const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
+          (item) => typeof item.name === 'string' && normalized(item.name) === wanted,
+        );
+        if (typeof found?.id !== 'number' || !Number.isSafeInteger(found.id)) continue;
+        const related = (await this.deezer(`artist/${found.id}/related`, { limit: '20' }))
+          .map((item) => (typeof item.name === 'string' ? item.name.trim() : ''))
+          .filter((item) => item && item.length <= 100);
+        value = { artist: found.name as string, related };
+        break;
+      } catch (error) {
+        // The open catalog can still know the next name.
+        outage ??= error;
+      }
     }
+    if (!value && outage) throw outage;
     this.store.set(cacheKey, { at: Date.now(), value });
     return value;
   }
@@ -81,7 +94,7 @@ export class Recommendations {
       title = radioTitle(seed);
     if (!artist || (method === 'similar' && !title)) return [];
     const cacheKey =
-      'radio-catalog:v4:' + JSON.stringify([method, artist, method === 'similar' ? title : '']);
+      'radio-catalog:v5:' + JSON.stringify([method, artist, method === 'similar' ? title : '']);
     const cached = this.store.get<CatalogCache | null>(cacheKey, null);
     const now = Date.now();
     if (
@@ -148,6 +161,34 @@ export class Recommendations {
     // The catalog must know this artist (and, for related songs, this song)
     // before its relationships can steer radio.
     const wanted = normalized(artist);
+    let answered = false;
+    const open = this.open
+      ? await (
+          method === 'similar'
+            ? this.open.similar(artist, title)
+            : appleArtistSongs(artist, this.request)
+        ).then(
+          (songs) => {
+            answered = true;
+            return songs;
+          },
+          () => [],
+        )
+      : [];
+    const songsAround = this.usable(method, open, wanted);
+    if (songsAround.length) return songsAround;
+    return this.deezerCatalog(method, artist, title).catch((error: unknown) => {
+      // Deezer going away must not make every pick ask the open catalog again.
+      if (answered) return [];
+      throw error;
+    });
+  }
+  private async deezerCatalog(
+    method: Method,
+    artist: string,
+    title: string,
+  ): Promise<CatalogSong[]> {
+    const wanted = normalized(artist);
     // A confirmed song may credit more artists or an older name ("Karpe Diem"
     // is "Karpe" on Deezer); without a title to confirm, the artist must be exact.
     const sameArtist = (name: string) => {
@@ -178,12 +219,14 @@ export class Recommendations {
     const raw = await this.deezer(`artist/${id}/${method === 'similar' ? 'radio' : 'top'}`, {
       limit: method === 'similar' ? '100' : '25',
     });
+    // Deezer can keep a version such as (Live) in a separate field.
+    return this.usable(method, raw.map(deezerSong), wanted);
+  }
+  private usable(method: Method, found: (CatalogSong | null)[], wanted: string) {
     const songs: CatalogSong[] = [],
       identities = new Set<string>();
-    for (const track of raw) {
+    for (const parsed of found) {
       if (songs.length >= CATALOG_LIMIT) break;
-      // Deezer can keep a version such as (Live) in a separate field.
-      const parsed = deezerSong(track);
       const song = parsed && copyRadioDescriptor(parsed);
       if (!song || (method === 'top' && normalized(song.artist) !== wanted)) continue;
       const identity = JSON.stringify([normalized(song.artist), normalized(song.title)]);

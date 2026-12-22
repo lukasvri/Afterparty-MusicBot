@@ -4,7 +4,13 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/store.ts';
 import { Rooms } from '../src/rooms.ts';
 import { deferred } from './deferred.ts';
-import { ROOM_RESUME_LEAD_MS, type RoomVideo } from '../src/protocol.ts';
+import {
+  ROOM_RESUME_LEAD_MS,
+  ROOM_START_LEAD_MS,
+  readRoomLead,
+  roomStartLead,
+  type RoomVideo,
+} from '../src/protocol.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
 const video = {
   id: 'M7lc1UVf-VE',
@@ -1120,6 +1126,130 @@ test('native receipt history is bounded and a restarted epoch rejects old comman
     } finally {
       restarted.dispose();
     }
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('votes order the queue only when the host wants it, and radio stays last', () => {
+  const store = new Store(':memory:');
+  const rooms = fixtureRadioOwner(new Rooms(store, () => 10000));
+  const host = 'a'.repeat(64);
+  const song = (id: string, radio = false) => ({ ...video, id, title: id, radio });
+  try {
+    rooms.import({
+      code: 'TESTROOM',
+      name: 'Test',
+      owner_hash: host,
+      state: {
+        current: video,
+        queue: [song('aaaaaaaaaaa'), song('bbbbbbbbbbb'), song('ccccccccccc')],
+        playing: false,
+        position: 0,
+        radio: false,
+      },
+      version: 1,
+      updated_at: 10000,
+      expires_at: 100000,
+    });
+    let version = 1;
+    const act = (input: Record<string, unknown>, who = 'b') => {
+      const room = rooms.mutate('TESTROOM', { ...input, version, participantHash: who.repeat(64) });
+      version = room.version;
+      return room.queue.map((track) => track.id[0]).join('');
+    };
+    assert.equal(act({ action: 'vote', videoId: 'ccccccccccc' }), 'abc');
+    assert.throws(() => act({ action: 'vote-order', enabled: true }), /host/);
+    assert.equal(act({ action: 'vote-order', enabled: true, actorHash: host }), 'cab');
+    act({ action: 'vote', videoId: 'bbbbbbbbbbb' });
+    assert.equal(act({ action: 'vote', videoId: 'bbbbbbbbbbb' }, 'd'), 'bca');
+    assert.equal(
+      act({ action: 'add', video: song('ddddddddddd') }),
+      'bcad',
+      'a new song waits last',
+    );
+    assert.equal(rooms.snapshot('TESTROOM').voteOrder, true);
+    // What the host places stays there, whatever the guests vote for.
+    act({ action: 'move', videoId: 'ddddddddddd', to: 0, actorHash: host });
+    assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }), 'dbca');
+    assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }, 'e'), 'dbac');
+    assert(!JSON.stringify(rooms.snapshot('TESTROOM')).includes('b'.repeat(64)));
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('a start waits for the slowest device, and the full time for an unknown one', () => {
+  assert.equal(roomStartLead([]), ROOM_START_LEAD_MS);
+  assert.equal(roomStartLead([200, null]), ROOM_START_LEAD_MS);
+  assert.equal(roomStartLead([5000]), ROOM_START_LEAD_MS);
+  assert.equal(roomStartLead([100, 700]), 1050);
+  assert.equal(roomStartLead([0]), 600);
+  for (const value of [null, '', '-1', '1e3', '12345']) assert.equal(readRoomLead(value), null);
+  assert.equal(readRoomLead('480'), 480);
+});
+
+test('many rooms ending together each move on once, with one timer each', async (t) => {
+  const store = new Store(':memory:');
+  const rooms = fixtureRadioOwner(new Rooms(store));
+  const codes = Array.from({ length: 12 }, (_, i) => `TESTRM${String(i).padStart(2, '0')}`);
+  try {
+    for (const [i, code] of codes.entries())
+      rooms.import({
+        code,
+        name: 'Test',
+        owner_hash: 'a'.repeat(64),
+        state: {
+          current: video,
+          queue: [{ ...video, id: 'bbbbbbbbbbb' }],
+          playing: true,
+          position: 59.95 - i * 0.02,
+          radio: false,
+        },
+        version: 1,
+        updated_at: Date.now(),
+        expires_at: Date.now() + 60000,
+      });
+    const ticks = t.mock.method(rooms, 'tick');
+    let moved = 0;
+    const all = new Promise<void>((resolve) => {
+      rooms.on('change', () => {
+        if (++moved === codes.length) resolve();
+      });
+    });
+    await rooms.tick();
+    await all;
+    assert.equal(ticks.mock.callCount(), 1);
+    for (const code of codes) assert.equal(rooms.snapshot(code).version, 2);
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('a song that ends between two checks is followed at once', async () => {
+  const store = new Store(':memory:');
+  const rooms = fixtureRadioOwner(new Rooms(store));
+  const next = { ...video, id: 'bbbbbbbbbbb' };
+  try {
+    rooms.import({
+      code: 'TESTROOM',
+      name: 'Test',
+      owner_hash: 'a'.repeat(64),
+      state: { current: video, queue: [next], playing: true, position: 59.9, radio: false },
+      version: 1,
+      updated_at: Date.now(),
+      expires_at: Date.now() + 60000,
+    });
+    const changed = new Promise<void>((resolve) => {
+      rooms.once('change', () => resolve());
+    });
+    await rooms.tick();
+    assert.equal(rooms.snapshot('TESTROOM').current?.id, video.id);
+    await changed;
+    assert.equal(rooms.snapshot('TESTROOM').current?.id, next.id);
   } finally {
     rooms.dispose();
     store.close();

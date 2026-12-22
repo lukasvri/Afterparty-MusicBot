@@ -16,8 +16,8 @@ export async function socialInput(request: Request, stream = false) {
     fail(400, "Invalid social scope.");
   if (!SOCIAL_ACTIONS.some(allowed => allowed === action))
     fail(400, "Unknown social action.");
-  await limit(request, "social-visitor", 30, 60000);
-  if (action === "join") await limit(request, "social-join", 6, 60000);
+  await limit(request, "social-visitor", 60, 60000);
+  if (action === "join") await limit(request, "social-join", 20, 60000);
   // Core charges its shared social/playback allowance only after authority and
   // scoped-token checks. An unverified visitor cannot spend that shared budget
   // here; the per-visitor and join guards still bound this proxy entry point.

@@ -45,6 +45,7 @@ export type RoomTimeline = {
   startsAt?: number;
   radio?: boolean;
   approvalRequired?: boolean;
+  voteOrder?: boolean;
   requests?: RoomVideo[];
   history?: RoomVideo[];
   voteCounts?: Record<string, number>;
@@ -57,6 +58,23 @@ export function roomSeekPosition(position: number, duration: number): number {
 }
 /** Shared start barrier for a newly loaded video, which every device must fetch. */
 export const ROOM_START_LEAD_MS = 1500;
+/** Time for the news of a start to reach everybody, on top of what their players need. */
+const ROOM_NEWS_MS = 350;
+const ROOM_SHORTEST_START_MS = 600;
+/**
+ * How long a new video waits so that everybody hears its first second. Each device tells how
+ * late its player starts, and the slowest one decides. Without an answer it is the full time.
+ */
+export function roomStartLead(leads: readonly (number | null)[]) {
+  if (!leads.length || leads.includes(null)) return ROOM_START_LEAD_MS;
+  return Math.min(
+    ROOM_START_LEAD_MS,
+    Math.max(ROOM_SHORTEST_START_MS, Math.max(...(leads as number[])) + ROOM_NEWS_MS),
+  );
+}
+/** A device's own number from the stream address, or null when it has not measured itself. */
+export const readRoomLead = (value: string | null) =>
+  value !== null && /^\d{1,4}$/.test(value) ? Number(value) : null;
 /** Resuming the same, already buffered video only needs the update to reach devices. */
 export const ROOM_RESUME_LEAD_MS = 750;
 export const ROOM_LEASE_MS = 5000;

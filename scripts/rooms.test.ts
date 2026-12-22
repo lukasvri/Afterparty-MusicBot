@@ -1400,6 +1400,32 @@ test('Worker forwards correlated native transport to Core with its own scoped ac
   }
 });
 
+test('a press reaches Core in one request, and a room Core does not know is handed over first', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0, radio: false });
+    syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://synthetic-core.invalid';
+    syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+    const operations: string[] = [];
+    let known = true;
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+      const { operation } = JSON.parse(String(init.body)) as { operation: string };
+      operations.push(operation);
+      if (operation === 'import') known = true;
+      if (!known) return Response.json({ error: 'Room not found.' }, { status: 404 });
+      return Response.json({ room: { code: 'TESTROOM', version: 2, playing: false } });
+    });
+    await mutate(f.request, 'TESTROOM', { action: 'pause', version: 1 });
+    assert.deepEqual(operations, ['mutate']);
+    known = false;
+    operations.length = 0;
+    await mutate(f.request, 'TESTROOM', { action: 'pause', version: 1 });
+    assert.deepEqual(operations, ['mutate', 'import', 'mutate']);
+  } finally {
+    delete syntheticEnv.GUTTA_CORE_PUBLIC_URL; delete syntheticEnv.ADMIN_BRIDGE_KEY; f.close();
+  }
+});
+
 test('D1 radio rejects a provider-labeled AI upload even when its API metadata has a clean title', async () => {
   const f = fixture(), bad = { ...next, id: 'badlabel001' };
   try {

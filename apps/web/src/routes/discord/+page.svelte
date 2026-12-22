@@ -17,11 +17,12 @@
   import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
 
-  let client: ReturnType<typeof createDiscordClient> | undefined;
+  let client = $state<ReturnType<typeof createDiscordClient>>();
   let view = $state<ConcertView>({
     guildId: undefined,
     state: null,
@@ -82,7 +83,7 @@
       view.audioRoom?.current &&
       view.audioLive &&
       view.audioRoom.current.embeddable !== false &&
-      view.audioRoom.current.source !== 'soundcloud',
+      (view.audioRoom.current.source ?? 'youtube') === 'youtube',
     ),
   );
   const controlsUnavailable = $derived(
@@ -332,6 +333,9 @@
                 />
               </div>
             </div>
+            {#if !tv && view.audioRoom?.current && view.audioLive}
+              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} />
+            {/if}
             {#if !browserPlayerAvailable || playerFailed}
               <details class="concert-recovery">
                 <summary>Discord playback controls</summary>
@@ -357,10 +361,10 @@
               Controls update the shared Discord concert. The bot must already be connected to a
               voice channel.
             </p>
-            {#if view.audioRoom?.current && view.audioLive}
-              {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}<RoomSocial
-                  room={view.audioRoom}
-                />{/key}
+            {#if !tv && view.audioRoom?.current && view.audioLive}
+              {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}
+                <RoomSocial room={view.audioRoom} />
+              {/key}
             {/if}
           {:else}
             <div class="empty-stage">
@@ -382,6 +386,9 @@
                 bind:expanded={invitationExpanded}
                 showToggle={false}
               />{/key}
+            {#if tv && view.audioRoom?.current && view.audioLive}
+              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
+            {/if}
           </div>{/if}
         <section class="concert-workspace" aria-label="Concert music tools">
           {#if view.adding}<button
@@ -451,7 +458,7 @@
                               !concert?.online ||
                               !concert?.connected ||
                               video.embeddable === false ||
-                              video.source === 'soundcloud'}
+                              (video.source ?? 'youtube') !== 'youtube'}
                             onclick={() => void addTracks([video.id])}
                           >
                             <Icon name="add" />

@@ -6,6 +6,17 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input));
   if (url.origin === 'https://api.deezer.com' && /^\/(?:search|artist\/)/.test(url.pathname))
     return Response.json({ data: [] });
+  // The other open catalogs are away as well. A test that needs them brings its own answers.
+  if (
+    [
+      'https://labs.api.listenbrainz.org',
+      'https://api.listenbrainz.org',
+      'https://musicbrainz.org',
+      'https://itunes.apple.com',
+      'https://api.audius.co',
+    ].includes(url.origin)
+  )
+    return new Response(null, { status: 503 });
   // Searches then use the injected or synthetic sources below the public result page.
   if (url.origin === 'https://www.youtube.com' && url.pathname === '/results')
     return new Response(null, { status: 503 });

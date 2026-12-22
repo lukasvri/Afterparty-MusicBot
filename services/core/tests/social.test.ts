@@ -122,7 +122,7 @@ test('malicious payloads, repeated events and reaction pressure are rejected; re
     const eventId = randomUUID();
     f.action({ action: 'reaction', emoji: '🔥', eventId });
     assert.throws(() => f.action({ action: 'reaction', emoji: '🔥', eventId }), /already received/);
-    for (let i = 0; i < 5; i++) f.action({ action: 'reaction', emoji: '👏' });
+    for (let i = 0; i < 39; i++) f.action({ action: 'reaction', emoji: '👏' });
     assert.throws(() => f.action({ action: 'reaction', emoji: '🔥' }), /busy/);
     assert.equal(f.store.prepare('SELECT count(*) AS n FROM concert_social').get()!.n, 1);
     f.tick(6001);

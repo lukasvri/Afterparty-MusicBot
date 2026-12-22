@@ -74,6 +74,13 @@ test('social HTTP streams authenticate, isolate scopes, deliver reactions and re
     const reader = stream.body!.getReader(),
       decoder = new TextDecoder();
     assert.match(decoder.decode((await reader.read()).value), /"canManage":false/);
+    // Listeners have not joined anything. The reaction comes with the music.
+    const listener = await fetch(base + '/events?room=TESTROOM&lead=250', {
+      headers: { Origin: 'https://site.example' },
+      signal: abort.signal,
+    });
+    const listening = listener.body!.getReader();
+    assert.match(decoder.decode((await listening.read()).value), /"type":"room"/);
     const result = await post('/v1/social', {
       ...context,
       action: 'reaction',
@@ -82,6 +89,13 @@ test('social HTTP streams authenticate, isolate scopes, deliver reactions and re
       emoji: '🔥',
     });
     assert.equal(result.status, 200);
+    let heard = '';
+    while (!heard.includes('"type":"reaction"'))
+      heard += decoder.decode((await listening.read()).value);
+    const frame = heard.split('\n\n').find((part) => part.includes('"type":"reaction"'))!;
+    const { reaction } = JSON.parse(frame.slice('data: '.length)) as { reaction: object };
+    assert.deepEqual(Object.keys(reaction).sort(), ['at', 'emoji', 'id'], 'nobody is named');
+    await listening.cancel();
     assert.match(decoder.decode((await reader.read()).value), /🔥/);
     assert.equal(
       (await post('/v1/social', { ...context, scopeId: 'OTHERROM', action: 'read' })).status,

@@ -1,18 +1,15 @@
 <script lang="ts">
-  import {
-    createRoomSocialClient,
-    SOCIAL_REACTIONS,
-    type SocialView,
-  } from '#lib/social/room-social-client.ts';
+  import { createRoomSocialClient, type SocialView } from '#lib/social/room-social-client.ts';
   import { time, type Room } from '../../../../../lib/types.ts';
   let { room }: { room: Room } = $props();
   const code = $derived(room.code),
     mode = $derived(room.mode),
     guildId = $derived(room.guildId),
     playbackKey = $derived(room.playbackKey);
-  const eligible = $derived(Boolean(room.current) && room.current?.source !== 'soundcloud');
+  const eligible = $derived(
+    Boolean(room.current) && (room.current?.source ?? 'youtube') === 'youtube',
+  );
   let open = $state(false),
-    selected = $state('reactions'),
     text = $state(''),
     notice = $state('');
   let client: ReturnType<typeof createRoomSocialClient> | undefined;
@@ -58,13 +55,6 @@
       };
     };
   });
-  function choose(tab: string) {
-    selected = tab;
-    notice = '';
-  }
-  async function reaction(emoji: string) {
-    if (await client?.act('reaction', { emoji })) notice = 'Reaction sent.';
-  }
   async function highlight() {
     if (invalidText || disabled) return;
     if (await client?.act('highlight', { text: text.trim() })) {
@@ -75,26 +65,19 @@
 </script>
 
 {#if eligible}
-  <section class="room-social" aria-label="Concert extras">
+  <section class="room-social" aria-label="Shared moments">
     <div class="social-heading">
       <div>
         <p class="eyebrow red">TOGETHER, IN THE MOMENT</p>
-        <h2>Concert extras</h2>
-        <p>Optional concert reactions and shared timestamps.</p>
+        <h2>Shared moments</h2>
+        <p>Bookmark the best parts of this concert together.</p>
       </div>
       <button class="button secondary" aria-expanded={open} onclick={() => (open = !open)}>
-        {open ? 'Close extras' : 'Open extras'}
+        {open ? 'Close moments' : 'Open moments'}
       </button>
     </div>
     {#if open}
       <div class="social-body">
-        <nav aria-label="Concert extras">
-          <button aria-pressed={selected === 'reactions'} onclick={() => choose('reactions')}>
-            Live reactions
-          </button><button aria-pressed={selected === 'moments'} onclick={() => choose('moments')}>
-            Shared moments
-          </button>
-        </nav>
         <div class="social-meta">
           <span>
             {mode === 'discord' ? 'Shared with this concert' : 'Shared with this room'}
@@ -102,7 +85,7 @@
               disabled={view.busy || !view.ready}
               onclick={() => void client?.act('configure', { enabled: !social?.enabled })}
             >
-              {social.enabled ? 'Disable extras' : 'Enable extras'}
+              {social.enabled ? 'Turn off moments and reactions' : 'Turn on moments and reactions'}
             </button>{/if}
         </div>
         {#if !playbackKey}<p class="social-status" role="status">
@@ -112,82 +95,62 @@
             {#if view.signIn}<a href="/api/auth/discord" data-sveltekit-reload>
                 Sign in with Discord
               </a>{:else}<button disabled={view.busy} onclick={() => client?.reconnect()}>
-                Reconnect extras
+                Reconnect moments
               </button>{/if}
           </p>{:else if !social}<p class="social-status" role="status">
-            Joining concert extras…
+            Opening shared moments…
           </p>{/if}
         {#if social}
           {#if !social.enabled}<p class="social-status">
-              The host has turned concert extras off.
+              The host has turned moments and reactions off.
             </p>{/if}
-          {#if selected === 'reactions'}
-            <div class="reactions" role="group" aria-label="Send a live reaction">
-              {#each SOCIAL_REACTIONS as emoji, index}<button
-                  {disabled}
-                  aria-label={['Fire', 'Love', 'Applause', 'Rock on', 'Sparkle', 'Celebrate'][
-                    index
-                  ]}
-                  onclick={() => void reaction(emoji)}
-                >
-                  <span aria-hidden="true">{emoji}</span><small>
-                    {social.reactions.filter((reaction) => reaction.emoji === emoji).length ||
-                      'React'}
-                  </small>
-                </button>{/each}
+          <p>Save the current shared timestamp with a short note. Links only, no recordings.</p>
+          <form
+            class="moment-form"
+            onsubmit={(event) => {
+              event.preventDefault();
+              void highlight();
+            }}
+          >
+            <label for="room-moment">What made this moment?</label>
+            <div>
+              <input
+                id="room-moment"
+                placeholder="That solo. That crowd. That feeling."
+                bind:value={text}
+                maxlength="160"
+                {disabled}
+                required
+              /><button class="button primary" disabled={disabled || invalidText}>
+                Save this moment
+              </button>
             </div>
-          {:else}
-            <h3>Shared moments</h3>
-            <p>Save the current shared timestamp with a short note. Links only, no recordings.</p>
-            <form
-              class="moment-form"
-              onsubmit={(event) => {
-                event.preventDefault();
-                void highlight();
-              }}
-            >
-              <label for="room-moment">What made this moment?</label>
-              <div>
-                <input
-                  id="room-moment"
-                  placeholder="That solo. That crowd. That feeling."
-                  bind:value={text}
-                  maxlength="160"
-                  {disabled}
-                  required
-                /><button class="button primary" disabled={disabled || invalidText}>
-                  Save this moment
-                </button>
-              </div>
-            </form>
-            <ul class="moments">
-              {#each [...social.highlights].reverse() as highlight (highlight.id)}<li>
-                  <a
-                    href={`https://www.youtube.com/watch?v=${encodeURIComponent(highlight.videoId)}&t=${Math.floor(highlight.position)}s`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+          </form>
+          <ul class="moments">
+            {#each [...social.highlights].reverse() as highlight (highlight.id)}<li>
+                <a
+                  href={`https://www.youtube.com/watch?v=${encodeURIComponent(highlight.videoId)}&t=${Math.floor(highlight.position)}s`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <time>{time(highlight.position)}</time><span>{highlight.text}</span><span
+                    class="sr-only"
                   >
-                    <time>{time(highlight.position)}</time><span>{highlight.text}</span><span
-                      class="sr-only"
-                    >
-                      Opens in a new tab
-                    </span>
-                  </a>{#if view.canManage}<button
-                      class="remove-moment"
-                      aria-label={`Remove moment: ${highlight.text}`}
-                      disabled={view.busy || !view.ready}
-                      onclick={() =>
-                        void client?.act('remove-highlight', { highlightId: highlight.id })}
-                    >
-                      Remove
-                    </button>{/if}
-                </li>{:else}<li class="empty-moments">
-                  The best moments deserve a bookmark.
-                </li>{/each}
-            </ul>
-          {/if}
+                    Opens in a new tab
+                  </span>
+                </a>{#if view.canManage}<button
+                    class="remove-moment"
+                    aria-label={`Remove moment: ${highlight.text}`}
+                    disabled={view.busy || !view.ready}
+                    onclick={() =>
+                      void client?.act('remove-highlight', { highlightId: highlight.id })}
+                  >
+                    Remove
+                  </button>{/if}
+              </li>{:else}<li class="empty-moments">The best moments deserve a bookmark.</li>{/each}
+          </ul>
           <p class="social-footnote" role="status">
-            {notice || 'Optional extras. Your music keeps playing.'}
+            {notice || 'Your music keeps playing.'}
           </p>
         {/if}
       </div>
@@ -230,14 +193,6 @@
   .social-body {
     padding: 0 28px 28px;
   }
-  nav {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    border-top: 1px solid var(--line);
-    padding: 22px 0 18px;
-  }
-  nav button,
   .social-meta button,
   .social-status button,
   .remove-moment {
@@ -249,11 +204,6 @@
     color: #cfccd6;
     font: inherit;
     font-size: 14px;
-  }
-  nav button[aria-pressed='true'] {
-    border-color: #ff6578;
-    color: #fff;
-    background: #2b1b24;
   }
   .social-meta {
     display: flex;
@@ -277,49 +227,11 @@
   .social-status button {
     margin-left: 12px;
   }
-  .reactions {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .reactions button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    min-height: 112px;
-    border: 1px solid #3a3f4a;
-    border-radius: 14px;
-    padding: 20px 12px;
-    background: #101216;
-    color: #fff;
-    transition:
-      border-color 150ms var(--ease),
-      background 150ms var(--ease);
-  }
-  .reactions button:hover:not(:disabled) {
-    border-color: #96606f;
-    background: #251b23;
-  }
-  .reactions button > span {
-    font-size: 29px;
-    line-height: 1.2;
-  }
-  small {
-    color: var(--muted);
-    font-size: 12px;
-  }
   .social-footnote {
     border-top: 1px solid var(--line);
     margin-top: 24px;
     padding-top: 18px;
     font-size: 13px;
-  }
-  h3 {
-    font-size: 18px;
-    margin-bottom: 12px;
-    letter-spacing: -0.025em;
   }
   .moment-form {
     margin: 22px 0;
@@ -402,17 +314,6 @@
     }
     .social-body {
       padding: 0 18px 20px;
-    }
-    nav {
-      gap: 6px;
-    }
-    nav button {
-      padding: 10px;
-      font-size: 13px;
-      flex: 1;
-    }
-    .reactions {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .moment-form > div {
       flex-wrap: wrap;

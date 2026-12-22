@@ -18,7 +18,12 @@ import {
 } from './extractor.ts';
 export { runJson } from './extractor.ts';
 import { randomUUID } from 'node:crypto';
-import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from './spotify.ts';
+import {
+  SpotifyCatalog,
+  spotifyRef,
+  expandSpotifyLink,
+  type SpotifyLoadSummary,
+} from './spotify.ts';
 import { normalizePlaylistUrl } from './playlist-url.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent } from './youtube-content.ts';
@@ -31,9 +36,14 @@ import {
 } from './music-search.ts';
 import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deezer.ts';
 import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
+import { Audius, audiusStream, audiusUrl } from './audius.ts';
+import { appleRef, isAppleMusic, loadApple } from './apple-music.ts';
+import { OpenCatalog } from './open-catalog.ts';
+import type { ListedSong } from './playlist-songs.ts';
 import { Recommendations } from './recommendations.ts';
 import {
   catalogTitle,
+  channelName,
   scoreMatch,
   scoreRadioEdit,
   preferMatch,
@@ -45,7 +55,7 @@ export { normalized, scoreMatch } from './matching.ts';
 import { selectRadio, type RadioCatalog } from './radio-pipeline.ts';
 import { favoriteRecording } from './recommendation-ranking.ts';
 import { Store } from './store.ts';
-import { NoMatchError, UserError, publicTrack, type Track } from './types.ts';
+import { NoMatchError, UserError, onYouTube, publicTrack, type Track } from './types.ts';
 import {
   ProviderWork,
   CORE_SEARCH_DEADLINE_MS,
@@ -241,7 +251,7 @@ function streamSourceKey(track: Track) {
     track.source ?? 'youtube',
     track.id,
     track.entryId,
-    track.source === 'soundcloud' ? track.url : null,
+    onYouTube(track) ? null : track.url,
   ]);
 }
 function isPreview(media: ExtractedMedia) {
@@ -317,6 +327,7 @@ export class Providers {
   private videoLookups = new Map<string, ProviderWork<Track | undefined>>();
   // Private same-entry sources for playback. Media URLs never enter the queue or store.
   private streamSources = new Map<string, RetainedStreamSource>();
+  audius = new Audius();
   private readonly fastYouTubeStartup: boolean;
   private fastYouTubeFailures = 0;
   private fastYouTubePausedUntil = 0;
@@ -330,7 +341,7 @@ export class Providers {
     this.deezerMetadata = env.DEEZER_METADATA === '1';
     this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP !== '0';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
-    this.recommendations = new Recommendations(store);
+    this.recommendations = new Recommendations(store, undefined, new OpenCatalog());
   }
   async youtube<K extends keyof YouTubeResponses>(
     path: K,
@@ -814,9 +825,57 @@ export class Providers {
       ),
     ].slice(0, count);
   }
-  /** Metadata-only import. Its 500-entry budget is independent of ordinary queue settings. */
-  async importPlaylist(input: string, signal: AbortSignal): Promise<PlaylistImportResult> {
+  private async importSongs(
+    source: SpotifyLoadSummary,
+    signal: AbortSignal,
+  ): Promise<PlaylistImportResult> {
     signal.throwIfAborted();
+    const items = source.items.slice(0, 500),
+      results = new Array<Track | undefined>(items.length);
+    let next = 0;
+    // Await all raw work before returning, even if a dependency ignores cancellation.
+    await Promise.all(
+      Array.from({ length: Math.min(3, items.length) }, async () => {
+        while (!signal.aborted && next < items.length) {
+          const index = next++;
+          try {
+            signal.throwIfAborted();
+            const found = await this.matchSong(items[index]);
+            signal.throwIfAborted();
+            if (
+              validSearchTrack(found) &&
+              found.embeddable &&
+              (found.source === undefined || found.source === 'youtube')
+            )
+              results[index] = copySearchTrack(found);
+          } catch {
+            if (signal.aborted) return;
+          }
+        }
+      }),
+    );
+    signal.throwIfAborted();
+    const seen = new Set<string>(),
+      videos = results.filter((track): track is Track => {
+        if (!track || seen.has(track.id)) return false;
+        seen.add(track.id);
+        return true;
+      });
+    return {
+      videos,
+      ...(source.total !== undefined ? { total: source.total } : {}),
+      skipped: source.skipped + items.length - videos.length,
+      limited: source.limited || source.items.length > 500,
+    };
+  }
+  /** Metadata-only import. Its 500-entry budget is independent of ordinary queue settings. */
+  async importPlaylist(
+    input: string | ListedSong[],
+    signal: AbortSignal,
+  ): Promise<PlaylistImportResult> {
+    signal.throwIfAborted();
+    if (typeof input !== 'string')
+      return this.importSongs({ items: input, skipped: 0, limited: false }, signal);
     let ref = normalizePlaylistUrl(input);
     if (new URL(ref.url).hostname === 'spotify.link') {
       const expanded = await expandSpotifyLink(ref.url, fetch, signal);
@@ -825,54 +884,18 @@ export class Providers {
       if (ref.source !== 'spotify' || new URL(ref.url).hostname !== 'open.spotify.com')
         throw new UserError('Invalid Spotify playlist URL.');
     }
+    if (ref.source === 'apple') {
+      const items = await loadApple(appleRef(ref.url)!, 200);
+      return this.importSongs({ items, total: items.length, skipped: 0, limited: false }, signal);
+    }
     if (ref.source === 'spotify') {
       const spotify = spotifyRef(ref.url);
       if (!spotify || !['playlist', 'album'].includes(spotify.kind))
         throw new UserError('Invalid Spotify playlist URL.');
-      const source = await this.spotifyCatalog.loadWithSummary(
-        spotify.kind,
-        spotify.id,
-        500,
+      return this.importSongs(
+        await this.spotifyCatalog.loadWithSummary(spotify.kind, spotify.id, 500, signal),
         signal,
       );
-      signal.throwIfAborted();
-      const items = source.items.slice(0, 500),
-        results = new Array<Track | undefined>(items.length);
-      let next = 0;
-      // Await all raw work before returning, even if a dependency ignores cancellation.
-      await Promise.all(
-        Array.from({ length: Math.min(3, items.length) }, async () => {
-          while (!signal.aborted && next < items.length) {
-            const index = next++;
-            try {
-              signal.throwIfAborted();
-              const found = await this.matchSong(items[index]);
-              signal.throwIfAborted();
-              if (
-                validSearchTrack(found) &&
-                found.embeddable &&
-                (found.source === undefined || found.source === 'youtube')
-              )
-                results[index] = copySearchTrack(found);
-            } catch {
-              if (signal.aborted) return;
-            }
-          }
-        }),
-      );
-      signal.throwIfAborted();
-      const seen = new Set<string>(),
-        videos = results.filter((track): track is Track => {
-          if (!track || seen.has(track.id)) return false;
-          seen.add(track.id);
-          return true;
-        });
-      return {
-        videos,
-        ...(source.total !== undefined ? { total: source.total } : {}),
-        skipped: source.skipped + items.length - videos.length,
-        limited: source.limited || source.items.length > 500,
-      };
     }
     const ids: string[] = [],
       seen = new Set<string>();
@@ -1131,20 +1154,41 @@ export class Providers {
         onList,
       );
     }
+    if (isAppleMusic(query)) {
+      const apple = appleRef(query);
+      if (!apple)
+        throw new UserError(
+          'Use a link to a song or an album on Apple Music. Its playlists cannot be read.',
+        );
+      return this.matchList(await loadApple(apple, this.store.settings().playlistLimit), onList);
+    }
     if (soundcloudUrl(query) || /^sc(?:search)?:/i.test(query))
-      return resolveSoundcloud(query, this.store.settings().playlistLimit, (args) =>
-        runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? 'yt-dlp', args),
-      );
+      return this.soundcloud(query, this.store.settings().playlistLimit);
+    if (audiusUrl(query)) return this.audius.resolve(query, this.store.settings().playlistLimit);
+    const onAudius = /^(?:au|audius):\s*(.+)$/i.exec(query)?.[1];
+    if (onAudius) {
+      const found = await this.audius.search(onAudius, 1, signal);
+      if (!found.length) throw new UserError('No results on Audius. Try another search.');
+      return found;
+    }
     if (/^https?:\/\//.test(query))
       throw new UserError(
         this.deezerMetadata
-          ? 'Use a YouTube, Spotify, Deezer or SoundCloud link.'
-          : 'Use a YouTube, Spotify or SoundCloud link.',
+          ? 'Use a YouTube, Spotify, Apple Music, Deezer, SoundCloud or Audius link.'
+          : 'Use a YouTube, Spotify, Apple Music, SoundCloud or Audius link.',
       );
     const audio = /\b(live|video|konsert|concert)\b/i.test(query) ? query : query + ' audio';
     const found = await this.search(audio, 5);
     if (!found[0]) throw new UserError('No results. Try another search.');
     return [found[0]];
+  }
+  private soundcloud(query: string, limit: number, searchCount?: number) {
+    return resolveSoundcloud(
+      query,
+      limit,
+      (args) => runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? 'yt-dlp', args),
+      searchCount,
+    );
   }
   private retainedStreamSource(track: Track, key: string, now: number) {
     if (track.live) return;
@@ -1195,6 +1239,8 @@ export class Providers {
       this.retainStreamSource(key, { at: retained.at, source: retained.source });
       return { ...retained.source };
     }
+    if (track.source === 'audius')
+      return { url: audiusStream(track.id), headers: '', duration: track.duration };
     // A fresh playback/recovery attempt must not leave an old source available
     // as a fallback when its replacement fails validation or extraction.
     this.streamSources.delete(key);
@@ -1390,7 +1436,16 @@ export class Providers {
   /** One song without an upload does not take the rest of its list along. */
   private async matchList(items: CatalogSong[], onList?: ListProgress): Promise<Track[]> {
     // One song may ask the result page, which costs no daily search. A long list may not.
-    if (items.length === 1) return [await this.matchSong(items[0], 'link')];
+    if (items.length === 1) {
+      try {
+        return [await this.matchSong(items[0], 'link')];
+      } catch (error) {
+        const elsewhere =
+          error instanceof NoMatchError ? await this.matchElsewhere(items[0], true) : null;
+        if (elsewhere) return [elsewhere];
+        throw error;
+      }
+    }
     let failure: unknown,
       outage: unknown,
       without = 0,
@@ -1405,8 +1460,10 @@ export class Providers {
         return track;
       } catch (error) {
         if (error instanceof NoMatchError) {
-          without++;
           failuresInRow = 0;
+          const elsewhere = await this.matchElsewhere(item, false);
+          if (elsewhere) return elsewhere;
+          without++;
           failure ??= error;
         } else {
           failuresInRow++;
@@ -1420,17 +1477,41 @@ export class Providers {
       onList?.skipped?.(without, items.length - tracks.length - without);
     return tracks;
   }
+  /**
+   * A song that YouTube does not have can still be on Audius or SoundCloud. Anyone can upload
+   * there, so the account must carry the artist's name, and Audius must have confirmed it. SoundCloud needs the slow extractor and is
+   * asked for one song at a time, never for each song in a list.
+   */
+  private async matchElsewhere(song: CatalogSong, alone: boolean): Promise<Track | null> {
+    const query = `${song.artists?.[0] ?? song.artist} ${catalogTitle(song.title)}`,
+      artist = normalized(song.artists?.[0] ?? song.artist).replace(/ /g, '');
+    for (const search of [
+      () => this.audius.search(query, 10, undefined, true),
+      ...(alone ? [() => this.soundcloud(`sc:${query}`, 5, 5)] : []),
+    ]) {
+      const found = (await search().catch(() => [])).find(
+        (track) => channelName(track.artist) === artist && scoreMatch(song, track) >= 0.85,
+      );
+      if (found) return { ...found, catalog: song };
+    }
+    return null;
+  }
   /** Radio only takes uploads that also pass its own recording check. */
   async matchSong(input: CatalogSong, use: 'list' | 'link' | 'radio' = 'list'): Promise<Track> {
     const forRadio = use === 'radio';
     let song = input;
-    if (input.id && !input.isrc) {
+    const enrich = async () => {
+      if (!song.id || song.isrc) return false;
       try {
-        song = await this.spotifyCatalog.enrich(input);
+        song = await this.spotifyCatalog.enrich(song);
       } catch {
         /* Metadata already sufficient for a strict fallback match. */
       }
-    }
+      return Boolean(song.isrc);
+    };
+    // Spotify lists album songs without a code. Asking for each one spends the app's shared
+    // allowance and time, so in a list only a song that was not found by name is looked up.
+    if (use !== 'list') await enrich();
     const key =
       (forRadio ? 'radio-match:v2:' : 'match:v3:') +
       JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
@@ -1467,12 +1548,13 @@ export class Providers {
     };
     // A playlist can hold hundreds of songs, far more than the result page should be asked for.
     const pageUse = forRadio ? 'radio' : use === 'link' ? 'search' : null;
-    let candidates: Track[] = [];
-    if (song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc))
-      candidates = await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified, pageUse);
-    let ranked = best(candidates);
+    const byCode = async () =>
+      song.isrc && /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/i.test(song.isrc)
+        ? best(await this.search(`"${song.isrc}"`, 6, true, undefined, onUnverified, pageUse))
+        : [];
+    let ranked = await byCode();
     if (!ranked.length) {
-      candidates = await this.search(
+      const candidates = await this.search(
         `${song.artist} ${catalogTitle(song.title)} official audio`,
         12,
         true,
@@ -1482,6 +1564,7 @@ export class Providers {
       );
       ranked = best(candidates);
     }
+    if (!ranked.length && (await enrich())) ranked = await byCode();
     if (!ranked[0]) {
       const message = `Could not find a reliable audio match for ${song.artist} - ${song.title}.`;
       // An upload that could not be checked may still be the right one later.
@@ -1538,7 +1621,8 @@ export class Providers {
         .filter(([, at]) => Date.now() - at < 7 * 86400000)
         .map(([id]) => id),
     ];
-    const soundcloud = seed.source === 'soundcloud' && !seed.concert;
+    const soundcloud = seed.source === 'soundcloud' && !seed.concert,
+      audius = seed.source === 'audius' && !seed.concert;
     const result = await selectRadio({
       verifyContent: this.verifyRadioContent,
       seed,
@@ -1551,13 +1635,10 @@ export class Providers {
       requireEmbeddable: Boolean(seed.concert),
       search: (query) =>
         soundcloud
-          ? resolveSoundcloud(
-              `sc:${query}`,
-              5,
-              (args) => runJson<ExtractedMedia>(process.env.YTDLP_PATH ?? 'yt-dlp', args),
-              5,
-            )
-          : this.search(query, 20, true),
+          ? this.soundcloud(`sc:${query}`, 5, 5)
+          : audius
+            ? this.audius.search(query, 10)
+            : this.search(query, 20, true),
       ...this.radioCatalog(),
       favoriteRecordings: this.store.favorites().flatMap((favorite) => {
         const recording = favoriteRecording(favorite.query);
@@ -1569,12 +1650,14 @@ export class Providers {
       result.source === 'catalog' ||
       result.source === 'artist-catalog' ||
       result.source === 'concert'
-        ? 'deezer'
+        ? 'catalog'
         : result.source === 'mix'
           ? 'youtube'
           : soundcloud
             ? 'soundcloud'
-            : 'artist';
+            : audius
+              ? 'audius'
+              : 'artist';
     if (result.error) throw result.error;
     return result.track;
   }

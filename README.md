@@ -27,7 +27,7 @@ Play music in a Discord voice channel, share a concert with video, or open a pri
 
 Ordinary queue additions append after existing entries, including eligible radio suggestions. Explicit play-next and play-now controls retain their distinct behavior. A full queue rejects additions without silently dropping earlier entries.
 
-YouTube video uses the official embedded player. SoundCloud provides audio; Spotify links are matched to a playable source. Core can optionally match canonical Deezer track, album and playlist metadata through existing sources with `DEEZER_METADATA=1`; this does not stream Deezer audio or fill the quiz catalog. See the [source investigation](docs/MUSIC_SOURCE_INVESTIGATION.md). Provider availability and browser autoplay rules still apply.
+YouTube video uses the official embedded player. SoundCloud and Audius provide audio; Spotify and Apple Music links are matched to a playable source. Core can optionally match canonical Deezer track, album and playlist metadata through existing sources with `DEEZER_METADATA=1`; this does not stream Deezer audio or fill the quiz catalog. See the [source investigation](docs/MUSIC_SOURCE_INVESTIGATION.md). Provider availability and browser autoplay rules still apply.
 
 ## Built for the big screen. Ready for your pocket.
 
@@ -89,9 +89,9 @@ establish production deployment or restart Activity/Rust experiments.
 
 Use `main` for ordinary bot/web updates. The separate `beta` branch retains v3 and Discord Activity experiments. Stable queue and player fixes can be reviewed independently without the Activity SDK, routes or test configuration. See [release channels](docs/RELEASE_CHANNELS.md) for extraction and review boundaries.
 
-## Concert extras preview
+## Reactions and shared moments
 
-The closed-by-default Concert extras panel offers reactions and shared timestamp bookmarks. It needs matching website and Core source. The website-only room fallback disables extras. Open **Games** in the main navigation for Guess the Song.
+A row of reactions sits under the video in rooms and concerts. They float beside the video for everybody at once, also on a TV. The closed-by-default Shared moments panel holds timestamp bookmarks. Both need matching website and Core source. Open **Games** in the main navigation for Guess the Song.
 
 ## Run your own Afterparty
 

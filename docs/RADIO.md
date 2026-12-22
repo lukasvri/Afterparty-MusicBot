@@ -177,7 +177,14 @@ of one of the first songs in the original mix. That is one hop from the chosen s
 never further, with at most one new lookup for each pick and the same checks. The chosen
 song remains the anchor.
 
-Without enough mix songs, Deezer's public catalog supplies the song relationships. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
+Without enough mix songs, open catalogs supply the song relationships. `open-catalog.ts` identifies the
+original song and artist at ListenBrainz (MusicBrainz and Apple's catalog help with names it does not know),
+reads which artists the same people listen to, and puts those with the same genre tags first. Songs by the
+nearest artists come from ListenBrainz, and top songs from Apple's public catalog. Neither needs a key. One song
+costs at most five requests and is remembered for a day. A refusal from a catalog rests it for six hours, a busy
+answer for a minute. Shared listeners alone favour the biggest pop stars, which is why genre decides first.
+
+Deezer is the fallback while it exists: its keyless API closes in January 2027. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 
 When every cached similar song is already known, Core can refresh that list in
 the background. Selection continues through the existing search stages while
@@ -217,7 +224,7 @@ a later retry. This does not cache permissions or broaden music relationships.
 
 A whole set (20 minutes to 6 hours, not a live stream) is followed by another
 set, never by a single song. Core reads the performer from the set title or
-channel, asks Deezer for related artists, and searches YouTube for
+channel, asks the open catalogs (then Deezer) for related artists, and searches YouTube for
 `<artist> live set`. Performers already heard come last. A candidate must be a
 full set by that performer, embeddable, not a reaction or trailer, and pass the
 same AI-content check as songs. The pick carries the server's relation token;

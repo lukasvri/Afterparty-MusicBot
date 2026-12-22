@@ -1,3 +1,7 @@
+import {
+  validReaction,
+  type LiveReaction,
+} from '../../../../../services/core/src/social-protocol.ts';
 import { LiveClock } from '../../../../../lib/live-clock.ts';
 import {
   acceptsLiveState,
@@ -18,6 +22,7 @@ export type ConcertAudioView = {
 export type ConcertAudioOptions = {
   source?: (path: string) => EventSource;
   fetch?: typeof fetch;
+  onReaction?: (reaction: LiveReaction) => void;
   monotonic?: () => number;
   wallTime?: number;
   setInterval?: typeof globalThis.setInterval;
@@ -114,6 +119,10 @@ export function createConcertAudio(
         if (held) return;
         try {
           const message = JSON.parse(event.data);
+          if (message.type === 'reaction' && validReaction(message.reaction)) {
+            options.onReaction?.(message.reaction);
+            return;
+          }
           const state = message.type === 'state' ? readLiveState(message.state) : null;
           if (!state || !acceptsLiveState(latest, state, guildId)) return;
           if (latest && latest.epoch !== state.epoch) {
