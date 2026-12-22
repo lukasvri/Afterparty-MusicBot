@@ -17,7 +17,7 @@ export const FRAME_MS = 20,
 /** Decoded music kept ready before the volume is applied, to outlast a network interruption. */
 export const READ_AHEAD_SECONDS = 20;
 /** Finished music on its way to Discord. Short, because a new volume is heard only after it. */
-export const MIX_AHEAD_FRAMES = 20;
+export const MIX_AHEAD_FRAMES = 15;
 /** After a real interruption, one longer wait sounds better than a row of short gaps. */
 const REBUFFER_FRAMES = 50;
 /** Percentage points per frame: from full volume to silence in a fifth of a second. */
@@ -267,7 +267,7 @@ export class Mixer extends Readable {
   disposed = false;
   lastError: Error | null = null;
   constructor(options: MixerOptions) {
-    super({ highWaterMark: FRAME_BYTES * 6 });
+    super({ highWaterMark: FRAME_BYTES * 2 });
     this.options = options;
     this.main = options.first;
     this.mainFrames = options.initialFrames ?? [];
