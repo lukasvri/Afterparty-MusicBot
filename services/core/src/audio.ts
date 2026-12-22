@@ -14,6 +14,14 @@ import type { Track } from './types.ts';
 export const DECODER_TIMEOUT_MS = 6000;
 export const FRAME_MS = 20,
   FRAME_BYTES = 3840;
+/** Decoded music kept ready before the volume is applied, to outlast a network interruption. */
+export const READ_AHEAD_SECONDS = 20;
+/** Finished music on its way to Discord. Short, because a new volume is heard only after it. */
+export const MIX_AHEAD_FRAMES = 15;
+/** After a real interruption, one longer wait sounds better than a row of short gaps. */
+const REBUFFER_FRAMES = 50;
+/** Percentage points per frame: from full volume to silence in a fifth of a second. */
+const VOLUME_STEP = 10;
 /** Respect the voice channel ceiling without forcing every server down to 96 kbit/s. */
 export function audioBitrate(channel: number, requestedKbps: number) {
   const ceiling = Number.isFinite(channel) && channel >= 8000 ? channel : 64000;
@@ -39,8 +47,12 @@ export class PcmDecoder {
   ended = false;
   error: Error | null = null;
   disposed = false;
-  pending: Buffer = Buffer.alloc(0);
-  iterator: AsyncIterator<Buffer>;
+  private chunks: Buffer[] = [];
+  private queued = 0;
+  private filling = false;
+  private started = false;
+  private wake: (() => void) | null = null;
+  private iterator: AsyncIterator<Buffer>;
   closed: Promise<void>;
   constructor(
     source: { url: string; headers: string; duration?: number | undefined },
@@ -103,43 +115,83 @@ export class PcmDecoder {
     );
     this.child.stdout.on('error', () => {});
   }
+  /** Reads ahead in the background. Errors wait until the music before them has been used. */
+  private async fill() {
+    if (this.filling) return;
+    this.filling = true;
+    try {
+      while (
+        !this.ended &&
+        !this.error &&
+        !this.disposed &&
+        this.queued < READ_AHEAD_SECONDS * 50 * FRAME_BYTES
+      ) {
+        const next = await this.iterator.next();
+        if (next.done) {
+          // EOF alone cannot distinguish a successful decode from a subprocess crash.
+          await this.closed;
+          if (!this.error) this.ended = true;
+        } else if (!this.error) {
+          this.chunks.push(next.value);
+          this.queued += next.value.length;
+        }
+        this.wake?.();
+      }
+    } catch (error) {
+      this.error ??= error instanceof Error ? error : new Error('Audio decoding stopped.');
+    } finally {
+      this.filling = false;
+      this.wake?.();
+    }
+  }
+  /** Waits for this much music, the end of the source, or the time limit. */
+  private async waitFor(bytes: number, limitMs: number) {
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      this.wake?.();
+    }, limitMs);
+    while (this.queued < bytes && !this.ended && !this.error && !expired) {
+      const news = new Promise<void>((resolve) => {
+        this.wake = resolve;
+      });
+      void this.fill();
+      await news;
+    }
+    this.wake = null;
+    clearTimeout(timer);
+  }
+  private take(): Buffer {
+    const parts: Buffer[] = [];
+    let missing = Math.min(FRAME_BYTES, this.queued);
+    this.queued -= missing;
+    while (missing > 0) {
+      const chunk = this.chunks[0];
+      if (chunk.length <= missing) this.chunks.shift();
+      else this.chunks[0] = chunk.subarray(missing);
+      parts.push(chunk.subarray(0, missing));
+      missing -= parts.at(-1)!.length;
+    }
+    return parts.length === 1 ? parts[0] : Buffer.concat(parts);
+  }
   async frame(): Promise<Buffer | null> {
-    while (this.pending.length < FRAME_BYTES && !this.ended) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        if (this.error) throw this.error;
-        const next = await Promise.race([
-          (async () => {
-            const next = await this.iterator.next();
-            // EOF alone cannot distinguish a successful decode from a subprocess crash.
-            if (next.done) {
-              await this.closed;
-              if (this.error) throw this.error;
-            }
-            return next;
-          })(),
-          new Promise<never>((_resolve, reject) => {
-            timer = setTimeout(
-              () => reject(new Error('The audio stream stopped delivering data.')),
-              DECODER_TIMEOUT_MS,
-            );
-          }),
-        ]);
-        if (next.done) this.ended = true;
-        else
-          this.pending = this.pending.length
-            ? Buffer.concat([this.pending, next.value])
-            : next.value;
-      } catch (error) {
+    if (this.queued < FRAME_BYTES && !this.ended) {
+      const asked = performance.now();
+      await this.waitFor(FRAME_BYTES, DECODER_TIMEOUT_MS);
+      const waited = performance.now() - asked;
+      // The finished music has run out by now, so listeners already hear the gap.
+      if (this.started && waited > MIX_AHEAD_FRAMES * FRAME_MS)
+        await this.waitFor(REBUFFER_FRAMES * FRAME_BYTES, Math.max(0, DECODER_TIMEOUT_MS - waited));
+      if (this.queued < FRAME_BYTES && !this.ended) {
+        const error = this.error ?? new Error('The audio stream stopped delivering data.');
         this.stop();
         throw error;
-      } finally {
-        clearTimeout(timer);
       }
     }
-    if (!this.pending.length) return null;
-    const frame = this.pending.subarray(0, FRAME_BYTES);
-    this.pending = this.pending.subarray(FRAME_BYTES);
+    if (!this.queued) return null;
+    const frame = this.take();
+    this.started = true;
+    void this.fill();
     // Observe the normal decoder read without adding another reader or changing
     // stream flow. Later frames and retired decoders cannot repeat readiness.
     const ready = this.onFirstFrame;
@@ -150,6 +202,11 @@ export class PcmDecoder {
   stop() {
     this.disposed = true;
     this.onFirstFrame = undefined;
+    this.chunks = [];
+    this.queued = 0;
+    // A later read must fail at once instead of waiting for data that never comes.
+    this.error ??= new Error('Audio decoding stopped.');
+    this.wake?.();
     this.child.stdout.destroy();
     this.child.kill('SIGKILL');
   }
@@ -173,6 +230,8 @@ export function mixPcm(a: Buffer, b: Buffer | null, progress: number, volume: nu
   }
   return out;
 }
+/** The next song may need a slow lookup, so it starts well before its first note. */
+const PREPARE_NEXT_SECONDS = 35;
 export type Prepared = { track: Track; decoder: PcmDecoder };
 export type BufferedTrack = Prepared & { frames: Buffer[] };
 type MixerOptions = {
@@ -182,6 +241,8 @@ type MixerOptions = {
   volume: () => number;
   crossfade: () => number;
   next: (from: Track) => Promise<Prepared | null>;
+  /** Whether the song being prepared is still the one that plays next. */
+  nextUnchanged?: () => boolean;
   onSegment: (track: Track, startFrame: number, offset: number) => void;
   bitrate: number;
   onDiagnostic?: (reason: 'crossfade-unavailable') => void;
@@ -206,11 +267,14 @@ export class Mixer extends Readable {
   preparationGeneration = 0;
   fadeFrame = 0;
   fadeLength = 0;
+  private volume: number | undefined;
+  /** The song is over and the next one is still being looked up. */
+  awaitingNext = false;
   reading = false;
   disposed = false;
   lastError: Error | null = null;
   constructor(options: MixerOptions) {
-    super({ highWaterMark: FRAME_BYTES * 6 });
+    super({ highWaterMark: FRAME_BYTES * 2 });
     this.options = options;
     this.main = options.first;
     this.mainFrames = options.initialFrames ?? [];
@@ -347,8 +411,16 @@ export class Mixer extends Readable {
     this.nextFrames = [];
     return { ...prepared, frames };
   }
-  invalidateNext() {
+  /** Call after a queue change. A next song that is still next keeps its preparation. */
+  invalidateNext(force = false) {
     if (this.fadeFrame) return;
+    if (
+      !force &&
+      (this.nextPrepared || this.preparing) &&
+      !this.nextFailed &&
+      this.options.nextUnchanged?.()
+    )
+      return;
     this.preparationGeneration++;
     this.nextPrepared?.decoder.stop();
     this.nextPrepared = null;
@@ -376,16 +448,23 @@ export class Mixer extends Readable {
     if (this.disposed) return null;
     const remaining = this.main.track.duration - this.offset - this.trackFrame / 50;
     const fadeSeconds = this.fadeSeconds();
-    if (remaining < fadeSeconds + 20 && !this.main.track.live) this.prepare();
+    // A source can end before its stated duration. Its reserve tells well in advance.
+    if (
+      !this.main.track.live &&
+      (this.main.decoder.ended || remaining < fadeSeconds + PREPARE_NEXT_SECONDS)
+    )
+      this.prepare();
     let a = await this.readMainFrame();
     if (this.disposed) return null;
     if (!a) {
+      this.awaitingNext = true;
       if (this.preparing) await this.preparing;
       if (!this.nextPrepared) {
         this.prepare();
         if (this.preparing) await this.preparing;
       }
       if (!this.nextFrames.length && this.nextReady) await this.nextReady;
+      this.awaitingNext = false;
       if (this.disposed || !this.nextPrepared || this.nextFailed) return null;
       const consumed = this.fadeFrame ? this.fadeFrame - 1 : 0;
       this.promoteNext(consumed);
@@ -418,7 +497,11 @@ export class Mixer extends Readable {
     if (this.fadeFrame && this.nextPrepared) {
       b = this.nextFrames.shift()!;
     }
-    const packet = mixPcm(a, b, progress, this.options.volume());
+    // A sudden jump clicks, so a new volume glides in over a few frames.
+    const target = this.options.volume();
+    this.volume ??= target;
+    this.volume += Math.max(-VOLUME_STEP, Math.min(VOLUME_STEP, target - this.volume));
+    const packet = mixPcm(a, b, progress, this.volume);
     this.frameIndex++;
     this.trackFrame++;
     if (this.fadeFrame) {
@@ -498,10 +581,35 @@ export function encodeOpus(mixer: Mixer, bitrate: number) {
   mixer.once('close', () => {
     if (!mixer.readableEnded) stream.destroy();
   });
-  mixer.pipe(process.stdin);
+  // Encode only what is about to be sent. The network reserve stays in front of the mixer,
+  // where a new volume still reaches it.
+  let mixed = 0,
+    encoded = 0;
+  const feed = () => {
+    while (!mixer.destroyed && mixed - (encoded - stream.readableLength) < MIX_AHEAD_FRAMES) {
+      const frame = mixer.read(FRAME_BYTES);
+      if (!frame) return;
+      mixed++;
+      process.stdin.write(frame);
+    }
+  };
+  const push = stream.push.bind(stream),
+    read = stream.read.bind(stream);
+  stream.push = (packet) => {
+    if (packet) encoded++;
+    const more = push(packet);
+    feed();
+    return more;
+  };
+  stream.read = (size) => {
+    const packet = read(size);
+    if (packet) feed();
+    return packet;
+  };
+  mixer.on('readable', feed);
+  mixer.once('end', () => process.stdin.end());
   process.stdout.pipe(stream, { end: false });
   stream.once('close', () => {
-    mixer.unpipe(process.stdin);
     mixer.destroy();
     process.stdin.destroy();
     process.stdout.destroy();
@@ -514,7 +622,8 @@ function processEnvFfmpeg() {
 }
 export interface Sink {
   diagnostics?(): { missedFrames: number; maxConsecutiveMissedFrames: number };
-  play(stream: Readable, id: string): void;
+  /** While waiting is true, silence is expected and never counts as a broken source. */
+  play(stream: Readable, id: string, waiting?: () => boolean): void;
   pause(): void;
   resume(): void;
   stop(): void;
@@ -526,6 +635,7 @@ export interface Sink {
   /** Reports how long Discord received no packet while audio was expected. */
   onUnderrun?: ((durationMs: number) => void) | null;
 }
+const SILENT_PACKET = Buffer.from([0xf8, 0xff, 0xfe]);
 export class DiscordSink implements Sink {
   missedFrames = 0;
   maxConsecutiveMissedFrames = 0;
@@ -572,7 +682,7 @@ export class DiscordSink implements Sink {
     };
   }
 
-  play(stream: Readable, id: string) {
+  play(stream: Readable, id: string, waiting?: () => boolean) {
     this.sourceEnded = false;
     this.lastDuration = 0;
     this.lastAdvance = performance.now();
@@ -593,6 +703,7 @@ export class DiscordSink implements Sink {
         if (this.lastMissing && !this.wantedPause) this.onUnderrun?.(this.lastMissing * FRAME_MS);
         this.lastMissing = 0;
       } else if (!this.sourceEnded && !this.wantedPause) {
+        if (waiting?.()) return SILENT_PACKET;
         this.missedFrames++;
         this.lastMissing++;
         this.maxConsecutiveMissedFrames = Math.max(

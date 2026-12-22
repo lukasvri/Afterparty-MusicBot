@@ -343,11 +343,13 @@ export class Engine extends EventEmitter {
       this.radioRetryAt = 0;
       this.radioError = '';
     }
+    const refade = change.crossfade !== undefined && change.crossfade !== this.settings.crossfade;
     this.settings = { ...this.settings, ...change };
     this.store.set('settings', this.settings);
     if (change.radio === false) this.queue = this.queue.filter((t) => !t.radio);
     this.persist();
-    this.mixer?.invalidateNext();
+    // The prepared reserve is as long as the crossfade it was made for.
+    this.mixer?.invalidateNext(refade);
     this.changed();
   }
   /** The song from the latest addition, or null when several were added together. */
@@ -491,12 +493,18 @@ export class Engine extends EventEmitter {
     });
     return this.radioTask;
   }
+  private plannedNext = '';
+  private nextEntry(from: Track) {
+    if (this.loop) return 'loop';
+    return this.queue.find((t) => t.entryId !== from.entryId)?.entryId ?? '';
+  }
   async preparedNext(from: Track, signal: AbortSignal) {
     const generation = this.generation;
     this.dropUnsafeRadio(from.radio ? (this.radioSeed ?? from) : from);
     const next = this.loop
       ? { ...from, entryId: randomUUID() }
       : this.queue.find((t) => t.entryId !== from.entryId);
+    this.plannedNext = this.nextEntry(from);
     if (!next) return null;
     // Extraction belongs to this run. The mixer owns the decoded next source
     // and can hand it off intact when a skip starts a new run.
@@ -653,7 +661,7 @@ export class Engine extends EventEmitter {
         prepared.decoder.stop();
         return;
       }
-      const mixer = new Mixer({
+      const mixer: Mixer = new Mixer({
         onDiagnostic: (reason) => this.diagnostics.note(reason),
         first: prepared,
         initialFrames: buffered?.frames,
@@ -665,6 +673,7 @@ export class Engine extends EventEmitter {
             : this.volume,
         crossfade: () => this.settings.crossfade,
         next: (from) => this.preparedNext(from, signal),
+        nextUnchanged: () => this.plannedNext === this.nextEntry(mixer.main.track),
         onSegment: (t, startFrame, initial) => {
           this.segments.push({ track: t, startFrame, offset: initial });
         },
@@ -673,7 +682,7 @@ export class Engine extends EventEmitter {
       this.mixer = mixer;
       this.runId = randomUUID();
       mixer.on('error', () => {});
-      this.sink.play(encodeOpus(mixer, this.bitrate).stream, this.runId);
+      this.sink.play(encodeOpus(mixer, this.bitrate).stream, this.runId, () => mixer.awaitingNext);
       this.loading = false;
       this.startFailures = 0;
       if (this.paused) this.sink.pause();
