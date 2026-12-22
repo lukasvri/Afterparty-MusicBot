@@ -1,0 +1,59 @@
+import { CONCERT_CATALOG, type ConcertRecording } from '../../../../../lib/concert-catalog.ts';
+import { normalized } from '../../../../../services/core/src/matching.ts';
+
+const words = new Map(
+  CONCERT_CATALOG.map((entry) => [
+    entry,
+    normalized(
+      `${entry.artist} ${entry.title} ${entry.stage ?? ''} ${entry.eventName} ${entry.year}`,
+    ),
+  ]),
+);
+
+/** Sets from one festival or all of them, newest year first. Zero means every year. */
+export function concertSets(eventId = '', year = 0): ConcertRecording[] {
+  const seen = new Set<string>();
+  return CONCERT_CATALOG.filter(
+    (entry) =>
+      (!eventId || entry.eventId === eventId) &&
+      (!year || entry.year === year) &&
+      !seen.has(entry.videoId) &&
+      seen.add(entry.videoId),
+  ).sort((a, b) => b.year - a.year);
+}
+
+/** Every word must occur, in any order. Sets by the artist come before sets that mention them. */
+export function searchSets(sets: readonly ConcertRecording[], query: string): ConcertRecording[] {
+  const wanted = normalized(query);
+  if (!wanted) return [...sets];
+  const terms = wanted.split(' ');
+  const rank = (entry: ConcertRecording) => {
+    const artist = normalized(entry.artist);
+    if (artist === wanted) return 0;
+    if (artist.startsWith(wanted)) return 1;
+    return terms.some((term) => artist.includes(term)) ? 2 : 3;
+  };
+  return sets
+    .filter((entry) => terms.every((term) => words.get(entry)?.includes(term)))
+    .map((entry) => ({ entry, rank: rank(entry) }))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ entry }) => entry);
+}
+
+const USUAL =
+  'live at the a in full set dj music festival official video hd 4k from by and x b2b'.split(' ');
+/** The title, when it says more than the artist, festival, year and stage beside it. */
+export function titleDetail(entry: ConcertRecording): string {
+  const known = new Set([
+    ...USUAL,
+    ...normalized(`${entry.artist} ${entry.eventName} ${entry.year} ${entry.stage ?? ''}`).split(
+      ' ',
+    ),
+  ]);
+  const extra = normalized(entry.title)
+    .split(' ')
+    .filter((word) => !known.has(word))
+    .join(' ');
+  const weekend = /^(?:we|weekend) ?(\d)$/.exec(extra);
+  return weekend ? `Weekend ${weekend[1]}` : extra && entry.title;
+}

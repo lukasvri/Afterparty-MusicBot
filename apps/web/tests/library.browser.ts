@@ -464,6 +464,51 @@ test('a failed optional library download leaves the room usable and never change
 });
 
 test(
+  'one search covers every festival and year, also from the search tab',
+  { timeout: 20000 },
+  async () => {
+    const f = await fixture(390);
+    try {
+      await f.page.getByRole('button', { name: 'Search', exact: true }).click();
+      await f.page.getByRole('button', { name: /^Browse festival sets/ }).click();
+      const catalog = f.page.getByRole('region', { name: 'Festival concerts', exact: true }),
+        sets = catalog.getByRole('listitem'),
+        total = new Set(CONCERT_CATALOG.map((entry) => entry.videoId)).size;
+      await catalog.getByText(`${total} festival sets`, { exact: true }).waitFor();
+      assert.equal(
+        await catalog.getByRole('button', { name: 'Add selected year to queue' }).count(),
+        0,
+        'everything at once is never offered',
+      );
+      const search = catalog.getByLabel('Find an artist or stage', { exact: true });
+      await search.fill('garrix 2025');
+      const expected = CONCERT_CATALOG.filter(
+        (entry) => entry.year === 2025 && /garrix/i.test(entry.artist + entry.title),
+      );
+      assert(new Set(expected.map((entry) => entry.eventId)).size > 1);
+      await catalog.getByText(`${expected.length} matching sets`, { exact: true }).waitFor();
+      assert.equal(await sets.count(), expected.length);
+      assert.match(await sets.first().innerText(), /Garrix[^]*2025/);
+      const wanted = expected.at(-1)!;
+      await catalog
+        .getByRole('button', { name: `Add festival set: ${wanted.title}`, exact: true })
+        .click();
+      await f.page.waitForFunction(() => document.querySelector('.count')?.textContent === '2');
+      assert.equal(f.writes[0].videoId, wanted.videoId);
+      assert.equal(await search.inputValue(), 'garrix 2025', 'the search stays for the next pick');
+      await search.fill('nobody plays under this name');
+      await catalog.getByText(/^No sets match this search/).waitFor();
+      assert.equal(
+        await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false,
+      );
+      assert.deepEqual(f.errors, []);
+    } finally {
+      await f.close();
+    }
+  },
+);
+test(
   'catalog and favorites stop before a full queue would create a partial import',
   { timeout: 20000 },
   async () => {
@@ -471,6 +516,7 @@ test(
     try {
       await f.page.getByText('1 queue spaces available.', { exact: true }).waitFor();
       const catalog = f.page.getByRole('region', { name: 'Festival concerts', exact: true });
+      await catalog.getByLabel('Festival', { exact: true }).selectOption('ultra-miami');
       assert.equal(
         await catalog
           .getByRole('button', { name: 'Add selected year to queue', exact: true })

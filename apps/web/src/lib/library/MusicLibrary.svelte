@@ -156,10 +156,17 @@
 
 <section class="music-library" aria-label="Your music library">
   <nav class="library-nav" aria-label="Library sections">
+    <a href="#festival-title">Festival sets</a>
     <a href="#library-title">Your collection</a>
     <a href="#playlist-import-title">Playlist import</a>
-    <a href="#festival-title">Festival sets</a>
   </nav>
+  <ConcertCatalog
+    onPreviewPlaylist={(url) => playlistImport?.preview(url)}
+    busy={busy || adding}
+    capacity={limit}
+    {queuedIds}
+    onAdd={(ids) => add(ids, true)}
+  />
   <section class="local-library" aria-labelledby="library-title">
     <p class="eyebrow red">GOOD NIGHTS, SAVED</p>
     <h2 id="library-title">Your collection</h2>
@@ -351,13 +358,6 @@
     {queuedIds}
     onAdd={(ids) => add(ids, true)}
   />
-  <ConcertCatalog
-    onPreviewPlaylist={(url) => playlistImport?.preview(url)}
-    busy={busy || adding}
-    capacity={limit}
-    {queuedIds}
-    onAdd={(ids) => add(ids, true)}
-  />
 </section>
 
 <style>
@@ -368,18 +368,20 @@
     min-width: 0;
   }
   .library-nav {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     padding: 14px 18px;
     border-bottom: 1px solid var(--line);
     background: #111113;
   }
   .library-nav a {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
+    text-align: center;
     min-height: 44px;
-    padding: 8px 10px;
+    padding: 8px 4px;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--surface);
@@ -394,6 +396,7 @@
   }
   .local-library {
     border: 0;
+    border-top: 1px solid var(--line);
     border-radius: 0;
     background: transparent;
     padding: 22px 20px;

@@ -1,12 +1,13 @@
 <script lang="ts">
   import Icon from '#lib/ui/Icon.svelte';
+  import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import { ROOM_QUEUE_LIMIT } from '../../../../../services/core/src/protocol.ts';
-  import { normalized } from '../../../../../services/core/src/matching.ts';
   import {
     CONCERT_CATALOG,
     CONCERT_SOURCES,
     CONCERT_PLAYLISTS,
   } from '../../../../../lib/concert-catalog.ts';
+  import { concertSets, searchSets, titleDetail } from '#lib/library/concert-search.ts';
   let {
     busy,
     capacity = ROOM_QUEUE_LIMIT,
@@ -24,25 +25,18 @@
     Math.max(0, Math.min(ROOM_QUEUE_LIMIT, Number.isFinite(capacity) ? Math.floor(capacity) : 0)),
   );
   const events = [...new Map(CONCERT_CATALOG.map((entry) => [entry.eventId, entry.eventName]))];
-  let eventId = $state(events[0]?.[0] ?? '');
-  let selectionYear = $state(0);
+  // An empty festival and year zero mean all of them.
+  let eventId = $state('');
+  let year = $state(0);
   let adding = $state(false);
   let error = $state('');
   let query = $state('');
   let page = $state(0);
-  const years = $derived(
-    [
-      ...new Set(
-        CONCERT_CATALOG.filter((entry) => entry.eventId === eventId).map((entry) => entry.year),
-      ),
-    ].sort((a, b) => b - a),
-  );
-  const year = $derived(years.includes(selectionYear) ? selectionYear : (years[0] ?? 0));
-  const selected = $derived(
-    CONCERT_CATALOG.filter((entry) => entry.eventId === eventId && entry.year === year).filter(
-      (entry, index, all) =>
-        all.findIndex((candidate) => candidate.videoId === entry.videoId) === index,
-    ),
+  const yearsOf = (event: string) => [...new Set(concertSets(event).map((entry) => entry.year))];
+  const years = $derived(yearsOf(eventId));
+  const selected = $derived(concertSets(eventId, year));
+  const scope = $derived(
+    [events.find(([value]) => value === eventId)?.[1], year || ''].filter(Boolean).join(' '),
   );
   const coverage = $derived(
     CONCERT_SOURCES.find((source) => source.eventId === eventId && source.year === year),
@@ -50,15 +44,16 @@
   const playlist = $derived(
     CONCERT_PLAYLISTS.find((source) => source.eventId === eventId && source.year === year),
   );
-  const filtered = $derived(
-    selected.filter((entry) =>
-      normalized(`${entry.artist} ${entry.title} ${entry.stage ?? ''}`).includes(normalized(query)),
-    ),
-  );
+  const filtered = $derived(searchSets(selected, query));
   const pages = $derived(Math.max(1, Math.ceil(filtered.length / 20)));
   const currentPage = $derived(Math.min(page, pages - 1));
   const shown = $derived(filtered.slice(currentPage * 20, (currentPage + 1) * 20));
   const pendingSets = $derived(selected.filter((entry) => !queuedIds.includes(entry.videoId)));
+  function reset() {
+    page = 0;
+    query = '';
+    error = '';
+  }
   async function add(ids: readonly string[]) {
     if (busy || adding || !ids.length) return;
     const next = ids.filter((id) => !queuedIds.includes(id));
@@ -85,23 +80,35 @@
 <section class="catalog" aria-labelledby="festival-title" aria-busy={adding}>
   <p class="eyebrow red">THE BIGGER STAGE</p>
   <h2 id="festival-title">Festival concerts</h2>
-  <p>
-    Explore official festival uploads by event and year. Add a set or the selected year to your
-    queue.
-  </p>
   {#if events.length}
+    <p>Full sets from official uploads. Search them all, or pick a festival and a year.</p>
+    <label class="sr-only" for="festival-search">Find an artist or stage</label>
+    <div class="search">
+      <Icon name="search" />
+      <input
+        id="festival-search"
+        type="search"
+        bind:value={query}
+        maxlength="120"
+        autocomplete="off"
+        oninput={() => {
+          page = 0;
+        }}
+        placeholder="Artist, stage or year"
+      />
+    </div>
     <div class="filters">
       <div class="field">
         <label for="festival-event">Festival</label><select
           id="festival-event"
-          bind:value={eventId}
-          onchange={() => {
-            selectionYear = 0;
-            page = 0;
-            query = '';
-            error = '';
+          value={eventId}
+          onchange={(event) => {
+            eventId = event.currentTarget.value;
+            year = eventId ? (yearsOf(eventId)[0] ?? 0) : 0;
+            reset();
           }}
         >
+          <option value="">All festivals</option>
           {#each events as [value, name] (value)}<option {value}>{name}</option>{/each}
         </select>
       </div>
@@ -110,16 +117,113 @@
           id="festival-year"
           value={year}
           onchange={(event) => {
-            selectionYear = Number(event.currentTarget.value);
-            page = 0;
-            query = '';
-            error = '';
+            year = Number(event.currentTarget.value);
+            reset();
           }}
         >
+          <option value={0}>All years</option>
           {#each years as value (value)}<option {value}>{value}</option>{/each}
         </select>
       </div>
     </div>
+    <div class="year-summary">
+      {#if query.trim()}<p role="status">
+          {filtered.length} matching {filtered.length === 1 ? 'set' : 'sets'}{scope
+            ? ` in ${scope}`
+            : ''}
+        </p>{:else}<p role="status" aria-live="polite" aria-atomic="true">
+          {selected.length} festival sets{year ? ` from ${year}` : ''}
+        </p>{/if}
+      {#if eventId && year && !query.trim()}<button
+          type="button"
+          disabled={busy || adding || !pendingSets.length || pendingSets.length > limit}
+          onclick={() => {
+            void add(selected.map((entry) => entry.videoId));
+          }}
+        >
+          Add selected year to queue
+        </button>{/if}
+    </div>
+    {#if eventId && year && !query.trim() && pendingSets.length > limit}
+      <p class="note" role="status">
+        The selected year has {pendingSets.length} new sets, but the queue has room for {limit}. Add
+        individual sets or make room first.
+      </p>
+      {#if limit > 0}<button
+          type="button"
+          disabled={busy || adding}
+          onclick={() => {
+            void add(pendingSets.slice(0, limit).map((entry) => entry.videoId));
+          }}
+        >
+          Add next {limit}
+          {limit === 1 ? 'set' : 'sets'} from {year}
+        </button>{/if}
+    {/if}
+    {#if error}<p role="alert" class="error">{error}</p>{/if}
+    <ol aria-labelledby="festival-title" start={currentPage * 20 + 1}>
+      {#each shown.map( (set) => ({ ...set, queued: queuedIds.includes(set.videoId), detail: titleDetail(set) }) ) as entry (entry.id)}
+        <li>
+          <a
+            class="cover"
+            href={`https://www.youtube.com/watch?v=${entry.videoId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={entry.uploaderName
+              ? `Official upload by ${entry.uploaderName}`
+              : `Linked by ${entry.sourcePublisher}`}
+            aria-label="Official video ↗"
+          >
+            <TrackThumbnail image={`https://i.ytimg.com/vi/${entry.videoId}/mqdefault.jpg`} />
+            <span class="open"><Icon name="external" size={13} /></span>
+          </a>
+          <div class="set">
+            <h3>{entry.artist}</h3>
+            <p class="source">
+              {[eventId && year ? '' : `${entry.eventName} ${entry.year}`, entry.stage]
+                .filter(Boolean)
+                .join(' · ') || entry.eventName}
+            </p>
+            {#if entry.detail}<p class="title">{entry.detail}</p>{/if}
+          </div>
+          <button
+            type="button"
+            class={{ add: true, queued: entry.queued }}
+            disabled={busy || adding || !limit || entry.queued}
+            title={entry.queued ? 'Already queued' : 'Add set to queue'}
+            aria-label={`Add festival set: ${entry.title}`}
+            onclick={() => {
+              void add([entry.videoId]);
+            }}
+          >
+            <Icon name={entry.queued ? 'check' : 'add'} />
+          </button>
+        </li>{/each}
+    </ol>
+    {#if !filtered.length}<p role="status">
+        No sets match this search. Try another artist{scope ? `, or search all festivals` : ''}.
+      </p>{/if}
+    {#if pages > 1}<nav class="actions" aria-label="Festival pages">
+        <button
+          type="button"
+          disabled={currentPage === 0}
+          onclick={() => {
+            page = currentPage - 1;
+          }}
+        >
+          Previous sets
+        </button>
+        <span>Page {currentPage + 1} of {pages}</span>
+        <button
+          type="button"
+          disabled={currentPage >= pages - 1}
+          onclick={() => {
+            page = currentPage + 1;
+          }}
+        >
+          Next sets
+        </button>
+      </nav>{/if}
     {#if coverage}<p class="coverage">
         Includes all {coverage.videoIds.length} verified matching-year links in
         {coverage.publisherName}'s checked source snapshot. Checked {coverage.checkedAt}.{' '}
@@ -165,105 +269,7 @@
           </a>
         </div>
       </div>{/if}
-    <label for="festival-search">Find an artist or stage</label>
-    <input
-      id="festival-search"
-      type="search"
-      bind:value={query}
-      maxlength="120"
-      oninput={() => {
-        page = 0;
-      }}
-      placeholder="Search this festival year"
-    />
-    <div class="year-summary">
-      <p role="status" aria-live="polite" aria-atomic="true">
-        {selected.length} festival sets from {year}
-      </p>
-      <button
-        type="button"
-        disabled={busy || adding || !pendingSets.length || pendingSets.length > limit}
-        onclick={() => {
-          void add(selected.map((entry) => entry.videoId));
-        }}
-      >
-        Add selected year to queue
-      </button>
-    </div>
-    {#if pendingSets.length > limit}<p class="note" role="status">
-        The selected year has {pendingSets.length} new sets, but the queue has room for {limit}. Add
-        individual sets or make room first.
-      </p>{/if}
-    {#if pendingSets.length > limit && limit > 0}<button
-        type="button"
-        disabled={busy || adding}
-        onclick={() => {
-          void add(pendingSets.slice(0, limit).map((entry) => entry.videoId));
-        }}
-      >
-        Add next {limit}
-        {limit === 1 ? 'set' : 'sets'} from {year}
-      </button>{/if}
-    {#if query.trim()}<p role="status">
-        {filtered.length} matching {filtered.length === 1 ? 'set' : 'sets'}
-      </p>{/if}
-    <ol aria-labelledby="festival-title" start={currentPage * 20 + 1}>
-      {#each shown as entry (entry.id)}<li>
-          <h3>{entry.artist}</h3>
-          <p class="title">{entry.title}</p>
-          <p class="source">
-            {entry.uploaderName
-              ? `Official upload by ${entry.uploaderName}`
-              : `Linked by ${entry.sourcePublisher}`}{entry.stage ? ` · ${entry.stage}` : ''}
-          </p>
-          <div class="actions">
-            <button
-              type="button"
-              disabled={busy || adding || !limit || queuedIds.includes(entry.videoId)}
-              aria-label={`Add festival set: ${entry.title}`}
-              onclick={() => {
-                void add([entry.videoId]);
-              }}
-            >
-              {queuedIds.includes(entry.videoId) ? 'Already queued' : 'Add set to queue'}
-            </button>
-            <a
-              href={`https://www.youtube.com/watch?v=${entry.videoId}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Official video ↗"
-            >
-              Official video <Icon name="external" size={15} />
-            </a>
-          </div>
-        </li>{/each}
-    </ol>
-    {#if !filtered.length}<p role="status">
-        No sets match this search. Try another artist or clear the search.
-      </p>{/if}
-    {#if pages > 1}<nav class="actions" aria-label="Festival pages">
-        <button
-          type="button"
-          disabled={currentPage === 0}
-          onclick={() => {
-            page = currentPage - 1;
-          }}
-        >
-          Previous sets
-        </button>
-        <span>Page {currentPage + 1} of {pages}</span>
-        <button
-          type="button"
-          disabled={currentPage >= pages - 1}
-          onclick={() => {
-            page = currentPage + 1;
-          }}
-        >
-          Next sets
-        </button>
-      </nav>{/if}
   {:else}<p role="status">No festival sets are listed yet.</p>{/if}
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
   <p class="note">
     Video availability and browser playback depend on the uploader. Adding sets keeps your current
     playback and saved evenings.
@@ -272,10 +278,6 @@
 
 <style>
   .catalog {
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
     padding: 22px 20px;
     min-width: 0;
   }
@@ -289,33 +291,38 @@
   p {
     font-size: 14px;
     color: var(--muted);
-    line-height: 1.75;
+    line-height: 1.6;
     margin: 12px 0;
     max-width: 78ch;
   }
+  .search {
+    position: relative;
+    margin: 18px 0 14px;
+  }
+  .search > :global(svg) {
+    position: absolute;
+    left: 14px;
+    top: 14px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .search input {
+    padding-left: 44px;
+  }
   .filters {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-    gap: 16px;
-    max-width: 760px;
-    margin: 24px 0;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+    gap: 12px;
   }
   .field {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    font-size: 13px;
     min-width: 0;
   }
-  label {
-    display: block;
-    color: #dedee6;
-    font-size: 13px;
-    font-weight: 550;
-    margin-bottom: 10px;
-  }
   .field label {
-    margin: 0;
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 550;
+    margin-bottom: 6px;
   }
   select,
   input[type='search'] {
@@ -325,17 +332,18 @@
     background: #101216;
     border: 1px solid #424753;
     min-height: 48px;
-    padding: 12px 14px;
+    padding-block: 11px;
+    padding-right: 14px;
     border-radius: 10px;
     width: 100%;
   }
-  input[type='search'] {
-    max-width: 760px;
+  select {
+    padding-left: 12px;
   }
   select:focus-visible,
   input[type='search']:focus-visible {
     outline: 2px solid var(--red);
-    outline-offset: 4px;
+    outline-offset: 2px;
   }
   button {
     background: var(--surface-raised);
@@ -355,87 +363,97 @@
   .year-summary,
   .actions {
     display: flex;
-    gap: 12px;
+    gap: 8px 12px;
     align-items: center;
     flex-wrap: wrap;
-    margin: 18px 0;
   }
   .year-summary {
     justify-content: space-between;
-    border-top: 1px solid var(--line);
-    padding-top: 18px;
-    margin-top: 24px;
+    min-height: 44px;
+    margin: 16px 0 8px;
   }
   .year-summary p {
     color: #dddde5;
-    font-size: 15px;
     font-weight: 550;
-  }
-  .coverage {
-    font-size: 12px;
-    padding-bottom: 10px;
-  }
-  .source-playlist {
-    padding: 18px 20px;
-    border: 1px solid #5c3744;
-    border-radius: 14px;
-    background: #21171f;
-    margin: 18px 0 24px;
-  }
-  .source-playlist p {
-    margin-top: 0;
-    color: #d7c0c9;
-    font-size: 13px;
-  }
-  .source-playlist .actions {
-    margin-bottom: 0;
+    margin: 0;
   }
   ol {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
     list-style: none;
     padding: 0;
-    margin: 22px 0;
-    max-height: min(75vh, 740px);
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: #555a68 transparent;
-    scrollbar-gutter: stable;
+    margin: 8px 0 14px;
   }
   li {
     display: flex;
-    flex-direction: column;
-    padding: 22px;
-    border: 1px solid #303540;
-    border-radius: 14px;
-    background: #101216;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    min-width: 0;
+  }
+  .cover {
+    position: relative;
+    flex: 0 0 auto;
+    border-radius: 7px;
+  }
+  .cover :global(.track-thumbnail) {
+    width: 112px;
+  }
+  .cover:hover :global(.track-thumbnail) {
+    border-color: var(--red);
+  }
+  .open {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    display: grid;
+    padding: 4px;
+    border-radius: 5px;
+    background: rgb(0 0 0 / 72%);
+    color: #fff;
+  }
+  .set {
+    flex: 1;
     min-width: 0;
   }
   h3 {
-    font-size: 19px;
-    line-height: 1.35;
-    letter-spacing: -0.03em;
+    font-size: 15px;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
-  .title {
+  .set p {
+    font-size: 12px;
+    line-height: 1.45;
+    margin: 3px 0 0;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+  .set .source {
     color: #d3d5e0;
-    font-size: 13px;
-    line-height: 1.65;
-    margin: 10px 0;
-    overflow-wrap: anywhere;
   }
-  .source,
-  .note {
-    font-size: 12px;
+  .add {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border-radius: 10px;
   }
-  li .actions {
-    margin-top: auto;
-    padding-top: 14px;
-    margin-bottom: 0;
+  .add:hover:not(:disabled) {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
   }
-  a {
-    font-size: 12px;
+  .queued {
+    color: #8fd6a8;
+  }
+  .actions a,
+  .coverage a {
     color: #eed0d5;
     text-decoration: underline;
     text-underline-offset: 4px;
@@ -443,10 +461,22 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    font-size: 12px;
+  }
+  .coverage,
+  .note {
+    font-size: 12px;
+  }
+  .source-playlist {
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+  .source-playlist p {
+    font-size: 12px;
   }
   nav.actions {
-    justify-content: flex-end;
-    padding-top: 16px;
+    justify-content: space-between;
+    padding: 12px 0;
     border-top: 1px solid var(--line);
     font-size: 13px;
     color: var(--muted);
@@ -458,29 +488,15 @@
     border: 1px solid #713a4a;
     border-radius: 10px;
   }
-  @media (max-width: 700px) {
+  @media (max-width: 480px) {
     .catalog {
-      padding: 22px 18px;
-      border-radius: 0;
-    }
-    .filters {
-      grid-template-columns: minmax(0, 1.5fr) minmax(90px, 1fr);
-      gap: 12px;
-    }
-    ol {
-      grid-template-columns: minmax(0, 1fr);
-      max-height: min(70vh, 640px);
+      padding: 22px 16px;
     }
     li {
-      padding: 20px;
+      gap: 10px;
     }
-    nav.actions {
-      justify-content: space-between;
-      gap: 8px;
-    }
-    nav button {
-      padding: 10px 12px;
-      font-size: 12px;
+    .cover :global(.track-thumbnail) {
+      width: 96px;
     }
   }
 </style>

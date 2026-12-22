@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
+  import Icon from './Icon.svelte';
   let {
     active = $bindable<'queue' | 'discover' | 'library'>('queue'),
     search,
@@ -87,6 +88,13 @@
     inert={active !== 'discover'}
   >
     {@render search()}
+    <button class="festivals" onclick={() => void select('library')}>
+      <Icon name="headphones" />
+      <span>
+        Browse festival sets<small>Full concerts from Tomorrowland, Ultra, EDC and more</small>
+      </span>
+      <Icon name="arrow" size={18} />
+    </button>
   </section>
   <section
     id={`${id}-library`}
@@ -176,6 +184,42 @@
     margin: 0;
     padding: 18px;
     background: transparent;
+  }
+  .festivals {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: calc(100% - 36px);
+    margin: 0 18px 18px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .festivals:hover {
+    border-color: #6b4651;
+    background: #281b22;
+  }
+  .festivals > :global(svg:first-child) {
+    color: var(--red);
+  }
+  .festivals > :global(svg) {
+    flex: 0 0 auto;
+  }
+  .festivals span {
+    flex: 1;
+    min-width: 0;
+  }
+  .festivals small {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 400;
   }
   .workspace-search :global(.section-heading) {
     display: none;
