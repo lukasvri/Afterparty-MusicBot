@@ -1023,12 +1023,27 @@ export class Engine extends EventEmitter {
     ].filter((t) => !t.radio);
     if (left.length) this.cleared = left;
   }
-  /** Takes the song before the current one, and forgets it so the next step goes further back. */
-  stepBack() {
-    const at = this.historyEntries.findLastIndex(
+  private previousIndex() {
+    return this.historyEntries.findLastIndex(
       // Repeating a song adds it again. Going back means another recording.
       (track) => track.entryId !== this.current?.entryId && track.id !== this.current?.id,
     );
+  }
+  get canStepBack() {
+    return this.previousIndex() >= 0;
+  }
+  /** Seconds until a queued song is heard. Null when nobody can know. */
+  secondsUntil(entryId: string): number | null {
+    const at = this.queue.findIndex((track) => track.entryId === entryId),
+      { current, position } = this.snapshot();
+    if (at < 0 || !current || this.paused || this.loop) return null;
+    const before = [current, ...this.queue.slice(0, at)];
+    if (before.some((track) => track.live || !(track.duration > 0))) return null;
+    return Math.max(0, before.reduce((sum, track) => sum + track.duration, 0) - position);
+  }
+  /** Takes the song before the current one, and forgets it so the next step goes further back. */
+  stepBack() {
+    const at = this.previousIndex();
     if (at < 0) return null;
     const previous = this.historyEntries[at];
     this.historyEntries = this.historyEntries.slice(0, at);

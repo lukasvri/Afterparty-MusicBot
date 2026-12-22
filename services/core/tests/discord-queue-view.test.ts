@@ -118,13 +118,13 @@ test('queue buttons turn pages in place without needing a voice channel', async 
     assert.match(second.text, /Song 11\*\*/);
     assert(!second.text.includes('Song 10**'));
     assert.match(second.footer, /Page 2 of 3/);
-    const [, previous, next] = second.controls;
+    const [previous, next] = second.controls.filter((c) => !c.options);
     const last = await press(t.bot, next.custom_id, undefined, outside);
     assert.match(last.footer, /Page 3 of 3/);
-    assert.equal(last.controls[2].disabled, true);
+    assert.equal(last.controls.at(-1)!.disabled, true);
     const first = await press(t.bot, previous.custom_id, undefined, outside);
     assert.match(first.footer, /Page 1 of 3/);
-    assert.equal(first.controls[1].disabled, true);
+    assert.equal(first.controls.at(-2)!.disabled, true);
     assert.deepEqual(
       [second, last, first].flatMap((view) => view.refusals),
       [],
@@ -171,6 +171,110 @@ test('the menu removes the chosen song even when the queue moved in the meantime
   }
 });
 
+test('a song chosen in the queue plays next, and the list shows its new place', async () => {
+  const t = fixture(14);
+  try {
+    t.engine.queue[1].radio = true;
+    const page = await press(t.bot, 'krutt:queue-page:2:10');
+    const menu = page.controls.find((c) => c.custom_id.startsWith('krutt:queue-next'))!;
+    t.engine.queue.shift();
+    const after = await press(t.bot, menu.custom_id, 'entry-12');
+    assert.deepEqual(after.refusals, []);
+    assert.equal(t.engine.queue[0].title, 'Song 12');
+    assert.equal(t.engine.queue.length, 13);
+    assert.match(after.text, /` 1` \*\*Song 12\*\*/);
+    assert.match(after.text, /📻 \*\*Song 2\*\*/, 'radio picks are marked');
+    const outside = await press(t.bot, menu.custom_id, 'entry-13', { channel: 'other' });
+    assert.equal(outside.refusals.length, 1);
+    assert.equal(t.engine.queue[0].title, 'Song 12');
+    t.engine.queue = [song(1)];
+    const single = await press(t.bot, 'krutt:queue-page:1:10');
+    assert.deepEqual(
+      single.controls.map((c) => c.custom_id),
+      ['krutt:queue-remove:1:10:0'],
+    );
+  } finally {
+    t.close();
+  }
+});
+
+test('a long set can be moved around in from the card, a song and a stream cannot', async () => {
+  const t = fixture();
+  try {
+    const seeks: number[] = [];
+    t.engine.seek = async (seconds) => void seeks.push(seconds);
+    const { player, posts } = card(t.engine);
+    const rows = async (patch: Partial<Track>) => {
+      t.engine.current = song(1, patch);
+      await player.update(true, true);
+      return posts
+        .at(-1)!
+        .components.map((row) =>
+          row.toJSON().components.map((c) => ('custom_id' in c ? c.custom_id : '')),
+        );
+    };
+    assert.equal((await rows({ duration: 240 })).length, 2);
+    assert.equal((await rows({ duration: 7200, live: true })).length, 2);
+    assert.deepEqual((await rows({ duration: 7200 }))[1], [
+      'krutt:back60',
+      'krutt:forward60',
+      'krutt:forward300',
+    ]);
+    t.engine.snapshot = () => ({ current: t.engine.current, position: 100 }) as never;
+    for (const id of ['back60', 'forward60', 'forward300']) await pressCard(t.bot, 'krutt:' + id);
+    t.engine.snapshot = () => ({ current: t.engine.current, position: 7100 }) as never;
+    await pressCard(t.bot, 'krutt:forward300');
+    assert.deepEqual(seeks, [40, 160, 400, 7199.9]);
+  } finally {
+    t.close();
+  }
+});
+
+test('Previous returns to the song before, and is off when there is none', async () => {
+  const t = fixture();
+  try {
+    const started: string[] = [];
+    t.engine.startTrack = async (track) => void started.push(track.title);
+    const { player, posts } = card(t.engine);
+    const button = async () => {
+      await player.update(true, true);
+      return posts.at(-1)!.components[0].toJSON().components[0] as { disabled?: boolean };
+    };
+    t.engine.current = song(2);
+    assert.equal((await button()).disabled, true);
+    t.engine.historyEntries = [song(1), song(2)];
+    assert.equal((await button()).disabled, false);
+    await pressCard(t.bot, 'krutt:previous');
+    assert.deepEqual(started, ['Song 1']);
+    assert.equal(t.engine.queue[0].title, 'Song 2');
+  } finally {
+    t.close();
+  }
+});
+
+test('the card says that radio is still looking instead of calling the queue finished', async () => {
+  const t = fixture();
+  try {
+    const { bot, player } = card(t.engine);
+    t.engine.setSettings({ radio: true });
+    t.engine.current = song(1);
+    await player.update(true, true);
+    const upNext = () =>
+      playerEmbed(bot as never)
+        .toJSON()
+        .fields!.find((f) => f.name === 'Up next')!;
+    assert.equal(upNext().value, '📻 Radio finds a song');
+    t.engine.setSettings({ radio: false });
+    assert.match(upNext().value, /Nothing yet/);
+    t.engine.current = null;
+    assert.equal(playerEmbed(bot as never).toJSON().title, 'Playback finished');
+    t.engine.radioWaiting = true;
+    assert.match(playerEmbed(bot as never).toJSON().title!, /Radio is looking/);
+  } finally {
+    t.close();
+  }
+});
+
 test('only someone in the same voice channel and server can remove a song', async () => {
   const t = fixture(2);
   try {
@@ -209,13 +313,15 @@ test('every song on the largest page can be chosen within the limits Discord enf
     // The emoji lies across the last place a label has room for.
     t.engine.queue[0].title = 'x'.repeat(96) + '🎶 and more';
     t.engine.queue[1].artist = '';
-    const menus = (await press(t.bot, 'krutt:queue-page:1:30')).controls.filter((c) => c.options);
+    const all = (await press(t.bot, 'krutt:queue-page:1:30')).controls.filter((c) => c.options);
     assert.deepEqual(
-      menus.map((menu) => menu.options.length),
-      [25, 5],
+      all.map((menu) => menu.options.length),
+      // The first song is next already, so it cannot be chosen to play next.
+      [25, 5, 24, 5],
     );
-    assert.equal(new Set(menus.map((menu) => menu.custom_id)).size, 2);
-    const options = menus.flatMap((menu) => menu.options);
+    assert.equal(new Set(all.map((menu) => menu.custom_id)).size, 4);
+    const options = all.flatMap((menu) => menu.options),
+      menus = all.filter((menu) => menu.custom_id.startsWith('krutt:queue-remove'));
     assert(options.every((o) => o.label.length <= 100 && !/[\uD800-\uDBFF]$/.test(o.label)));
     assert.equal(options[29].label, '30. Song 30');
     await press(t.bot, menus[1].custom_id, options[29].value);
@@ -308,8 +414,16 @@ test('the confirmation names one added song and its number in the queue', async 
     await player.confirmQueue(1, false);
     assert.equal(
       posts.at(-1)!.content,
+      '✓ Added **A \\*starred\\* song** · number 2 in the queue, starts in about 2 min.',
+    );
+    // Nobody knows when a paused or repeated song ends.
+    t.engine.paused = true;
+    await player.confirmQueue(1, false);
+    assert.equal(
+      posts.at(-1)!.content,
       '✓ Added **A \\*starred\\* song** · number 2 in the queue.',
     );
+    t.engine.paused = false;
     t.engine.enqueue([song(4), song(5)]);
     await player.confirmQueue(2, false);
     assert.equal(posts.at(-1)!.content, '✓ Added 2 tracks to the queue.');

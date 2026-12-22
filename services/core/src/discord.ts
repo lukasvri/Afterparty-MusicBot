@@ -198,23 +198,28 @@ export class DiscordBot {
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
   }
-  /** Turns the page or removes a song in the private queue view, in place. */
+  /** Turns the page, or removes or moves a song in the private queue view, in place. */
   async queueInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction) {
     const [action, page, size] = playerAction(interaction.customId).split(':');
+    let shown = Number(page);
     try {
       await interaction.deferUpdate();
-      if (action === 'queue-remove' && interaction.isStringSelectMenu()) {
+      if (['queue-remove', 'queue-next'].includes(action) && interaction.isStringSelectMenu()) {
         await this.sameVoice(interaction);
         // Songs move while someone reads the list, so the choice names a song, not a place.
         const place = this.engine.queue.findIndex((t) => t.entryId === interaction.values[0]);
         if (place < 0) throw new UserError('That song is no longer in the queue.');
         await this.commands.execute(
-          { action: 'remove', index: place },
+          action === 'queue-next'
+            ? { action: 'move', from: place + 1, to: 1 }
+            : { action: 'remove', index: place },
           'discord',
           interaction.user.id,
         );
+        // Show the song at its new place.
+        if (action === 'queue-next') shown = 1;
       }
-      await interaction.editReply(queueView(this, Number(page), Number(size)));
+      await interaction.editReply(queueView(this, shown, Number(size)));
     } catch (error) {
       logFailure(action, error);
       // Redraw first: a refused choice usually means the list is out of date.
@@ -814,7 +819,8 @@ export class DiscordBot {
           await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
           return;
         }
-        if (id === 'back10' || id === 'forward30') {
+        const step = /^(back|forward)(\d{1,3})$/.exec(id);
+        if (step) {
           if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
           await this.commands.execute(
             {
@@ -823,7 +829,7 @@ export class DiscordBot {
                 0,
                 Math.min(
                   e.current.duration - 0.1,
-                  e.snapshot().position + (id === 'back10' ? -10 : 30),
+                  e.snapshot().position + (step[1] === 'back' ? -1 : 1) * Number(step[2]),
                 ),
               ),
             },
@@ -835,7 +841,13 @@ export class DiscordBot {
           return;
         }
         const action =
-          id === 'pause-resume' ? (e.paused ? 'resume' : 'pause') : id === 'loop' ? 'loop' : id;
+          id === 'pause-resume'
+            ? e.paused
+              ? 'resume'
+              : 'pause'
+            : id === 'previous'
+              ? 'unskip'
+              : id;
         await this.commands.execute({ action }, 'discord', interaction.user.id);
         await this.updateMessage(true);
         await interaction.deleteReply();

@@ -40,7 +40,15 @@ const trackUrl = (track: { source?: string; url?: string; id: string }) =>
     : track.url || `https://www.youtube.com/watch?v=${track.id}`;
 const sourceName = (track: { source?: string }) =>
   track.source === 'soundcloud' ? 'SoundCloud' : 'YouTube';
-type QueueEntry = { title: string; artist?: string; duration?: number; live?: boolean };
+type QueueEntry = {
+  title: string;
+  artist?: string;
+  duration?: number;
+  live?: boolean;
+  radio?: boolean;
+};
+/** From this length on, the player has buttons to move around in a set. */
+const LONG_SET_SECONDS = 15 * 60;
 const totalTime = (queue: QueueEntry[]) =>
   queue.reduce((sum, t) => sum + (t.live || !Number.isFinite(t.duration) ? 0 : t.duration!), 0);
 function queueSummary(queue: QueueEntry[]) {
@@ -62,6 +70,19 @@ export function playerEmbed(bot: DiscordBot) {
         'The music continues where it stopped when the bot is back, or when you use `/play`. Use `/stop` to end it.',
       );
   const last = bot.engine.historyEntries?.at(-1);
+  if (!track && bot.engine.radioWaiting && !queue.length)
+    return embed
+      .setColor(brand.loading)
+      .setAuthor({ name: 'Afterparty' })
+      .setTitle('Radio is looking for the next song')
+      .setDescription(
+        [
+          last ? `Last song: **${plain(last.title, 100)}**` : '',
+          'The music continues by itself when one is ready. You can also add a song with `/play`.',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
   if (!track)
     return embed
       .setColor(brand.idle)
@@ -127,7 +148,11 @@ export function playerEmbed(bot: DiscordBot) {
   embed.addFields(
     {
       name: 'Up next',
-      value: next ? plain(next.title, 60) || 'Untitled track' : 'Nothing yet. Add with `/play`',
+      value: next
+        ? (next.radio ? '📻 ' : '') + (plain(next.title, 60) || 'Untitled track')
+        : bot.engine.settings?.radio && !track.live
+          ? '📻 Radio finds a song'
+          : 'Nothing yet. Add with `/play`',
       inline: true,
     },
     { name: 'Queue', value: queueSummary(queue), inline: true },
@@ -170,6 +195,28 @@ export function queueComponents(bot: DiscordBot, page = 1, size = 10) {
           ),
       ),
     );
+  // The first song is next already.
+  for (let from = 0; bot.engine.connected && queue.length > 1 && from < songs.length; from += 25) {
+    const options = songs
+      .slice(from, from + 25)
+      .map((song, i) => ({ song, place: first + from + i + 1 }))
+      .filter(({ place }) => place > 1);
+    if (!options.length) continue;
+    rows.push(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(`krutt:queue-next:${current}:${pageSize}:${from}`)
+          .setPlaceholder(from ? `Play song ${options[0].place} or later next` : 'Play a song next')
+          .addOptions(
+            options.map(({ song, place }) => ({
+              label: cut(`${place}. ${song.title}`, 100),
+              description: cut(song.artist ?? '', 100) || undefined,
+              value: song.entryId,
+            })),
+          ),
+      ),
+    );
+  }
   if (pages > 1)
     rows.push(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -201,7 +248,7 @@ export function queueEmbed(bot: DiscordBot, page = 1, size = 10) {
   const lines = queue.slice((current - 1) * pageSize, current * pageSize).map((t, i) => {
     const n = (current - 1) * pageSize + i + 1;
     const time = t.live ? 'live' : Number.isFinite(t.duration) ? formatTime(t.duration!) : '';
-    return `\`${String(n).padStart(2, ' ')}\` **${plain(t.title, 55) || 'Untitled track'}**${t.artist ? ` · ${plain(t.artist, 30)}` : ''}${time ? ` \`${time}\`` : ''}`;
+    return `\`${String(n).padStart(2, ' ')}\` ${t.radio ? '📻 ' : ''}**${plain(t.title, 55) || 'Untitled track'}**${t.artist ? ` · ${plain(t.artist, 30)}` : ''}${time ? ` \`${time}\`` : ''}`;
   });
   embed.setDescription(
     [
@@ -248,7 +295,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Queue and library',
         value:
-          '`/queue` shows the songs and removes the one you choose.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
+          '`/queue` shows the songs. Choose one there to play it next or remove it.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
       },
       {
         name: 'Concerts',
@@ -293,6 +340,10 @@ const icons: Record<string, string> = {
   skip: '⏭️',
   stop: '⏹️',
   more: '⚙️',
+  previous: '⏮️',
+  back60: '⏪',
+  forward60: '⏩',
+  forward300: '⏩',
   back10: '⏪',
   forward30: '⏩',
   queue: '📜',
@@ -312,6 +363,7 @@ const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
 export function playerComponents(bot: DiscordBot) {
   const e = bot.engine;
   const playback = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control('previous', 'Previous').setDisabled(!e.canStepBack),
     control(
       'pause-resume',
       e.paused ? 'Resume' : 'Pause',
@@ -331,7 +383,19 @@ export function playerComponents(bot: DiscordBot) {
     extras.addComponents(
       new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
     );
-  return [playback, extras];
+  const { current } = e;
+  if (!current || current.live || !(current.duration >= LONG_SET_SECONDS))
+    return [playback, extras];
+  const seek = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    ...(
+      [
+        ['back60', '−1 min'],
+        ['forward60', '+1 min'],
+        ['forward300', '+5 min'],
+      ] as const
+    ).map(([id, label]) => control(id, label).setDisabled(e.loading)),
+  );
+  return [playback, seek, extras];
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
@@ -373,6 +437,14 @@ export function formatTime(seconds: number) {
     ? `${Math.floor(n / 3600)}:${String(Math.floor((n % 3600) / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
     : `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
 }
+const startsIn = (seconds: number | null) => {
+  if (seconds === null) return '';
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return ', starts in less than a minute';
+  return minutes < 60
+    ? `, starts in about ${minutes} min`
+    : `, starts in about ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+};
 /** One ordinary bot message in #musikk. Serial writes prevent duplicate posts. */
 export class PlayerMessage {
   private message: Message | null = null;
@@ -400,7 +472,7 @@ export class PlayerMessage {
     const place = song ? queue.findIndex((t) => t.entryId === song.entryId) + 1 : 0;
     this.notice =
       count === 1 && song
-        ? `✓ Added **${plain(song.title, 100) || 'Untitled track'}**${place ? ` · number ${place} in the queue` : ''}.`
+        ? `✓ Added **${plain(song.title, 100) || 'Untitled track'}**${place ? ` · number ${place} in the queue${startsIn(this.bot.engine.secondsUntil(song.entryId))}` : ''}.`
         : `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
     if (missing)
       this.notice += ` ${missing} ${missing === 1 ? 'song has' : 'songs have'} no matching upload on YouTube.`;
