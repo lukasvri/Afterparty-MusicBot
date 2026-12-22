@@ -45,6 +45,7 @@ import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { suggestSets } from './festival-sets.ts';
+import { startTime } from './places.ts';
 function adminLink(site: string, guildId?: string) {
   try {
     const url = new URL('/admin', site);
@@ -246,11 +247,14 @@ export class DiscordBot {
     const videos = new Set([...choices.keys()].map(youtubeId));
     // A long set that was left goes first, with a link to where it stopped.
     const left = new Map<string, string>();
+    const { current, queue } = this.engine;
     for (const { id, artist, title, position } of this.engine.places.list()) {
-      if (id === this.engine.current?.id) continue;
+      // Behind a song that plays, it is only waiting its turn.
+      if (current && [current, ...queue].some((track) => track.id === id)) continue;
       const link = `https://www.youtube.com/watch?v=${id}&t=${position}s`,
-        name = `▶ Continue at ${formatTime(position)} · ${artist} · ${title}`;
-      if (left.size < 3 && matches(link, name)) left.set(link, name);
+        name = `${artist} · ${title}`;
+      if (left.size < 3 && matches(link, 'continue ' + name))
+        left.set(link, `▶ Continue at ${formatTime(position)} · ${name}`);
     }
     for (const { video } of this.engine.store.history(50)) {
       const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id,
@@ -290,7 +294,12 @@ export class DiscordBot {
         return;
       }
       const choices = own.slice(0, OWN_SUGGESTIONS),
-        known = new Set(choices.map((choice) => youtubeId(choice.value))),
+        // A set that can be continued can also be chosen from its beginning.
+        known = new Set(
+          choices
+            .filter((choice) => !startTime(choice.value))
+            .map((choice) => youtubeId(choice.value)),
+        ),
         found = await this.searchWhileTyping(interaction, query).catch(() => []),
         tracks = (found ?? []).map((t) => ({ id: t.id, name: t.artist + ' · ' + t.title })),
         // Nobody sees the answer to a text they have already changed.
@@ -885,7 +894,9 @@ export class DiscordBot {
           const id = youtubeId(link);
           if (!id) throw new UserError('Use a valid YouTube URL.');
           await this.sameVoice(interaction, { join: true });
-          const count = await this.commands.add(id, interaction.user.id, { concert: true });
+          const start = startTime(link),
+            video = start ? `https://www.youtube.com/watch?v=${id}&t=${start}s` : id,
+            count = await this.commands.add(video, interaction.user.id, { concert: true });
           await this.playerMessage.confirmQueue(count, true);
           await this.updateMessage(true);
           await interaction.deleteReply();

@@ -26,6 +26,8 @@ function favoriteFixture() {
     engine: {
       store,
       places: new Places(store),
+      current: null,
+      queue: [],
       providers: {
         suggest: async () => {
           throw Error('Unexpected provider search');
@@ -292,8 +294,21 @@ test('a long set that was left is the first suggestion, with a link to where it 
       'and it can still be played from the beginning',
     );
     assert.deepEqual(await ask('something else'), []);
-    Object.assign(t.bot.engine, { current: set });
-    assert.equal((await ask(''))[0].value, 'https://youtu.be/favorite001', 'not while it plays');
+    // Long after it left the history, the search still offers the beginning.
+    t.bot.engine.store.history = () => [];
+    t.bot.engine.providers.suggest = async () => [set] as never;
+    assert.deepEqual(
+      (await ask('night garden')).map((choice) => choice.value),
+      [link + '&t=2050s', link],
+    );
+    assert.equal((await ask('continue'))[0].value, link + '&t=2050s');
+    const first = async () => (await ask(''))[0].value;
+    Object.assign(t.bot.engine, { queue: [set] });
+    assert.equal(await first(), link + '&t=2050s', 'waiting while nothing plays');
+    Object.assign(t.bot.engine, { current: { id: 'another0001' } });
+    assert.equal(await first(), 'https://youtu.be/favorite001', 'not while it waits its turn');
+    Object.assign(t.bot.engine, { current: set, queue: [] });
+    assert.equal(await first(), 'https://youtu.be/favorite001', 'not while it plays');
   } finally {
     t.close();
   }

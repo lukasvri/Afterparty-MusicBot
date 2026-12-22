@@ -18,7 +18,8 @@ export class Places {
   }
   /** Close to the start nothing is worth keeping. Close to the end the recording was finished. */
   leave(track: Track, position: number, now = Date.now()) {
-    if (track.source !== 'youtube' || track.live || track.duration < LONG_SECONDS) return;
+    if (track.source !== 'youtube' || track.live || track.radio || track.duration < LONG_SECONDS)
+      return;
     if (!Number.isFinite(position) || position < EDGE_SECONDS) return;
     const others = this.list(now).filter((place) => place.id !== track.id),
       { id, artist, title } = track;

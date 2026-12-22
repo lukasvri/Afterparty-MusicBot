@@ -184,6 +184,100 @@ test('a set that was continued and ended by itself is finished', async () => {
   }
 });
 
+test('continuing a set that already waits plays it once, from its place', async () => {
+  const held = song('longset0001'),
+    other = song('shortsong01', 200);
+  for (const lost of [false, true]) {
+    const f = fixture();
+    try {
+      f.engine.providers.resolve = async () => [song('longset0001')];
+      f.engine.queue = [other];
+      f.hear(held, 2400);
+      if (lost) f.engine.suspend();
+      else {
+        f.engine.setAside();
+        f.engine.setConnection(false);
+      }
+      f.engine.connected = true;
+      const count = await f.commands.add('https://youtu.be/longset0001?t=2400', 'listener');
+      assert.equal(count, 1);
+      await new Promise(setImmediate);
+      assert.deepEqual(f.starts, [['longset0001', 2400]]);
+      assert.equal(f.engine.current?.id, 'longset0001');
+      assert.deepEqual(
+        f.engine.queue.map(({ id }) => id),
+        ['shortsong01'],
+      );
+      // While it plays, asking again is still refused.
+      await assert.rejects(f.commands.add('longset0001', 'listener'), /already in the queue/);
+    } finally {
+      f.close();
+    }
+  }
+});
+
+test('a source that gives up keeps the place that was reached', () => {
+  const f = fixture();
+  try {
+    f.engine.places.leave(song('longset0001'), 400);
+    f.engine.current = song('longset0001');
+    f.engine.segments = [
+      { track: song('longset0001'), startFrame: 0, offset: 400 },
+      { track: song('shortsong01', 200), startFrame: 50_000, offset: 0 },
+    ];
+    (f.engine.sink as unknown as { ms: number }).ms = 1_001_000;
+    f.engine.tick();
+    assert.equal(f.engine.places.list()[0].position, 1400);
+  } finally {
+    f.close();
+  }
+});
+
+test('a set that cannot be started again keeps its place', async () => {
+  const f = fixture();
+  try {
+    f.engine.online = async () => true;
+    f.engine.prepare = async () => {
+      throw Error('Synthetic refusal');
+    };
+    Object.assign(f.engine, { startFailures: 99 });
+    f.hear(song('longset0001'), 2000);
+    await f.engine.startTrack(f.engine.current!, 2000, false, 'standard');
+    assert.equal(f.engine.current, null);
+    assert.equal(f.engine.places.list()[0]?.position, 2000);
+  } finally {
+    f.close();
+  }
+});
+
+test('a set that ends on repeat is finished too', async () => {
+  for (const repeat of ['loop', 'loopQueue'] as const) {
+    const f = fixture();
+    try {
+      f.engine[repeat] = true;
+      f.engine.places.leave(song('longset0001'), 2400);
+      f.hear(song('longset0001'), 3599);
+      void f.engine.naturalNext();
+      await new Promise(setImmediate);
+      assert.deepEqual(f.starts, [['longset0001', 0]]);
+      assert.deepEqual(f.engine.places.list(), []);
+    } finally {
+      f.close();
+    }
+  }
+});
+
+test('radio picks are not remembered', () => {
+  const f = fixture();
+  try {
+    f.hear({ ...song('radioset001'), radio: true }, 2000);
+    f.engine.stop();
+    assert.deepEqual(f.engine.places.list(), []);
+  } finally {
+    f.close();
+  }
+});
+
 test('old places are forgotten and the list stays short', () => {
   const f = fixture();
   try {

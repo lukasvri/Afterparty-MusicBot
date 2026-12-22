@@ -164,9 +164,11 @@ export class Engine extends EventEmitter {
     const duration = this.sink.duration(),
       active = this.segments.findLastIndex((s) => s.startFrame <= Math.floor(duration / 20));
     if (active > 0)
-      // Mixed into the next song, so these were played to their end.
-      for (const { track } of this.segments.splice(0, active))
-        this.places.leave(track, track.duration);
+      this.segments.splice(0, active).forEach(({ track, offset, startFrame }, index, passed) => {
+        // Usually the end. A source can also give up long before it.
+        const next = passed[index + 1] ?? this.segments[0];
+        this.places.leave(track, offset + (next.startFrame - startFrame) / 50);
+      });
     this.diagnostics.buffer(
       this.connected &&
         !this.paused &&
@@ -369,6 +371,8 @@ export class Engine extends EventEmitter {
   enqueue(tracks: Track[], next = false, immediate = false, primeStartupSource?: () => void) {
     if (!tracks.length) throw new UserError('No songs found.');
     const key = (t: Track) => JSON.stringify([t.concert === true, t.id]);
+    if (tracks.length === 1 && !this.current && this.connected && this.goOnWith(tracks[0], key))
+      return 1;
     const requested = new Set(tracks.map(key));
     const queued = this.queue.filter((t) => !t.radio || !requested.has(key(t)));
     const seen = new Set([...(this.current ? [key(this.current)] : []), ...queued.map(key)]);
@@ -393,6 +397,21 @@ export class Engine extends EventEmitter {
       void this.startNext();
     }
     return fresh.length;
+  }
+  /** While nothing plays, asking for a song that already waits means going on with it. */
+  private goOnWith(asked: Track, key: (track: Track) => string) {
+    const held = this.suspension;
+    if (held && key(held.track) === key(asked)) {
+      this.suspension = { ...held, position: asked.offset ?? held.position };
+      this.lastAdded = held.track;
+    } else {
+      const waiting = this.queue.find((t) => !t.radio && key(t) === key(asked));
+      if (held || !waiting) return false;
+      this.lastAdded = { ...waiting, offset: asked.offset ?? waiting.offset };
+      this.queue = [this.lastAdded, ...this.queue.filter((t) => t !== waiting)];
+    }
+    void this.startNext();
+    return true;
   }
   async prepare(
     track: Track,
@@ -614,6 +633,7 @@ export class Engine extends EventEmitter {
   }
   private dropCurrent() {
     const dropped = this.current;
+    this.leaveCurrent();
     this.waitingForNetwork = false;
     this.loading = false;
     this.current = null;
@@ -821,6 +841,8 @@ export class Engine extends EventEmitter {
     this.radioRetryAt = 0;
   }
   async naturalNext() {
+    // Also when the same song follows, which otherwise counts as staying in it.
+    this.leaveCurrent();
     if (this.loop && this.current) return this.startTrack(playAgain(this.current), 0, this.paused);
     if (this.loopQueue && this.current)
       this.queue.push({
