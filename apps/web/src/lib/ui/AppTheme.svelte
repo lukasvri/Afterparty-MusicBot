@@ -1194,21 +1194,26 @@
       padding: clamp(10px, 0.521vw, 20px);
     }
 
-    /* Nobody scrolls on a TV, so a problem is shown over the bottom of the picture. */
+    /* Nobody scrolls on a TV. A player problem is shown over the bottom of the picture,
+       where it covers no controls, and a lost connection at the bottom of the screen. */
     @media (min-width: 701px) {
-      .tv-mode .audio-message,
+      .tv-mode .player-area .audio-message,
+      .tv-mode .error-message {
+        margin: 0;
+        font-size: var(--tv-body);
+        box-shadow: 0 12px 40px #000c;
+      }
+      .tv-mode .player-area .audio-message {
+        position: absolute;
+        z-index: 2;
+        inset: auto 16px 16px;
+      }
       .tv-mode .error-message {
         position: fixed;
         z-index: 40;
         left: var(--tv-space);
         right: calc(var(--tv-space) + var(--tv-sidebar) + var(--tv-gap));
         bottom: var(--tv-space);
-        margin: 0;
-        font-size: var(--tv-body);
-        box-shadow: 0 12px 40px #000c;
-      }
-      .tv-mode .error-message {
-        z-index: 41;
       }
     }
 

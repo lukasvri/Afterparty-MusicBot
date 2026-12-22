@@ -66,7 +66,7 @@
   });
   let guildId = $state('');
   /** A link or a choice named the server, so its concert comes before the form. */
-  let chosen = $state(page.url.searchParams.has('guildId'));
+  let chosen = $state(/^\d{14,22}$/.test(page.url.searchParams.get('guildId') ?? ''));
   let choosing = $state(false);
   let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
@@ -128,6 +128,8 @@
     };
   });
   async function selectServer() {
+    // The form stays until a choice succeeds, whatever the page shows meanwhile.
+    choosing = true;
     if (await client?.connect(guildId || undefined)) {
       chosen = Boolean(guildId);
       choosing = false;
@@ -212,6 +214,7 @@
       >
         <h2 id="server-heading" class="sr-only">Choose a stage</h2>
         <form
+          onfocusin={() => (choosing = true)}
           onsubmit={(event) => {
             event.preventDefault();
             void selectServer();

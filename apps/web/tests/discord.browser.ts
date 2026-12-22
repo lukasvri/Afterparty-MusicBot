@@ -299,11 +299,14 @@ for (const width of [1440, 390])
     try {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       const other = '987654321098765432';
+      let down = false;
       await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin !== origin) return route.abort();
         if (!url.pathname.startsWith('/api/')) return route.continue();
         const id = url.searchParams.get('guildId') ?? guildId;
+        if (down && url.pathname.startsWith('/api/discord'))
+          return route.fulfill({ status: 503, json: { error: 'Synthetic outage.' } });
         if (url.pathname === '/api/discord/queue')
           return route.fulfill({
             json: {
@@ -357,6 +360,21 @@ for (const width of [1440, 390])
         () => document.activeElement?.textContent?.trim() === 'Change server',
       );
       assert.equal(new URL(page.url()).searchParams.get('guildId'), other);
+      // The link fails at first: the form helps, and never vanishes under the keyboard.
+      down = true;
+      await page.goto(url);
+      await page.getByRole('alert').waitFor();
+      await field.fill(other);
+      await field.press('Enter');
+      await page.getByRole('alert').waitFor();
+      await page.waitForFunction(() => document.activeElement?.id === 'concert-server');
+      await field.fill('9876');
+      down = false;
+      await page.getByRole('heading', { name: 'Second stage' }).waitFor({ timeout: 15000 });
+      assert.equal(await field.inputValue(), '9876', 'the text being typed is kept');
+      assert.equal(await page.evaluate(() => document.activeElement?.id), 'concert-server');
+      await change.click();
+      await field.waitFor({ state: 'detached' });
       // Without a chosen server the form comes first, as before.
       await page.goto(`${origin}/discord`);
       await page.getByRole('heading', { name: 'First stage' }).waitFor();

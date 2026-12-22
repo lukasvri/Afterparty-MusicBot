@@ -414,7 +414,12 @@ for (const [width, height] of [
     const inside = async (locator: ReturnType<typeof page.locator>) => {
       await locator.waitFor();
       const box = (await locator.boundingBox())!;
-      return box.y >= 0 && box.y + box.height <= height;
+      const seen = await locator.evaluate((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        const top = document.elementFromPoint(x + width / 2, y + height / 2);
+        return element.contains(top) || Boolean(top?.contains(element));
+      });
+      return seen && box.y >= 0 && box.y + box.height <= height;
     };
     const artist = page.locator('.playback-footer .track-meta p');
     assert.equal(await artist.innerText(), state.current.artist);
@@ -423,10 +428,14 @@ for (const [width, height] of [
       await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1),
       'a guest sees everything without scrolling',
     );
-    assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
     // YouTube is unreachable here, so the player reports that it could not load.
     assert(await inside(page.locator('.audio-message')), 'the player problem is on the screen');
+    assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
+    const enable = page.locator('.audio-message').getByRole('button', { name: 'Enable audio' });
+    await page.getByText('Room settings', { exact: true }).click({ trial: true });
+    await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
+    await enable.click({ trial: true });
     assert.deepEqual(errors, []);
   });
