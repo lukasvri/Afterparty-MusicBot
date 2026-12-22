@@ -51,14 +51,14 @@
     href={`/admin${serverQuery}`}
     data-sveltekit-reload
   >
-    <Icon name="settings" size={18} />DJ tools
+    <Icon name="sliders" size={18} />DJ tools
   </a>
   <a
     class={['nav-link', { active: active === 'games' }]}
     aria-current={active === 'games' ? 'page' : undefined}
     href={roomCode ? `/games?room=${encodeURIComponent(roomCode)}` : '/games'}
   >
-    <Icon name="users" size={18} />Games
+    <Icon name="game" size={18} />Games
   </a>
 </nav>
 

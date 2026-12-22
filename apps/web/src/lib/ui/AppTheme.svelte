@@ -35,6 +35,7 @@
       --panel-title: clamp(22px, 1.2vw, 30px);
       --body-size: clamp(14px, 0.65vw, 18px);
       --red: #ff263e;
+      --online: #6fd6a4;
       --muted: #b0b1bd;
       --line: #2b2e37;
       --surface: #14161a;
@@ -106,6 +107,69 @@
     }
     :where(summary) {
       cursor: pointer;
+    }
+    /* A slightly lighter red makes browsers draw the rest of the slider dark. */
+    :where(input[type='range']) {
+      accent-color: #ff4058;
+    }
+    input[type='checkbox'] {
+      appearance: none;
+      display: inline-grid;
+      place-content: center;
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      flex-shrink: 0;
+      border: 1.5px solid #5b606d;
+      border-radius: 6px;
+      background: #101115;
+      cursor: pointer;
+    }
+    input[type='checkbox']::before {
+      content: '';
+      width: 12px;
+      height: 12px;
+      background: #0c0b0d;
+      clip-path: polygon(14% 47%, 3% 59%, 39% 94%, 98% 20%, 86% 9%, 38% 70%);
+      transform: scale(0);
+    }
+    input[type='checkbox']:checked {
+      border-color: var(--red);
+      background: var(--red);
+    }
+    input[type='checkbox']:checked::before {
+      transform: none;
+    }
+    input[type='checkbox']:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+    @media (forced-colors: active) {
+      input[type='checkbox'] {
+        appearance: auto;
+      }
+    }
+    .vote-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      flex-shrink: 0;
+      min-width: 52px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      background: var(--surface-raised);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 650;
+      font-variant-numeric: tabular-nums;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .vote-button:hover:enabled {
+        border-color: #686572;
+        background: var(--surface-hover);
+      }
     }
     button:disabled {
       cursor: not-allowed;
@@ -202,8 +266,8 @@
       flex-shrink: 0;
     }
     .status-dot.online {
-      background: var(--red);
-      box-shadow: 0 0 0 4px #ff263e14;
+      background: var(--online);
+      box-shadow: 0 0 0 4px #6fd6a41f;
     }
     .app-page {
       min-height: 100svh;
@@ -1075,12 +1139,15 @@
       font-size: 14px;
       line-height: 1.7;
     }
-    .checkbox-label input,
     .room-forms .checkbox-label input {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-      accent-color: var(--red);
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: 1.5px solid #5b606d;
+    }
+    .room-forms .checkbox-label input:checked {
+      border-color: var(--red);
+      background: var(--red);
     }
     @media (max-width: 800px) {
       button.nav-link {

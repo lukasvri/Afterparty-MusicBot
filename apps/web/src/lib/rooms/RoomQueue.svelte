@@ -2,9 +2,8 @@
   import { tick } from 'svelte';
   import type { createRoomClient } from './room-client.ts';
   import type { Room, Video } from '../../../../../lib/types.ts';
-  import { time } from '../../../../../lib/types.ts';
   import Icon from '#lib/ui/Icon.svelte';
-  import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import QueueTrack from '#lib/ui/QueueTrack.svelte';
   import { queueTime } from './queue-time.ts';
   let {
     room,
@@ -53,19 +52,6 @@
   }
 </script>
 
-{#snippet recording(video: Video, index: number)}
-  <span class="track-number">{String(index + 1).padStart(2, '0')}</span>
-  <span class="cover">
-    <TrackThumbnail image={video.image} />
-    <span class="duration">{video.live ? 'LIVE' : time(video.duration)}</span>
-  </span>
-  <div class="track-info">
-    <strong title={video.title}>{video.title}</strong><span title={video.artist}>
-      {video.artist}
-    </span>
-  </div>
-{/snippet}
-
 <section class="queue-panel" aria-labelledby={`${id}-title`} bind:this={panel}>
   <div class="section-heading">
     <h2 id={`${id}-title`} tabindex="-1">Up next</h2>
@@ -88,7 +74,7 @@
                 aria-label={`Track options for ${video.title}`}
                 onkeydown={closeMenu}
               >
-                {@render recording(video, index)}<Icon name="more" />
+                <QueueTrack {video} {index} /><Icon name="more" />
               </summary>
               <div class="track-menu" role="group" aria-label={`Actions for ${video.title}`}>
                 <button
@@ -119,14 +105,14 @@
             </details>
           {:else}
             <div class="queue-track">
-              {@render recording(video, index)}
+              <QueueTrack {video} {index} />
               <button
-                class="vote"
+                class="vote-button"
                 aria-label={`Vote for ${video.title}`}
                 disabled={disabled || !client}
                 onclick={() => void client?.action('vote', { videoId: video.id })}
               >
-                +{room.voteCounts?.[video.id] ?? 0}
+                <Icon name="up" size={16} />{room.voteCounts?.[video.id] ?? 0}
               </button>
             </div>
           {/if}
@@ -155,7 +141,7 @@
   }
   .queue-track {
     display: grid;
-    grid-template-columns: 18px auto minmax(0, 1fr) 44px;
+    grid-template-columns: 18px auto minmax(0, 1fr) auto;
     gap: 12px;
     min-height: 72px;
     padding: 12px 0;
@@ -168,46 +154,8 @@
     color: var(--muted);
     font-size: 13px;
   }
-  .cover {
-    position: relative;
-    display: block;
-  }
-  .cover .duration {
-    position: absolute;
-    right: 4px;
-    bottom: 4px;
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: #0c0d10e6;
-    color: var(--text);
-    font-size: 11px;
-    line-height: 1.4;
-  }
-  .track-info {
-    min-width: 0;
-  }
-  .track-info strong {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-    line-height: 1.4;
-  }
-  .track-info > span {
-    line-height: 1.4;
-  }
   .track-options {
     min-width: 0;
-  }
-  .vote {
-    width: 44px;
-    min-height: 44px;
-    border-radius: 10px;
-    border: 1px solid var(--line);
-    background: var(--surface-raised);
-    color: var(--text);
   }
   .track-options summary {
     cursor: pointer;
@@ -222,6 +170,7 @@
   }
   .track-options summary :global(svg) {
     justify-self: center;
+    margin-inline: 12px;
   }
   .track-menu {
     display: flex;

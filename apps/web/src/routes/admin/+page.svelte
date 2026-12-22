@@ -3,6 +3,8 @@
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import DJDesk from '#lib/admin/DJDesk.svelte';
+  import Icon from '#lib/ui/Icon.svelte';
+  import QueueTrack from '#lib/ui/QueueTrack.svelte';
 
   import { onMount } from 'svelte';
   import {
@@ -300,26 +302,28 @@
                     disabled={view.busy || !playback?.current}
                     onclick={() => void command(playback?.playing ? 'pause' : 'resume')}
                   >
-                    {playback?.playing ? 'Pause' : 'Resume'}
+                    <Icon name={playback?.playing ? 'pause' : 'play'} size={18} />{playback?.playing
+                      ? 'Pause'
+                      : 'Resume'}
                   </button><button
                     class="button secondary"
                     disabled={view.busy || !playback?.current}
                     onclick={() => void command('skip')}
                   >
-                    Next track
+                    <Icon name="next" size={18} />Next track
                   </button><button
                     class="button secondary"
                     disabled={view.busy}
                     onclick={() => void command('shuffle')}
                   >
-                    Shuffle
+                    <Icon name="shuffle" size={18} />Shuffle
                   </button><button
                     class="button secondary"
                     disabled={view.busy}
                     onclick={() =>
                       confirmCommand('Stop music and empty the queue on this server?', 'stop')}
                   >
-                    Stop
+                    <Icon name="stop" size={18} />Stop
                   </button>
                 </div>
               </div>
@@ -380,27 +384,26 @@
             <h3>Up next <span class="muted">{playback?.queue.length ?? 0}</span></h3>
             <ol class="queue">
               {#each playback?.queue ?? [] as video, index (`${video.entryId ?? video.id}:${index}`)}<li>
-                  <span class="muted">{index + 1}</span>
-                  <div><strong>{video.title}</strong><small>{video.artist}</small></div>
+                  <QueueTrack {video} {index} />
                   <div class="queue-actions">
                     <button
                       disabled={view.busy || index === 0}
                       aria-label={`Move ${video.title} up`}
                       onclick={() => void command('move', { from: index + 1, to: index })}
                     >
-                      ↑
+                      <Icon name="up" size={18} />
                     </button><button
                       disabled={view.busy}
                       aria-label={`Play ${video.title} now`}
                       onclick={() => void command('jump', { position: index + 1 })}
                     >
-                      ▶
+                      <Icon name="play" size={18} />
                     </button><button
                       disabled={view.busy}
                       aria-label={`Remove ${video.title}`}
                       onclick={() => void command('remove', { index })}
                     >
-                      ×
+                      <Icon name="close" size={18} />
                     </button>
                   </div>
                 </li>{:else}<li class="muted">The next track is up to you.</li>{/each}
@@ -870,7 +873,6 @@
   input[type='range'] {
     display: block;
     width: 100%;
-    accent-color: var(--red);
     margin-top: 10px;
     min-height: 32px;
   }
@@ -909,17 +911,6 @@
     padding: 14px 0;
     font-size: 14px;
   }
-  .queue li > div:first-of-type {
-    min-width: 0;
-    flex: 1;
-  }
-  .queue strong {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 1.7;
-  }
   small {
     display: block;
     color: var(--muted);
@@ -933,12 +924,13 @@
     gap: 4px;
   }
   .queue-actions button {
+    display: grid;
+    place-content: center;
     width: 44px;
     height: 44px;
     border: 1px solid var(--line);
     background: #1c1b21;
     color: white;
-    font-size: 17px;
   }
   .muted {
     color: var(--muted);
@@ -979,8 +971,6 @@
   .setting-row input[type='checkbox'] {
     width: 24px;
     height: 24px;
-    flex-shrink: 0;
-    accent-color: var(--red);
   }
   .tools {
     display: grid;

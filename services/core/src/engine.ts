@@ -342,6 +342,8 @@ export class Engine extends EventEmitter {
     this.mixer?.invalidateNext();
     this.changed();
   }
+  /** The song from the latest addition, or null when several were added together. */
+  lastAdded: Track | null = null;
   enqueue(tracks: Track[], next = false, immediate = false, primeStartupSource?: () => void) {
     if (!tracks.length) throw new UserError('No songs found.');
     const key = (t: Track) => JSON.stringify([t.concert === true, t.id]);
@@ -358,6 +360,7 @@ export class Engine extends EventEmitter {
     if (queued.length + fresh.length > this.settings.playlistLimit)
       throw new UserError('The queue is full.');
     this.queue = next ? [...fresh, ...queued] : [...queued, ...fresh];
+    this.lastAdded = fresh.length === 1 ? fresh[0] : null;
     this.mixer?.invalidateNext();
     this.persist();
     this.changed();

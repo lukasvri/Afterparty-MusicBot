@@ -57,11 +57,6 @@
   let tv = $state(opened.get('tv') === '1');
   let player = $state<RoomAudio>();
   let welcomeScene = $state(false);
-  function focusRoomField(id: 'room-name' | 'room-code') {
-    const field = document.getElementById(id);
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: 'center' });
-  }
   async function findMusic() {
     panel = 'discover';
     await afterRender();
@@ -303,28 +298,13 @@
         <section class="welcome">
           <div class="welcome-hero">
             <div class="welcome-copy">
-              <p class="eyebrow red">GOOD MUSIC NEEDS GOOD COMPANY</p>
-              <p class="welcome-wordmark">afterparty<span class="red">.</span></p>
+              <p class="welcome-statement">
+                Good music needs<br />good company<span class="red">.</span>
+              </p>
               <p class="intro">Play music and video together. One room, one shared soundtrack.</p>
-              <div class="welcome-shortcuts" aria-label="Get to the music">
-                <button class="welcome-shortcut" onclick={() => focusRoomField('room-name')}>
-                  Start a room <Icon name="arrow" size={16} />
-                </button>
-                <button class="welcome-shortcut" onclick={() => focusRoomField('room-code')}>
-                  Have a code? Join room <Icon name="arrow" size={16} />
-                </button>
-              </div>
             </div>
             <div class="welcome-stage">
-              <div class="stage-heading">
-                <span class="eyebrow">THE AFTERPARTY STAGE</span>
-              </div>
-              <div class="stage-visual">
-                {#if welcomeScene}{@render scenery('welcome')}{/if}
-              </div>
-              <div class="stage-caption">
-                <span>YOUR MUSIC. YOUR PEOPLE.</span><span>ONE SHARED SOUNDTRACK</span>
-              </div>
+              {#if welcomeScene}{@render scenery('welcome')}{/if}
             </div>
             <div class="room-forms">
               <form
@@ -865,105 +845,56 @@
   }
   .welcome {
     max-width: none;
-    padding-top: clamp(12px, 2vh, 36px);
+    padding-top: 0;
   }
+  /* The forms and the stage share one row, so their edges line up. */
   .welcome-hero {
     display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    column-gap: clamp(28px, 3.5vw, 80px);
-    row-gap: 30px;
-    align-items: center;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    column-gap: 24px;
+    row-gap: clamp(28px, 3vw, 64px);
   }
   .welcome-copy {
-    grid-column: 1;
-    align-self: end;
-  }
-  .welcome-shortcuts {
+    grid-column: 1 / -1;
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 24px;
-    margin-top: 18px;
+    align-items: end;
+    justify-content: space-between;
+    gap: 20px 48px;
   }
-  .welcome-shortcut {
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 8px 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 600;
-    text-align: left;
-    text-decoration: underline;
-    text-decoration-color: #64616d;
-    text-underline-offset: 5px;
-  }
-  .welcome-shortcut:active {
-    color: #ff8493;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .welcome-shortcut:hover {
-      color: #ff8493;
-      text-decoration-color: currentColor;
-    }
-  }
-  .welcome-wordmark {
-    font-size: clamp(64px, 5.9vw, 184px);
+  .welcome-statement {
+    font-size: clamp(56px, 6.2vw, 184px);
     font-weight: 750;
-    line-height: 1.01;
+    line-height: 1.02;
     letter-spacing: -0.065em;
-    margin: 20px 0;
   }
   .welcome .intro {
-    max-width: 520px;
-    font-size: clamp(17px, 1.1vw, 28px);
+    max-width: 24ch;
+    font-size: clamp(17px, 1.25vw, 30px);
+    line-height: 1.55;
   }
   .welcome-stage {
-    grid-column: 2;
-    grid-row: 1 / 3;
     min-width: 0;
-    align-self: stretch;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     justify-content: center;
     border: 1px solid #38252f;
-    border-radius: 28px;
+    border-radius: var(--panel-radius);
     background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
     overflow: hidden;
-  }
-  .stage-heading,
-  .stage-caption {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 20px 24px;
-  }
-  .stage-heading .eyebrow {
-    color: #e5bbc8;
-    font-size: clamp(10px, 0.45vw, 14px);
-  }
-  .stage-visual {
-    width: 100%;
     aspect-ratio: 16 / 9;
-    margin: auto 0;
-  }
-  .stage-caption {
-    color: #b7a3af;
-    font-size: clamp(9px, 0.4vw, 13px);
-    font-weight: 650;
-    letter-spacing: 1.5px;
   }
   .room-forms {
     grid-column: 1;
+    grid-row: 2;
+    max-width: none;
     margin: 0;
     gap: 14px;
-    align-self: start;
   }
   .room-forms > form {
+    display: flex;
+    flex-direction: column;
     padding: var(--panel-space);
     border-radius: var(--panel-radius);
     background: linear-gradient(150deg, #19181e, #111216);
@@ -984,9 +915,11 @@
   }
   .room-forms .button {
     min-height: var(--control-height);
+    margin-top: auto;
     font-size: var(--control-font);
   }
   .room-forms .checkbox-label {
+    margin-block: 14px 18px;
     font-size: clamp(12px, 0.55vw, 17px);
     line-height: 1.5;
     min-height: 36px;
@@ -1016,69 +949,33 @@
   }
   @media (max-width: 1100px) {
     .welcome-hero {
-      grid-template-columns: 1fr 1fr;
-      gap: 24px;
+      grid-template-columns: minmax(0, 1fr);
     }
     .welcome-stage {
-      grid-row: 1;
-    }
-    .room-forms {
-      grid-column: 1 / -1;
-    }
-    .stage-heading,
-    .stage-caption {
-      padding: 14px;
-      gap: 10px;
-    }
-    .stage-heading .eyebrow {
-      font-size: 8px;
-    }
-    .stage-caption {
-      font-size: 8px;
-      letter-spacing: 0.8px;
-    }
-    .stage-caption span:last-child {
-      display: none;
+      grid-row: 3;
     }
   }
   @media (max-width: 650px) {
     .welcome-hero {
-      grid-template-columns: 1fr;
-      gap: 24px;
-    }
-    .welcome {
-      padding-top: 0;
-    }
-    /* The header already carries the logo; phones get straight to the rooms. */
-    .welcome-copy .eyebrow,
-    .welcome-wordmark {
-      display: none;
-    }
-    .welcome .intro {
-      font-size: 16px;
-      margin: 0;
-    }
-    .welcome-shortcuts {
-      margin-top: 6px;
+      gap: 20px;
     }
     .welcome-copy {
-      grid-column: 1;
+      gap: 10px;
     }
-    .welcome-stage {
-      grid-column: 1;
-      grid-row: 3;
-      border-radius: 18px;
+    .welcome-statement {
+      font-size: clamp(34px, 10.6vw, 56px);
+      letter-spacing: -0.055em;
     }
-    .stage-caption {
-      display: none;
+    .welcome .intro {
+      max-width: none;
+      font-size: 15px;
     }
     .room-forms {
-      grid-row: 2;
       grid-template-columns: 1fr;
       gap: 16px;
     }
-    .room-forms > form {
-      padding: var(--panel-space);
+    .room-forms > form + form .button {
+      margin-top: 18px;
     }
     .welcome-foot {
       gap: 8px;

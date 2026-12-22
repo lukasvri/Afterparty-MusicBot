@@ -107,16 +107,20 @@ for (const [width, height] of [
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.goto(origin);
-      const joinShortcut = page.getByRole('button', { name: 'Have a code? Join room' });
-      await joinShortcut.focus();
-      await page.keyboard.press('Enter');
-      assert(
-        await page.locator('#room-code').evaluate((input) => input === document.activeElement),
-      );
-      await page.getByRole('button', { name: 'Start a room', exact: true }).click();
-      assert(
-        await page.locator('#room-name').evaluate((input) => input === document.activeElement),
-      );
+      // Both forms are on the page itself, so no shortcut has to lead to them.
+      for (const [field, action] of [
+        ['Room name', 'Create private room'],
+        ['Room code', 'Join room'],
+      ]) {
+        const form = page.locator('.room-forms > form', {
+          has: page.getByRole('button', { name: action, exact: true }),
+        });
+        await form.getByLabel(field, { exact: true }).focus();
+        await page.keyboard.type('testroom');
+        assert.match(await form.getByLabel(field, { exact: true }).inputValue(), /^testroom$/i);
+        const box = (await form.getByRole('button', { name: action, exact: true }).boundingBox())!;
+        assert(box.height >= 44);
+      }
       if (width <= 650) {
         assert(
           await page.evaluate(() => {

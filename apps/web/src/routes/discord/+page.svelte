@@ -5,6 +5,9 @@
   import TheaterToggle from '#lib/ui/TheaterToggle.svelte';
   import TvModeActions from '#lib/ui/TvModeActions.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import QueueTrack from '#lib/ui/QueueTrack.svelte';
+  import SongProgress from '#lib/rooms/SongProgress.svelte';
+  import { queueTime } from '#lib/rooms/queue-time.ts';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
   import { onMount } from 'svelte';
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
@@ -64,6 +67,8 @@
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
   const concert = $derived(view.state);
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
+  const queueTotal = $derived(queueTime(queue));
+  const online = $derived(view.connected && concert?.online === true);
   const canManage = $derived(view.queue?.canManage === true);
   const browserPlayerAvailable = $derived(
     Boolean(
@@ -179,7 +184,7 @@
       compact={tv && Boolean(concert?.current)}
     />
     <section class="server-picker context-bar" aria-labelledby="server-heading">
-      <h2 id="server-heading">Your stage</h2>
+      <h2 id="server-heading" class="sr-only">Choose a stage</h2>
       <form
         onsubmit={(event) => {
           event.preventDefault();
@@ -219,8 +224,9 @@
         <div class="current-track" id="concert-player">
           <div class="section-heading">
             <h2>{concert?.guildName ?? 'Discord concert'}</h2>
-            <span class="eyebrow">
-              {view.connected && concert?.online ? 'CORE ONLINE' : 'OFFLINE'}
+            <span class="top-status">
+              <span class={['status-dot', { online }]}></span>
+              {!online ? 'Offline' : concert?.connected ? 'Live in Discord' : 'Ready in Discord'}
             </span>
           </div>
           {#if concert?.current}
@@ -260,17 +266,14 @@
                 /><span class="eyebrow">{concert.playing ? 'ON AIR' : 'PAUSED'}</span>
               </div>
             {/if}
-            <p class="clock-phase" role="status">
-              {view.audioPhase}{!view.audioLive
-                ? ' Browser audio requires a fresh Core stream.'
-                : ''}
-            </p>
-            <div class="track-meta">
-              <p class="eyebrow red">NOW PLAYING</p>
-              <h2>{concert.current.title}</h2>
-              <p>{concert.current.artist}</p>
-            </div>
-            <div class="concert-controls">
+            {#if !view.audioLive}<p class="clock-phase" role="status">
+                {view.audioPhase} Video and sound start here when it is back.
+              </p>{/if}
+            <div class="concert-playback">
+              <div class="track-meta">
+                <h2>{concert.current.title}</h2>
+                <p>{concert.current.artist}</p>
+              </div>
               <button
                 class="button secondary"
                 disabled={controlsDisabled}
@@ -279,11 +282,13 @@
                 }}
               >
                 <Icon name="next" />Next track
-              </button><span class="duration">
-                {concert.current.live
-                  ? 'LIVE'
-                  : `${time(view.audioLive ? target.position : concert.position)} / ${time(concert.current.duration)}`}
-              </span>
+              </button>
+              <div class="concert-progress">
+                <SongProgress
+                  song={concert.current}
+                  position={view.audioLive ? target.position : concert.position}
+                />
+              </div>
             </div>
             {#if !browserPlayerAvailable || playerFailed}
               <details class="concert-recovery">
@@ -434,25 +439,28 @@
                 <section class="concert-queue" aria-labelledby="concert-queue-heading">
                   <div class="section-heading">
                     <h2 id="concert-queue-heading">Up next</h2>
-                    <span class="count">{queue.length}</span>
+                    <div class="queue-size">
+                      {#if queueTotal}<span>{queueTotal}</span>{/if}<span class="count">
+                        {queue.length}
+                      </span>
+                    </div>
                   </div>
                   {#if queue.length}
                     <ol class="queue-list">
                       {#each queue as video, index (video.entryId ?? video.id)}
                         <li>
-                          <span class="track-number">{String(index + 1).padStart(2, '0')}</span>
-                          <div class="track-info">
-                            <strong>{video.title}</strong><span>{video.artist}</span>
-                          </div>
+                          <QueueTrack {video} {index} />
                           <button
-                            class="button secondary small"
+                            class="vote-button"
                             aria-label={`Vote for ${video.title}`}
                             disabled={view.busy || !view.connected || !view.queue || !video.entryId}
                             onclick={() => {
                               void client?.queueAction('vote', { videoId: video.entryId });
                             }}
                           >
-                            +{view.queue?.state.voteCounts?.[video.entryId ?? ''] ?? 0}
+                            <Icon name="up" size={16} />{view.queue?.state.voteCounts?.[
+                              video.entryId ?? ''
+                            ] ?? 0}
                           </button>
                           {#if canManage}<button
                               class="icon-button"
@@ -462,7 +470,7 @@
                                 void client?.queueAction('remove', { videoId: video.entryId });
                               }}
                             >
-                              ×
+                              <Icon name="close" size={18} />
                             </button>{/if}
                         </li>
                       {/each}
@@ -473,7 +481,7 @@
                       <p>Add concert music using the bot in Discord.</p>
                     </div>{/if}
                   {#if concert?.current && view.queue}<button
-                      class="button secondary"
+                      class="button secondary skip-vote"
                       disabled={controlsDisabled}
                       onclick={() => {
                         void client?.queueAction('skip-vote');
@@ -530,7 +538,7 @@
                                 void client?.queueAction('reject', { videoId: video.entryId });
                               }}
                             >
-                              ×
+                              <Icon name="close" size={18} />
                             </button>
                           </li>{/each}
                       </ul>{/if}
@@ -686,8 +694,8 @@
 
   .clock-phase {
     color: var(--muted);
-    font-size: 11px;
-    line-height: 1.7;
+    font-size: 13px;
+    line-height: 1.6;
     margin-top: 14px;
   }
   .concert-shell {
@@ -702,13 +710,17 @@
   .server-picker a:hover {
     color: var(--red);
   }
-  .server-picker h2 {
-    font-size: var(--panel-title);
-    margin: 0 0 18px;
+  .server-picker {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 12px 20px;
   }
   .server-picker form {
     display: flex;
-    align-items: end;
+    align-items: center;
     gap: 12px;
     flex-wrap: wrap;
   }
@@ -720,10 +732,9 @@
     color: var(--muted);
   }
   .server-picker p {
-    font-size: 11px;
-    line-height: 1.8;
+    font-size: 13px;
+    line-height: 1.6;
     color: var(--muted);
-    margin-top: 15px;
   }
   .server-picker p a {
     text-decoration: underline;
@@ -746,7 +757,7 @@
     position: relative;
     aspect-ratio: 16/9;
     overflow: hidden;
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: #19191d;
   }
   .concert-art img {
@@ -762,11 +773,33 @@
     background: #111d;
     padding: 10px;
   }
-  .concert-controls {
+  .concert-playback {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 20px;
+    margin-top: 18px;
+  }
+  .concert-playback .track-meta {
+    flex: 1;
+    min-width: 160px;
+    padding: 0;
+  }
+  .concert-playback .track-meta h2 {
+    margin: 0;
+  }
+  .concert-progress {
+    flex: 1 0 100%;
+  }
+  .queue-size {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .skip-vote {
+    margin-top: 16px;
   }
   .small {
     min-height: 44px;

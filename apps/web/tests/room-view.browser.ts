@@ -84,7 +84,7 @@ for (const width of [1440, 390])
     // The first HTML already says so, before any script has run.
     const html = await (await page.request.get(`${origin}/?room=${code}`)).text();
     assert.match(html, /Opening the room/);
-    assert.doesNotMatch(html, /welcome-wordmark/);
+    assert.doesNotMatch(html, /welcome-statement/);
     answer();
     await page.getByRole('heading', { level: 1, name: 'Friday, after hours' }).waitFor();
     assert.equal(await opening.count(), 0);
@@ -145,7 +145,7 @@ test('the room list does not start as the welcome page', async (t) => {
   await page.getByRole('heading', { level: 1, name: 'Open rooms' }).waitFor();
   const html = await (await page.request.get(`${origin}/?view=rooms`)).text();
   assert.match(html, /directory-title/);
-  assert.doesNotMatch(html, /welcome-wordmark/);
+  assert.doesNotMatch(html, /welcome-statement/);
 });
 
 test('shared links have a preview that never names the room', async (t) => {

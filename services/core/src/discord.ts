@@ -12,6 +12,7 @@ import {
   type VoiceState,
   type ChatInputCommandInteraction,
   type ButtonInteraction,
+  type StringSelectMenuInteraction,
   type VoiceBasedChannel,
   type Guild,
 } from 'discord.js';
@@ -29,7 +30,7 @@ import {
   playerComponents,
   playerMoreComponents,
   formatTime,
-  queueEmbed,
+  queueView,
   listEmbed,
   helpEmbed,
   actionReply,
@@ -151,8 +152,58 @@ export class DiscordBot {
       void this.autocomplete(interaction);
       return;
     }
-    if (interaction.isChatInputCommand() || interaction.isButton())
+    if (
+      (interaction.isButton() || interaction.isStringSelectMenu()) &&
+      playerAction(interaction.customId).startsWith('queue-')
+    )
+      void this.queueInteraction(interaction);
+    else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
+  }
+  /** Turns the page or removes a song in the private queue view, in place. */
+  async queueInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction) {
+    const [action, page, size] = playerAction(interaction.customId).split(':');
+    try {
+      await interaction.deferUpdate();
+      if (action === 'queue-remove' && interaction.isStringSelectMenu()) {
+        await this.sameVoice(interaction);
+        // Songs move while someone reads the list, so the choice names a song, not a place.
+        const place = this.engine.queue.findIndex((t) => t.entryId === interaction.values[0]);
+        if (place < 0) throw new UserError('That song is no longer in the queue.');
+        await this.commands.execute(
+          { action: 'remove', index: place },
+          'discord',
+          interaction.user.id,
+        );
+      }
+      await interaction.editReply(queueView(this, Number(page), Number(size)));
+    } catch (error) {
+      // Redraw first: a refused choice usually means the list is out of date.
+      await interaction.editReply(queueView(this, Number(page), Number(size))).catch(() => {});
+      await interaction
+        .followUp({
+          content:
+            error instanceof UserError
+              ? error.message
+              : 'The action could not be completed. Try again.',
+          flags: MessageFlags.Ephemeral,
+        })
+        .catch(() => {});
+    }
+  }
+  /** Favorites and recent songs to choose from before anything is typed. */
+  private suggestions(author: string, query: string) {
+    const wanted = query.toLocaleLowerCase(),
+      choices = new Map<string, string>();
+    for (const f of this.engine.store.favorites(author)) choices.set(f.query, '⭐ ' + f.name);
+    for (const { video } of this.engine.store.history(50)) {
+      const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id;
+      if (!choices.has(link)) choices.set(link, video.artist + ' · ' + video.title);
+    }
+    return [...choices]
+      .filter(([value, name]) => value.length <= 100 && name.toLocaleLowerCase().includes(wanted))
+      .slice(0, 15)
+      .map(([value, name]) => ({ name: name.slice(0, 100), value }));
   }
   async autocomplete(interaction: AutocompleteInteraction) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -175,9 +226,13 @@ export class DiscordBot {
         await interaction.respond([]);
         return;
       }
+      if (query.length < 3) {
+        await interaction.respond(this.suggestions(interaction.user.id, query));
+        return;
+      }
       const now = Date.now(),
         last = this.autocompleteAt.get(interaction.user.id) ?? 0;
-      if (query.length < 3 || now - last < 1000) {
+      if (now - last < 1000) {
         await interaction.respond([]);
         return;
       }
@@ -516,7 +571,7 @@ export class DiscordBot {
     this.engine.setConnection(false);
   }
   async sameVoice(
-    interaction: ChatInputCommandInteraction | ButtonInteraction,
+    interaction: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction,
     { join = false, ending = false } = {},
   ) {
     const member = await interaction.guild!.members.fetch(interaction.user.id),
@@ -546,8 +601,21 @@ export class DiscordBot {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       if (interaction.isButton()) {
         const id = playerAction(interaction.customId);
-        await this.sameVoice(interaction, { ending: id === 'stop' });
         const e = this.engine;
+        if (id === 'again') {
+          const last = e.historyEntries.at(-1);
+          if (!last) throw new UserError('There is no song to play again. Use `/play`.');
+          await this.sameVoice(interaction, { join: true });
+          const count = await this.commands.add(
+            last.url ?? 'https://www.youtube.com/watch?v=' + last.id,
+            interaction.user.id,
+            { concert: last.concert === true },
+          );
+          await this.playerMessage.confirmQueue(count, last.concert === true);
+          await interaction.deleteReply();
+          return;
+        }
+        await this.sameVoice(interaction, { ending: id === 'stop' });
         if (id === 'more') {
           await interaction.editReply({
             content: 'More controls',
@@ -568,7 +636,7 @@ export class DiscordBot {
           return;
         }
         if (id === 'queue') {
-          await interaction.editReply({ embeds: [queueEmbed(this)] });
+          await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
           return;
         }
         if (id === 'back10' || id === 'forward30') {
@@ -719,7 +787,10 @@ export class DiscordBot {
           embeds: [
             listEmbed(
               'Recently played',
-              history.map((h) => `**${plain(h.video.title, 60)}** · ${plain(h.video.artist, 30)}`),
+              history.map(
+                (h) =>
+                  `**${plain(h.video.title, 60)}** · ${plain(h.video.artist, 30)} · <t:${Math.floor(h.at / 1000)}:R>`,
+              ),
               'Nothing played yet.',
             ),
           ],
@@ -729,7 +800,7 @@ export class DiscordBot {
       if (name === 'queue') {
         const page = number('page', 1),
           size = number('page-size', e.settings.defaultQueuePageSize);
-        await interaction.editReply({ embeds: [queueEmbed(this, page, size)] });
+        await interaction.editReply(queueView(this, page, size));
         return;
       }
       if (name === 'now-playing') {
