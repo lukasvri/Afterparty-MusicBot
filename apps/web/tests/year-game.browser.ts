@@ -110,6 +110,19 @@ test('two people guess the year while the songs play on the page', async (t) => 
   await ann.keyboard.press('ArrowRight');
   await ann.getByRole('button', { name: 'Lock in 1996', exact: true }).click();
   await ann.getByText('Locked in. The answer comes when everybody is ready.').waitFor();
+  assert.equal(
+    await ann.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 4)),
+    '1996',
+    'The keyboard stays in the game',
+  );
+  // Bob looks at the scores. The next answers from the server leave him there.
+  const scroll = await bob.evaluate(() => {
+    scrollTo(0, document.body.scrollHeight);
+    return scrollY;
+  });
+  for (let n = 0; n < 2; n++) await bob.waitForResponse('**/api/guess');
+  await bob.waitForTimeout(100);
+  assert.equal(await bob.evaluate(() => scrollY), scroll);
   assert.equal(await bob.getByText('1996', { exact: true }).count(), 0);
   await bob.getByRole('button', { name: 'One year earlier', exact: true }).click();
   await bob.getByRole('button', { name: 'Lock in 1994', exact: true }).click();
@@ -145,4 +158,32 @@ test('two people guess the year while the songs play on the page', async (t) => 
   assert.equal(await ann.evaluate(() => (window as unknown as Fake).gone), 1, 'The video stops');
   await picture(ann, 'over');
   assert.deepEqual(errors, []);
+});
+
+test('a video player that did not load can be tried again', async (t) => {
+  const site = await yearGame(t),
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ['--no-sandbox'],
+    });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  let blocked = true;
+  await page.route(/^https:/, (route) =>
+    blocked ? route.abort() : route.fulfill({ contentType: 'text/javascript', body: YOUTUBE }),
+  );
+  await page.route(/^http:.*\/api\//, async (route) => {
+    const { status, data } = await site.send(true, route.request().postDataJSON());
+    await route.fulfill({ status, json: data }).catch(() => {});
+  });
+  await page.goto(`${origin}/games?room=${ROOM}`);
+  await page.getByRole('button', { name: 'Join lobby', exact: true }).click();
+  await page.getByRole('button', { name: 'Start game', exact: true }).click();
+  await page.getByText('YouTube did not load.', { exact: false }).waitFor();
+  blocked = false;
+  await page.getByRole('button', { name: 'Try the video again', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as Fake).played?.length === 1);
+  assert.equal(await page.getByText('YouTube did not load.', { exact: false }).count(), 0);
 });

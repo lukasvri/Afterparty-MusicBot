@@ -154,7 +154,7 @@
   {#if !shared}
     <div class="pitch">
       <div>
-        <span class="step">WITH REAL SONGS</span>
+        <span class="step">GUESS THE SONG</span>
         <h2 id="voice-game-title" tabindex="-1">Play with your friends in Discord.</h2>
         <p>
           The bot plays the songs in your voice channel. Answer here or in Discord. The scores are

@@ -66,6 +66,7 @@ export const settingsFor = (
         ...previous,
         answerMode: year ? 'year' : 'title',
         hints: !year,
+        maxPoints: 1000,
         minPoints: year ? 0 : 100,
       };
 };

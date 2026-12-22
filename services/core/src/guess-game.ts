@@ -100,6 +100,8 @@ type Participant = {
   rate: { until: number; count: number };
   guesses: Set<string>;
   seen: number;
+  /** Year rounds in a row without an answer. */
+  missed: number;
 };
 type Round = {
   id: string;
@@ -118,7 +120,7 @@ type State = {
   sessionId: string;
   gameId: string;
   revision: number;
-  /** The revision of the lobby's latest change that was more than a friend joining. */
+  /** The revision of the latest change that was more than a friend joining or answering. */
   settled: number;
   phase: GuessPublicState['phase'];
   expires: number;
@@ -137,6 +139,8 @@ type State = {
 const TTL = 30 * 60_000;
 /** A page asks every few seconds. One that has not is closed or asleep, and nobody waits for it. */
 const HERE_MS = 12_000;
+/** A screen that only plays the songs never answers, so after this many rounds nobody waits for it. */
+const MISSED = 2;
 const CONTROL = /[\p{Cc}\p{Cf}]/u;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const hostActions = new Set(['configure', 'start', 'next', 'reveal', 'end', 'reset']);
@@ -166,7 +170,8 @@ type YearSource = {
  * and optional nickname, bootstraps a lobby or recovers the same actor/public ID.
  * read requires an existing joined actor. Every other action requires current
  * sessionId/roundId (null in lobby) and UUID eventId. Host actions require the
- * current revision, but in the lobby a friend who joins just before a press does not undo it.
+ * current revision. In the lobby and in the year game a friend who joins or answers just before a
+ * press does not undo it: there the revision of the latest other change is enough.
  * Guesses and skip votes accept revisions from the same active
  * round, so another participant's answer or join cannot invalidate them.
  * configure takes a complete settings object and categoryId from catalog
@@ -253,7 +258,7 @@ export class GuessGame {
     if (now >= state.round.deadline || this.everybodyAnswered(state, now)) {
       this.finishRound(state);
       state.phase = 'reveal';
-      state.revision++;
+      state.settled = ++state.revision;
     }
   }
   private everybodyAnswered(state: State, now: number) {
@@ -261,7 +266,7 @@ export class GuessGame {
     return (
       years.size > 0 &&
       [...state.participants.values()].every(
-        (player) => years.has(player.id) || player.seen <= now - HERE_MS,
+        (player) => years.has(player.id) || player.missed >= MISSED || player.seen <= now - HERE_MS,
       )
     );
   }
@@ -271,6 +276,7 @@ export class GuessGame {
     if (state.phase !== 'round' || !round || !('year' in round.song)) return;
     for (const player of state.participants.values()) {
       const year = round.years.get(player.id);
+      player.missed = year === undefined ? player.missed + 1 : 0;
       if (year === undefined) continue;
       const off = Math.abs(year - round.song.year),
         awarded = Math.round(round.settings.maxPoints * Math.max(0, 1 - off / YEARS_OFF));
@@ -591,6 +597,7 @@ export class GuessGame {
         rate: { until: 0, count: 0 },
         guesses: new Set(),
         seen: now,
+        missed: 0,
       });
       state.joinReceipts.add(input.eventId);
       state.revision++;
@@ -608,6 +615,7 @@ export class GuessGame {
       return this.snapshot(state, access.actor, now, categories);
     }
     const revision = input.revision;
+    const yearGame = state.activeSettings?.answerMode === 'year';
     const guestAction = action === 'guess' || action === 'skip';
     const validRevision = guestAction
       ? typeof revision === 'number' &&
@@ -617,7 +625,7 @@ export class GuessGame {
         revision <= state.revision
       : typeof revision === 'number' &&
         Number.isInteger(revision) &&
-        revision >= (state.phase === 'lobby' ? state.settled : state.revision) &&
+        revision >= (state.phase === 'lobby' || yearGame ? state.settled : state.revision) &&
         revision <= state.revision;
     if (
       input.sessionId !== state.sessionId ||
@@ -780,6 +788,7 @@ export class GuessGame {
         state.hostReceipts.clear();
         for (const player of state.participants.values()) {
           player.total = 0;
+          player.missed = 0;
           player.lastResult = null;
           player.guesses.clear();
         }
@@ -787,7 +796,7 @@ export class GuessGame {
     }
     receipts.add(input.eventId);
     state.revision++;
-    state.settled = state.revision;
+    if (!guestAction || state.phase !== 'round') state.settled = state.revision;
     state.expires = now + TTL;
     return this.snapshot(state, access.actor, now, categories);
   }

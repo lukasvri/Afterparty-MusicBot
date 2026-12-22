@@ -16,11 +16,17 @@
   const FIRST = 1960,
     LAST = new Date().getFullYear();
   let year = $state(1995);
+  let box = $state<HTMLDivElement>(),
+    sent = false;
+  $effect(() => {
+    // The button that had the focus is gone.
+    if (locked !== undefined && sent) box?.focus({ preventScroll: true });
+  });
   const move = (by: number) => (year = Math.min(LAST, Math.max(FIRST, year + by)));
 </script>
 
 {#if locked !== undefined}
-  <div class="locked" role="status">
+  <div class="locked" role="status" tabindex="-1" bind:this={box}>
     <strong>{locked}</strong>
     <p>Locked in. The answer comes when everybody is ready.</p>
   </div>
@@ -28,7 +34,9 @@
   <form
     onsubmit={(event) => {
       event.preventDefault();
-      if (!disabled) onlock(year);
+      if (disabled) return;
+      sent = true;
+      onlock(year);
     }}
   >
     <output for="year">{year}</output>
@@ -137,6 +145,9 @@
   }
   .locked {
     margin: 24px 0 10px;
+  }
+  .locked:focus {
+    outline: none;
   }
   .locked strong {
     color: #ff6274;

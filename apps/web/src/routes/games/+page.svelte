@@ -704,9 +704,11 @@
                 <div>
                   <strong>{settings.roundCount} rounds · {settings.durationSeconds}s each</strong>
                   <p>
-                    {choosingYear
-                      ? 'Guess the year · 100 points less for each year you miss by'
-                      : `${settings.answerMode === 'artist' ? 'Guess the artist' : 'Guess the song'} · ${settings.hints ? 'Late hints on' : 'No hints'}`}
+                    {finding && view.data?.canManage
+                      ? 'Looking for the songs on YouTube. It can take a minute the first time.'
+                      : choosingYear
+                        ? 'Guess the year · 100 points less for each year you miss by'
+                        : `${settings.answerMode === 'artist' ? 'Guess the artist' : 'Guess the song'} · ${settings.hints ? 'Late hints on' : 'No hints'}`}
                   </p>
                 </div>
                 {#if view.data?.canManage}<button

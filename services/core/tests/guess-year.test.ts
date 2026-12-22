@@ -160,6 +160,44 @@ test('a friend who joins just before the host presses start does not undo it', (
   assert.throws(() => press(chosen, 'start'), /The game changed/, 'Only once');
 });
 
+test('a screen that only plays the songs does not hold up the game for long', () => {
+  const { act, wait } = game(songs(1999, 2010, 2011));
+  act('host', 'join');
+  act('screen', 'join');
+  act('host', 'configure', {
+    categoryId: 'year-mix',
+    settings: { ...five, roundCount: 3, answerMode: 'year' },
+  });
+  act('host', 'start');
+  for (const phase of ['round', 'round', 'reveal']) {
+    wait(2000);
+    act('screen', 'read');
+    assert.equal(act('host', 'guess', { text: '2000' }).game.phase, phase);
+    if (phase === 'round') act('host', 'reveal');
+    act('host', 'next');
+  }
+});
+
+test('the host can end a round although somebody just answered', () => {
+  const { act, model, id, wait } = game(songs(1999, 2010));
+  act('host', 'join');
+  act('guest', 'join');
+  act('host', 'configure', { categoryId: 'year-mix', settings: { ...five, answerMode: 'year' } });
+  const seen = act('host', 'start').game,
+    press = (action: string) =>
+      model.apply(access('host', true), {
+        action,
+        sessionId: seen.sessionId,
+        roundId: seen.round!.roundId,
+        revision: seen.revision,
+        eventId: id(),
+      }).game.phase;
+  wait(2000);
+  act('guest', 'guess', { text: '2000' });
+  assert.equal(press('reveal'), 'reveal');
+  assert.throws(() => press('next'), /The game changed/, 'Not with the state from before');
+});
+
 test('an answer is a year, and only the year collections ask for one', () => {
   const { act, wait } = game(songs(1999, 2010));
   act('host', 'join');
@@ -207,7 +245,7 @@ test('songs are found ahead, a few at a time, and only with a video the page may
   );
 });
 
-test('a source that is down is left alone, and rooms share one limit', async () => {
+test('a source that is down is left alone, and rooms share what is found', async () => {
   let time = 0,
     asked = 0,
     down = true;
@@ -226,15 +264,31 @@ test('a source that is down is left alone, and rooms share one limit', async () 
   time += 61_000;
   await years.prepare('year-hits', 10);
   assert.equal(years.take('year-hits', 10).length, 10);
-  for (let n = 0; n < 200; n++) {
+  const played = new Set<string>();
+  for (let n = 0; n < 100; n++) {
     await years.prepare('year-mix', 20);
-    try {
-      years.take('year-mix', 20);
-    } catch {
-      break;
-    }
+    for (const song of years.take('year-mix', 20)) played.add(`${song.title} ${song.artist}`);
   }
-  assert(asked <= 300, `${asked} lookups in an hour`);
+  const { count } = years.categories()[0];
+  assert(![...played].some((song) => song.startsWith('Infinity 2008')), 'Its title is the answer');
+  assert.equal(played.size, count - 1, 'Every other song gets its turn');
+  assert(asked <= count + 3, `${asked} lookups for ${count} songs`);
+});
+
+test('songs without a video are not asked for again and again', async () => {
+  let asked = 0;
+  const years = new YearSongs(async (song) => {
+    if (++asked % 2) throw new NoMatchError('No upload.');
+    return video(song.title);
+  });
+  const { count } = years.categories().find((category) => category.id === 'year-norsk')!;
+  await years.prepare('year-norsk', 25);
+  await years.prepare('year-norsk', 25);
+  assert.equal(asked, count);
+  assert.equal(years.take('year-norsk', 15).length, 15);
+  await years.prepare('year-norsk', 15);
+  assert.equal(years.take('year-norsk', 15).length, 15, 'The found songs can be used again');
+  assert.equal(asked, count);
 });
 
 test('every collection has enough songs with a year for the longest game', () => {

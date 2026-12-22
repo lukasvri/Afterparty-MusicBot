@@ -20,14 +20,17 @@
   } = $props();
   const CHOICE = 'afterparty-game-video';
   let here = $state(true),
-    message = $state('');
+    message = $state(''),
+    failed = $state(false);
   let frame = $state<HTMLDivElement>(),
     slot = $state<HTMLDivElement>();
   let player: Player | undefined,
     ready = false,
     seen = false,
     generation = 0,
-    playing = '';
+    playing = '',
+    opening = false,
+    placed = '';
 
   function play() {
     if (!player || !ready || !seen || playing === round) return;
@@ -39,7 +42,7 @@
   }
   function stop() {
     generation++;
-    ready = false;
+    ready = opening = false;
     playing = '';
     try {
       player?.destroy();
@@ -49,14 +52,21 @@
     player = undefined;
   }
   async function open() {
+    if (player || opening) return;
     const mine = generation;
     message = '';
+    failed = false;
+    opening = true;
     try {
       await loadYoutube();
     } catch {
-      if (mine === generation)
-        message = 'YouTube did not load. You can still answer, or try the video again.';
+      if (mine === generation) {
+        failed = true;
+        message = 'YouTube did not load. You can still answer.';
+      }
       return;
+    } finally {
+      if (mine === generation) opening = false;
     }
     if (mine !== generation || !slot || !window.YT) return;
     player = new window.YT.Player(slot, {
@@ -105,10 +115,13 @@
     };
   });
   $effect(() => {
-    if (!round || !frame) return;
+    // The page gets a new state every few seconds. Only a new round moves the page.
+    if (!frame || placed === round) return;
+    placed = round;
     // On a phone the video and the answer only just fit, so each round starts with the video on top.
     if (innerWidth < 800) frame.scrollIntoView({ block: 'start' });
     else if (!seen) frame.scrollIntoView({ block: 'nearest' });
+    if (failed) void open();
     play();
   });
 </script>
@@ -119,6 +132,9 @@
       {#key here}<div bind:this={slot}></div>{/key}
     </div>
     {#if message}<p role="status">{message}</p>{/if}
+    {#if failed}<button type="button" class="where" onclick={() => void open()}>
+        Try the video again
+      </button>{/if}
   {:else}
     <p class="elsewhere">Now playing: <strong>{title}</strong></p>
   {/if}
@@ -159,6 +175,7 @@
   }
   .where {
     min-height: 44px;
+    margin-right: 20px;
     padding: 0;
     border: 0;
     background: none;
