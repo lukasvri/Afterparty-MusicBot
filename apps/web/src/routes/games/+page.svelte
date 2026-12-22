@@ -296,14 +296,14 @@
   });
 </script>
 
-<svelte:head
-  ><title
+<svelte:head>
+  <title
     >{game?.phase === 'round' ? `Round ${game.roundNumber} · ` : ''}Guess the song · Afterparty</title
   ><meta
     name="description"
     content="A music quiz for your people. Pick a soundtrack, invite friends and race to name the song."
-  /></svelte:head
->
+  />
+</svelte:head>
 <a class="skip" href="#game">Skip to game</a>
 <div class="game-shell app-page">
   <AppHeader active="games" roomCode={scope?.scope === 'room' ? scope.scopeId : undefined} />
@@ -312,8 +312,9 @@
       {#if scope}<button class="button secondary" onclick={leave}>Leave game</button><button
           class="button primary"
           onclick={() => void share()}
-          >{copied ? 'Invite copied' : 'Invite friends'}<Icon name="link" size={16} /></button
-        >{/if}
+        >
+          {copied ? 'Invite copied' : 'Invite friends'}<Icon name="link" size={16} />
+        </button>{/if}
     {/snippet}
     <PageToolbar
       title="Games"
@@ -338,12 +339,13 @@
               maxlength="24"
               placeholder="What should we call you?"
               autocomplete="nickname"
-            /><button class="primary" disabled={!mounted || hosting} onclick={() => void hostGame()}
-              >{hosting ? 'Creating your room…' : 'Host a game'}<Icon
-                name="arrow"
-                size={18}
-              /></button
+            /><button
+              class="primary"
+              disabled={!mounted || hosting}
+              onclick={() => void hostGame()}
             >
+              {hosting ? 'Creating your room…' : 'Host a game'}<Icon name="arrow" size={18} />
+            </button>
           </section>
           <form
             class="entry-card"
@@ -356,8 +358,10 @@
             <h2>Your friends are waiting.</h2>
             <p>Use their room code. Everyone gets their own score and a place on the board.</p>
             {#if guild}<p class="scope-note">Playing with your Discord server.</p>{:else}<label
-                for="room-code">Room code</label
-              ><input
+                for="room-code"
+              >
+                Room code
+              </label><input
                 id="room-code"
                 bind:value={code}
                 required
@@ -367,16 +371,16 @@
                 placeholder="8-character code"
                 autocapitalize="characters"
                 autocomplete="off"
-              />{/if}<button disabled={!mounted || hosting}
-              >Join lobby<Icon name="users" size={18} /></button
-            >
+              />{/if}<button disabled={!mounted || hosting}>
+              Join lobby<Icon name="users" size={18} />
+            </button>
           </form>
         </div>
         {#if lobbyError}<p role="alert" class="notice">{lobbyError}</p>{/if}
         <div class="how-it-works">
-          <span><b>01</b> Hear the song</span><span><b>02</b> Beat the clock</span><span
-            ><b>03</b> Claim the bragging rights</span
-          >
+          <span><b>01</b> Hear the song</span><span><b>02</b> Beat the clock</span><span>
+            <b>03</b> Claim the bragging rights
+          </span>
         </div>
       </section>
     {:else}
@@ -385,9 +389,10 @@
           <span class="eyebrow red">GUESS THE SONG</span>
           <p>
             {scope.scope === 'room' ? 'Room' : 'Server'} <strong>{scope.scopeId}</strong><span
-              class="connection"
-              class:online={view.ready}>{view.ready ? 'Connected' : 'Connecting'}</span
+              class={['connection', { online: view.ready }]}
             >
+              {view.ready ? 'Connected' : 'Connecting'}
+            </span>
           </p>
         </div>
       </div>
@@ -400,10 +405,11 @@
           />
         </details>{/if}
       {#if view.error}<div class="notice" role="status">
-          {view.error}<button class="subtle" onclick={() => client?.rejoin()}>Reconnect game</button
-          >{#if view.signIn}<a href="/api/auth/discord" data-sveltekit-reload
-              >Sign in with Discord</a
-            >{/if}
+          {view.error}<button class="subtle" onclick={() => client?.rejoin()}>
+            Reconnect game
+          </button>{#if view.signIn}<a href="/api/auth/discord" data-sveltekit-reload>
+              Sign in with Discord
+            </a>{/if}
         </div>{/if}
       {#if !game}<div class="joining" role="status">
           <div class="record"></div>
@@ -417,19 +423,19 @@
         <div class="game-grid">
           <section class="stage" aria-label="Guess the song round">
             <div class="stage-top">
-              <span class="eyebrow"
-                >{game.phase === 'lobby'
+              <span class="eyebrow">
+                {game.phase === 'lobby'
                   ? 'BEFORE THE FIRST NOTE'
                   : game.phase === 'round'
                     ? 'LISTEN & GUESS'
                     : game.phase === 'reveal'
                       ? 'THE REVEAL'
-                      : 'THE FINAL SCORES'}</span
-              ><span
-                >{game.phase === 'lobby'
+                      : 'THE FINAL SCORES'}
+              </span><span>
+                {game.phase === 'lobby'
                   ? `${players.length} ${players.length === 1 ? 'player' : 'players'}`
-                  : `Round ${game.roundNumber}/${game.settings.roundCount}`}</span
-              >
+                  : `Round ${game.roundNumber}/${game.settings.roundCount}`}
+              </span>
             </div>
             {#if game.phase === 'lobby'}
               <h2 bind:this={stageHeading} tabindex="-1">
@@ -452,30 +458,37 @@
                   value={category}
                   {disabled}
                   onchange={(event) => changeCategory(event.currentTarget.value)}
-                  >{#each game.categories as item}<option value={item.id}
-                      >{item.name}{item.available ? '' : ' · Not loaded'}</option
-                    >{/each}</select
                 >
+                  {#each game.categories as item}<option value={item.id}>
+                      {item.name}{item.available ? '' : ' · Not loaded'}
+                    </option>{/each}
+                </select>
                 <div class="presets" role="group" aria-label="Game pace">
                   {#each gamePresets as option}<button
-                      class="preset"
-                      class:selected={settings.durationSeconds === option.seconds &&
-                        settings.roundCount ===
-                          presetSettings(option.id, chosenCategory, settings)?.roundCount}
+                      class={[
+                        'preset',
+                        {
+                          selected:
+                            settings.durationSeconds === option.seconds &&
+                            settings.roundCount ===
+                              presetSettings(option.id, chosenCategory, settings)?.roundCount,
+                        },
+                      ]}
                       aria-pressed={settings.durationSeconds === option.seconds &&
                         settings.roundCount ===
                           presetSettings(option.id, chosenCategory, settings)?.roundCount}
                       disabled={disabled || !presetSettings(option.id, chosenCategory, settings)}
                       onclick={() => preset(option.id)}
-                      ><span>{option.name}</span><strong
-                        >{option.seconds}s
-                        <small
-                          >× {presetSettings(option.id, chosenCategory, settings)?.roundCount ??
-                            option.rounds} rounds</small
-                        ></strong
-                      >
-                      <p>{option.description}</p></button
-                    >{/each}
+                    >
+                      <span>{option.name}</span><strong>
+                        {option.seconds}s
+                        <small>
+                          × {presetSettings(option.id, chosenCategory, settings)?.roundCount ??
+                            option.rounds} rounds
+                        </small>
+                      </strong>
+                      <p>{option.description}</p>
+                    </button>{/each}
                 </div>
                 <details class="advanced" bind:open={advanced}>
                   <summary>Fine-tune the game <span>Timing, hints & scoring</span></summary>
@@ -487,19 +500,20 @@
                     }}
                   >
                     <fieldset {disabled}>
-                      <legend class="sr-only">Game settings</legend><label
-                        >Answer mode<select
+                      <legend class="sr-only">Game settings</legend><label>
+                        Answer mode<select
                           bind:value={settings.answerMode}
                           onchange={edit}
                           disabled={game.settings.answerMode === undefined}
-                          ><option value="title">Song title</option><option value="artist"
-                            >Artist name</option
-                          ></select
-                        ></label
-                      >
+                        >
+                          <option value="title">Song title</option><option value="artist">
+                            Artist name
+                          </option>
+                        </select>
+                      </label>
                       <div class="settings-grid">
-                        <label
-                          >Round seconds<input
+                        <label>
+                          Round seconds<input
                             type="number"
                             min="15"
                             max={availability.maxDurationSeconds}
@@ -507,9 +521,9 @@
                             required
                             bind:value={settings.durationSeconds}
                             oninput={edit}
-                          /></label
-                        ><label
-                          >Rounds<input
+                          />
+                        </label><label>
+                          Rounds<input
                             type="number"
                             min="1"
                             max={Math.max(1, availability.maxRounds)}
@@ -517,9 +531,9 @@
                             required
                             bind:value={settings.roundCount}
                             oninput={edit}
-                          /></label
-                        ><label
-                          >Starting points<input
+                          />
+                        </label><label>
+                          Starting points<input
                             type="number"
                             min="100"
                             max="2000"
@@ -527,9 +541,9 @@
                             required
                             bind:value={settings.maxPoints}
                             oninput={edit}
-                          /></label
-                        ><label
-                          >Minimum points<input
+                          />
+                        </label><label>
+                          Minimum points<input
                             type="number"
                             min="0"
                             max={settings.maxPoints}
@@ -537,24 +551,25 @@
                             required
                             bind:value={settings.minPoints}
                             oninput={edit}
-                          /></label
-                        >
+                          />
+                        </label>
                       </div>
-                      <label class="toggle"
-                        ><input type="checkbox" bind:checked={settings.hints} onchange={edit} />Late
-                        hints</label
-                      ><button
+                      <label class="toggle">
+                        <input type="checkbox" bind:checked={settings.hints} onchange={edit} />Late
+                        hints
+                      </label><button
                         class="subtle"
                         disabled={disabled || stale || !dirty || !validGameSettings(settings)}
-                        >Save settings</button
                       >
+                        Save settings
+                      </button>
                     </fieldset>
                   </form>
                 </details>
                 {#if stale}<p class="notice" role="status">
-                    The lobby changed while you edited.<button onclick={useLatest}
-                      >Use latest settings</button
-                    >
+                    The lobby changed while you edited.<button onclick={useLatest}>
+                      Use latest settings
+                    </button>
                   </p>{/if}
               {:else}<div class="guest-summary">
                   <span>YOUR SOUNDTRACK</span>
@@ -582,10 +597,11 @@
                   {#if view.data?.canManage && view.data.canPrepare && view.data.sourceState !== 'ready'}<button
                       disabled={disabled || view.data.sourceState === 'loading'}
                       onclick={() => void act('prepare')}
-                      >{view.data.sourceState === 'loading'
+                    >
+                      {view.data.sourceState === 'loading'
                         ? 'Loading quiz songs…'
-                        : 'Load quiz songs'}</button
-                    >{/if}
+                        : 'Load quiz songs'}
+                    </button>{/if}
                 </div>{/if}
               <div class="start-bar">
                 <div>
@@ -603,24 +619,18 @@
                       !availability.canStart ||
                       !validGameSettings(settings)}
                     onclick={() => void startGame()}
-                    >{view.busy ? 'Getting ready…' : 'Start game'}<Icon
-                      name="play"
-                      size={18}
-                    /></button
-                  >{:else}<span class="waiting">Waiting for the host</span>{/if}
+                  >
+                    {view.busy ? 'Getting ready…' : 'Start game'}<Icon name="play" size={18} />
+                  </button>{:else}<span class="waiting">Waiting for the host</span>{/if}
               </div>
             {:else if game.phase === 'round' && round}
-              <div class="round-visual" class:counting={countdown > 0} class:solved={answered}>
+              <div class={['round-visual', { counting: countdown > 0, solved: answered }]}>
                 <div class="record">
                   <span>{countdown > 0 ? countdown : answered ? '✓' : 'ap.'}</span>
                 </div>
-                <span class="eyebrow"
-                  >{countdown > 0
-                    ? 'HERE IT COMES'
-                    : answered
-                      ? 'YOU FOUND IT'
-                      : 'TRUST YOUR EARS'}</span
-                >
+                <span class="eyebrow">
+                  {countdown > 0 ? 'HERE IT COMES' : answered ? 'YOU FOUND IT' : 'TRUST YOUR EARS'}
+                </span>
               </div>
               <div class="round-title">
                 <h2 bind:this={stageHeading} tabindex="-1">
@@ -632,10 +642,10 @@
                         ? 'Who’s the artist?'
                         : 'What’s the song?'}
                 </h2>
-                <div class="countdown" class:urgent={remaining <= 10 && countdown === 0}>
-                  <strong>{Math.ceil(remaining).toString().padStart(2, '0')}</strong><span
-                    >seconds</span
-                  >
+                <div class={['countdown', { urgent: remaining <= 10 && countdown === 0 }]}>
+                  <strong>{Math.ceil(remaining).toString().padStart(2, '0')}</strong><span>
+                    seconds
+                  </span>
                 </div>
               </div>
               <progress
@@ -644,11 +654,11 @@
                 value={remaining}
               ></progress>
               <div class="round-stats">
-                <span
-                  >{answered
+                <span>
+                  {answered
                     ? `${view.data?.self.result?.awarded ?? 0} points earned`
-                    : `${points} points up for grabs`}</span
-                ><span>{game.answeredCount}/{players.length} found it</span>
+                    : `${points} points up for grabs`}
+                </span><span>{game.answeredCount}/{players.length} found it</span>
               </div>
               {#key `${game.sessionId}:${round.roundId}`}<GameAudio
                   available={view.data?.mediaAvailable === true}
@@ -677,9 +687,9 @@
                       void act('guess', { text: answer });
                   }}
                 >
-                  <label for="answer"
-                    >{game.settings.answerMode === 'artist' ? 'Artist name' : 'Song title'}</label
-                  >
+                  <label for="answer">
+                    {game.settings.answerMode === 'artist' ? 'Artist name' : 'Song title'}
+                  </label>
                   <div>
                     <input
                       id="answer"
@@ -694,8 +704,9 @@
                     /><button
                       class="primary"
                       disabled={disabled || remaining <= 0 || countdown > 0 || !answer.trim()}
-                      >{view.busy ? 'Sending…' : 'Submit answer'}</button
                     >
+                      {view.busy ? 'Sending…' : 'Submit answer'}
+                    </button>
                   </div>
                   {#if view.data?.self.result && !view.data.self.result.correct}<p
                       class="feedback"
@@ -705,13 +716,13 @@
                     </p>{/if}
                 </form>{/if}
               <div class="hints" aria-live="polite">
-                {#if round.hints.artistInitial}<span
-                    >Artist starts with <strong>{round.hints.artistInitial}</strong></span
-                  >{/if}{#if round.hints.titleWordCount}<span
-                    ><strong>{round.hints.titleWordCount}</strong> words in the title</span
-                  >{/if}{#if round.hints.artistWordCount}<span
-                    ><strong>{round.hints.artistWordCount}</strong> words in the artist name</span
-                  >{/if}
+                {#if round.hints.artistInitial}<span>
+                    Artist starts with <strong>{round.hints.artistInitial}</strong>
+                  </span>{/if}{#if round.hints.titleWordCount}<span>
+                    <strong>{round.hints.titleWordCount}</strong> words in the title
+                  </span>{/if}{#if round.hints.artistWordCount}<span>
+                    <strong>{round.hints.artistWordCount}</strong> words in the artist name
+                  </span>{/if}
               </div>
               {#if remaining <= 0}<p role="status" class="notice">
                   Time’s up. Waiting for the reveal…
@@ -724,12 +735,15 @@
                       remaining <= 0 ||
                       countdown > 0}
                     onclick={() => void act('skip')}
-                    >{view.data?.self.skipVoted ? 'Skip vote counted' : 'Stuck? Vote to skip'} ({round.skipVotes}/{round.skipRequired})</button
-                  >{/if}{#if view.data?.canManage}<button
+                  >
+                    {view.data?.self.skipVoted ? 'Skip vote counted' : 'Stuck? Vote to skip'} ({round.skipVotes}/{round.skipRequired})
+                  </button>{/if}{#if view.data?.canManage}<button
                     class="subtle"
                     {disabled}
-                    onclick={() => void act('reveal')}>Reveal answer</button
-                  >{/if}
+                    onclick={() => void act('reveal')}
+                  >
+                    Reveal answer
+                  </button>{/if}
               </div>
             {:else if game.phase === 'reveal'}
               <div class="reveal-icon" aria-hidden="true"><Icon name="music" size={38} /></div>
@@ -747,22 +761,21 @@
                   : round?.answer?.artist}
               </p>
               <div class="reveal-summary">
-                <strong>{game.answeredCount}</strong><span
-                  >{game.answeredCount === 1
+                <strong>{game.answeredCount}</strong><span>
+                  {game.answeredCount === 1
                     ? 'person got it right.'
-                    : 'people got it right.'}<small
-                    >{answered
-                      ? 'Including you. Nicely done.'
-                      : 'The next one could be yours.'}</small
-                  ></span
-                >
+                    : 'people got it right.'}<small>
+                    {answered ? 'Including you. Nicely done.' : 'The next one could be yours.'}
+                  </small>
+                </span>
               </div>
               {#if view.data?.canManage}<button
                   class="primary next"
                   {disabled}
                   onclick={() => void act('next')}
-                  >{lastRound ? 'Show final scores' : 'Next round'}<Icon name="arrow" /></button
-                >{:else}<p class="waiting">
+                >
+                  {lastRound ? 'Show final scores' : 'Next round'}<Icon name="arrow" />
+                </button>{:else}<p class="waiting">
                   {lastRound ? 'Final scores coming up…' : 'The host will start the next round.'}
                 </p>{/if}
             {:else if game.phase === 'results'}
@@ -783,7 +796,7 @@
               </p>
               <div class="podium">
                 {#each players.slice(0, 3) as player (player.id)}<div
-                    class:champion={player.rank === 1 && player.total > 0}
+                    class={{ champion: player.rank === 1 && player.total > 0 }}
                   >
                     <span>#{player.rank}</span>
                     <h2>{player.nickname}</h2>
@@ -794,8 +807,10 @@
               {#if view.data?.canManage}<button
                   class="primary next"
                   {disabled}
-                  onclick={() => void act('reset')}>Back to lobby<Icon name="arrow" /></button
-                >{:else}<p class="waiting">The host can set up another game.</p>{/if}
+                  onclick={() => void act('reset')}
+                >
+                  Back to lobby<Icon name="arrow" />
+                </button>{:else}<p class="waiting">The host can set up another game.</p>{/if}
             {/if}
             {#if view.data?.canManage && ['round', 'reveal'].includes(game.phase)}<details
                 class="host-tools"
@@ -805,8 +820,10 @@
                   {disabled}
                   onclick={() => {
                     if (confirm('End this game and show the final scores?')) void act('end');
-                  }}>End game</button
+                  }}
                 >
+                  End game
+                </button>
               </details>{/if}
           </section>
           <aside class="leaderboard" aria-label="Leaderboard">
@@ -817,23 +834,26 @@
             <p class="board-intro">Fast ears. Faster answers.</p>
             <ol class="scores">
               {#each players as player (player.id)}<li
-                  class:self={player.id === view.data?.self.participantId}
+                  class={{ self: player.id === view.data?.self.participantId }}
                 >
                   <span class="rank">{String(player.rank).padStart(2, '0')}</span>
                   <div>
-                    <strong>{player.nickname}</strong><small
-                      >{player.id === view.data?.self.participantId
+                    <strong>{player.nickname}</strong><small>
+                      {player.id === view.data?.self.participantId
                         ? 'You'
                         : player.hasAnswered && game.phase === 'round'
                           ? 'Found it'
-                          : 'In the game'}</small
-                    >
+                          : 'In the game'}
+                    </small>
                   </div>
-                  <b>{player.total.toLocaleString()}</b
-                  >{#if player.hasAnswered && game.phase === 'round'}<span
+                  <b>
+                    {player.total.toLocaleString()}
+                  </b>{#if player.hasAnswered && game.phase === 'round'}<span
                       class="answered"
-                      aria-label="Answered correctly">✓</span
-                    >{/if}
+                      aria-label="Answered correctly"
+                    >
+                      ✓
+                    </span>{/if}
                 </li>{/each}
             </ol>
             <p class="board-note">

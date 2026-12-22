@@ -198,22 +198,15 @@ jobs:
         with:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
-      - &ffmpeg_cache
-        name: Reuse downloaded FFmpeg packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/afterparty-ffmpeg/*.deb
-          key: ffmpeg-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('.github/workflows/core.yml') }}
-          restore-keys: ffmpeg-ubuntu-24.04-${{ runner.arch }}-
       - &ensure_ffmpeg
-        name: Ensure FFmpeg is available for real audio tests
+        name: Use the FFmpeg release that Core ships for real audio tests
         timeout-minutes: 3
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-            mkdir -p "$RUNNER_TEMP/afterparty-ffmpeg"
-            sudo apt-get -o Dir::Cache::archives="$RUNNER_TEMP/afterparty-ffmpeg" -o Acquire::Retries=1 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends ffmpeg
-          fi
+          # The Core Dockerfile is the only place that names the version and digest.
+          image="$(sed -n 's/^FROM \(.*\) AS ffmpeg$/\1/p' services/core/Dockerfile)"
+          container="$(docker create "$image")"
+          sudo docker cp "$container:/ffmpeg" /usr/local/bin/ffmpeg
+          docker rm "$container"
           ffmpeg -version
       - name: Install native browser journey dependencies
         timeout-minutes: 3
@@ -316,7 +309,6 @@ jobs:
             package-lock.json
             services/core/package-lock.json
             apps/web/package-lock.json
-      - *ffmpeg_cache
       - *ensure_ffmpeg
       - run: npm ci --no-audit --no-fund
       - run: npm --prefix services/core ci --omit=peer --ignore-scripts --no-audit --no-fund

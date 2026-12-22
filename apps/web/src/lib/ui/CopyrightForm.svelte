@@ -101,99 +101,98 @@
         notice, even though it is optional for a general copyright request here.
       </p>
       <div class="fields">
-        <label
-          >Full name (required)<input
+        <label>
+          Full name (required)<input
             id="copyright-name"
             oninput={clearValidity}
             required
             maxlength="120"
             autocomplete="off"
-          /></label
-        >
-        <label
-          >Contact email (required)<input
+          />
+        </label>
+        <label>
+          Contact email (required)<input
             id="copyright-email"
             type="email"
             required
             maxlength="254"
             autocomplete="off"
-          /></label
-        >
-        <label class="wide"
-          >Postal address (optional for a general notice)<textarea
+          />
+        </label>
+        <label class="wide">
+          Postal address (optional for a general notice)<textarea
             id="copyright-address"
             maxlength="500"
             rows="3"
-            autocomplete="off"></textarea></label
-        >
-        <label
-          >Phone (optional)<input
+            autocomplete="off"></textarea>
+        </label>
+        <label>
+          Phone (optional)<input
             id="copyright-phone"
             type="tel"
             maxlength="60"
             autocomplete="off"
-          /></label
-        >
+          />
+        </label>
       </div>
-      <label
-        >Copyrighted works claimed (required)<textarea
+      <label>
+        Copyrighted works claimed (required)<textarea
           id="copyright-works"
           oninput={clearValidity}
           required
           maxlength="4000"
           rows="4"
-          placeholder="Identify each copyrighted work and your relationship to it."
-        ></textarea></label
-      >
-      <label
-        >Exact Afterparty locations and identifying details (required)<textarea
+          placeholder="Identify each copyrighted work and your relationship to it."></textarea>
+      </label>
+      <label>
+        Exact Afterparty locations and identifying details (required)<textarea
           id="copyright-locations"
           oninput={clearValidity}
           required
           maxlength="4000"
           rows="4"
           placeholder="Provide exact page links, room or server details, content identifiers and relevant dates or timestamps. Share private identifiers only through the private contact channel."
-        ></textarea></label
-      >
-      <label
-        >Additional information (optional)<textarea id="copyright-details" maxlength="4000" rows="3"
-        ></textarea></label
-      >
+        ></textarea>
+      </label>
+      <label>
+        Additional information (optional)<textarea id="copyright-details" maxlength="4000" rows="3"
+        ></textarea>
+      </label>
       <div class="statements">
-        <label
-          ><input id="copyright-good-faith" type="checkbox" required /><span
-            >{COPYRIGHT_GOOD_FAITH} (required)</span
-          ></label
-        >
-        <label
-          ><input id="copyright-accuracy" type="checkbox" required /><span
-            >{COPYRIGHT_ACCURACY} (required)</span
-          ></label
-        >
+        <label>
+          <input id="copyright-good-faith" type="checkbox" required /><span>
+            {COPYRIGHT_GOOD_FAITH} (required)
+          </span>
+        </label>
+        <label>
+          <input id="copyright-accuracy" type="checkbox" required /><span>
+            {COPYRIGHT_ACCURACY} (required)
+          </span>
+        </label>
       </div>
-      <label
-        >Typed signature (required)<input
+      <label>
+        Typed signature (required)<input
           id="copyright-signature"
           oninput={clearValidity}
           required
           maxlength="120"
           placeholder="Type your full name as your signature."
           autocomplete="off"
-        /></label
-      >
+        />
+      </label>
       <div class="actions">
-        <button type="submit" class="primary">Prepare notice</button><button type="reset"
-          >Clear form and preview</button
-        >
+        <button type="submit" class="primary">Prepare notice</button><button type="reset">
+          Clear form and preview
+        </button>
       </div>
     </fieldset>
   </form>
-  <noscript
-    ><p>
+  <noscript>
+    <p>
       JavaScript is needed to prepare a notice here. Use <a href="/support">Support</a> to ask for a private
       contact channel.
-    </p></noscript
-  >
+    </p>
+  </noscript>
   {#if notice !== null}
     <section class="preview" aria-labelledby="copyright-preview-title">
       <h3 id="copyright-preview-title">Review your notice</h3>
@@ -214,8 +213,10 @@
       <div class="actions">
         <button type="button" disabled={!notice} onclick={copy}>Copy notice</button>{#if mailto}<a
             class="primary"
-            href={mailto}>Open email draft</a
-          >{/if}
+            href={mailto}
+          >
+            Open email draft
+          </a>{/if}
       </div>
       <p class="help">
         Email apps may limit draft size. If the draft does not open correctly, copy the notice into

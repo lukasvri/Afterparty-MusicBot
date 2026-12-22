@@ -39,14 +39,16 @@ export const RADIO_LIMITS = Object.freeze({
   discoverySearches: 2,
   candidates: 60,
   videoResults: 12,
+  mixEnough: 4,
 });
 /** Optional song-relationship catalog (Deezer) and its playable matcher. */
 export type RadioCatalog = Pick<
   RadioInput,
-  'similar' | 'topTracks' | 'match' | 'concert' | 'unplayableSongs' | 'deferredSongs'
+  'mix' | 'similar' | 'topTracks' | 'match' | 'concert' | 'unplayableSongs' | 'deferredSongs'
 >;
-export type RadioSource = 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist' | 'concert';
-type Stage = 'metadata' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
+export type RadioSource =
+  'mix' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist' | 'concert';
+type Stage = 'metadata' | 'mix' | 'catalog' | 'artist-catalog' | 'curated' | 'genre' | 'artist';
 type StageResult = 'unavailable' | 'skipped' | 'selected' | 'empty' | 'filtered' | 'failed';
 type Rejection =
   'content' | 'visibility' | 'style' | 'relationship' | 'excluded' | 'recording' | 'catalog-match';
@@ -77,6 +79,11 @@ export type RadioInput = {
   excluded: string[];
   requireEmbeddable: boolean;
   search: (query: string) => Promise<Track[]>;
+  /**
+   * YouTube's own mix for the seed: uploads that are already playable, so no
+   * search is needed. Only entries that pass `eligible` get their details loaded.
+   */
+  mix?: (seed: Track, eligible: (entry: Track) => boolean) => Promise<Track[]>;
   similar?: (seed: Track, alreadyKnown: (song: CatalogSong) => boolean) => Promise<CatalogSong[]>;
   topTracks?: (seed: Track) => Promise<CatalogSong[]>;
   /** Throws NoMatchError when no upload fits; any other error is a provider failure. */
@@ -154,6 +161,7 @@ function emptyDiagnostic(seed: Track): RadioDiagnostic {
     source: null,
     stages: {
       metadata: 'skipped',
+      mix: 'unavailable',
       catalog: 'unavailable',
       'artist-catalog': 'unavailable',
       curated: 'unavailable',
@@ -236,6 +244,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     source: null,
     stages: {
       metadata: 'skipped',
+      mix: input.mix ? 'skipped' : 'unavailable',
       catalog: input.similar && input.match ? 'skipped' : 'unavailable',
       'artist-catalog': input.topTracks && input.match ? 'skipped' : 'unavailable',
       curated: station ? 'skipped' : 'unavailable',
@@ -490,7 +499,39 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
             ? 'filtered'
             : 'empty';
   };
-  await discoverCatalog('catalog', RADIO_LIMITS.similarMatches);
+  // Rooms need embeddable videos and Discord does not, so their answers differ.
+  const mixKey = (id: string) =>
+    `mix:${input.requireEmbeddable ? 'embed:' : ''}${original.id}:${id}`;
+  const discoverMix = async () => {
+    if (!input.mix) return;
+    const eligible = (entry: Track) =>
+      isRadioMusic(entry) &&
+      !ids.has(entry.id) &&
+      !input.unplayableSongs?.has(mixKey(entry.id)) &&
+      !alreadyHeard(entry);
+    let found: Track[];
+    try {
+      found = await input.mix(original, eligible);
+    } catch (error) {
+      lastError = error;
+      diagnostic.stages.mix = 'failed';
+      return;
+    }
+    if (found.length) successfulDiscovery++;
+    const lasting = () =>
+      diagnostic.rejected.content + diagnostic.rejected.style + diagnostic.rejected.visibility;
+    for (const track of found) {
+      const before = lasting();
+      // These answers stay the same for this seed, so later picks look further.
+      if (!admit(track, 'mix', true) && lasting() > before)
+        input.unplayableSongs?.add(mixKey(track.id));
+    }
+    diagnostic.stages.mix = pool.length ? 'selected' : found.length ? 'filtered' : 'empty';
+  };
+  // A themed station keeps its own vetted songs.
+  if (!station) await discoverMix();
+  const enough = pool.length >= RADIO_LIMITS.mixEnough;
+  if (!enough) await discoverCatalog('catalog', RADIO_LIMITS.similarMatches);
   if (station) {
     const before = pool.length;
     let attempts = 0,
@@ -555,7 +596,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     selected: 4,
   };
   const discoveries = await Promise.all(
-    queries.map(async ({ source, query }) => {
+    (enough ? [] : queries).map(async ({ source, query }) => {
       diagnostic.searches++;
       try {
         return { source, found: (await input.search(query)).slice(0, RADIO_LIMITS.searchResults) };
@@ -601,6 +642,7 @@ export async function selectRadio(input: RadioInput): Promise<RadioSelection> {
     if (!allowed) {
       reject('content');
       if (disclosure === 'unknown') diagnostic.contentUnavailable++;
+      else input.unplayableSongs?.add(mixKey(track.id));
     }
     checks.set(key, allowed);
     return allowed;

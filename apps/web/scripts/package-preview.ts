@@ -10,6 +10,7 @@ const result = spawnSync(
     './scripts/runtime.ts',
     'node_modules/wrangler/bin/wrangler.js',
     'deploy',
+    '.svelte-kit/cloudflare/worker/index.js',
     '--dry-run',
     '--config',
     'wrangler.jsonc',
@@ -26,10 +27,10 @@ writeFileSync(
   JSON.stringify(
     {
       name: 'afterparty-v3-review-local',
-      main: '_worker.js',
+      main: 'index.js',
       compatibility_date: '2026-05-15',
       compatibility_flags: ['nodejs_compat'],
-      assets: { directory: '../cloudflare', binding: 'ASSETS', run_worker_first: false },
+      assets: { directory: '../cloudflare/client', binding: 'ASSETS', run_worker_first: false },
       d1_databases: [
         {
           binding: 'DB',

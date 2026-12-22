@@ -15,6 +15,8 @@
     readSyncMode,
     readSyncOffset,
     createPlaybackCorrection,
+    createSilentNudge,
+    MAX_NUDGE_SECONDS,
     shouldCorrect,
     syncRecoveryMs,
     SYNC_MODE_KEY,
@@ -220,6 +222,27 @@
   }
   const native = createPlayerIntent();
   const correction = createPlaybackCorrection();
+  const silentNudge = createSilentNudge();
+  let nudge: { rate: number; confirmed: boolean; timer: ReturnType<typeof setTimeout> } | null =
+    null;
+  // YouTube may refuse a speed change. Seeks then handle every lag as before.
+  let nudgeRefused = false;
+  function endNudge(complete = false) {
+    if (!nudge) return;
+    clearTimeout(nudge.timer);
+    // An interrupted nudge says nothing about whether YouTube allows it.
+    if (complete && !nudge.confirmed) nudgeRefused = true;
+    nudge = null;
+    try {
+      player?.setPlaybackRate(1);
+    } catch {
+      /* A removed iframe no longer has a speed. */
+    }
+  }
+  function startNudge(plan: { rate: number; ms: number }) {
+    nudge = { rate: plan.rate, confirmed: false, timer: setTimeout(() => endNudge(true), plan.ms) };
+    player?.setPlaybackRate(plan.rate);
+  }
   let localPaused = $state(false);
   let queuedNative = $state<Array<{ identity: string; intent: PlayerIntent; sampledAt: number }>>(
     [],
@@ -241,6 +264,7 @@
   const sourceIdentity = () => `${room.code}:${room.current?.id ?? ''}`;
   const identity = () => `${sourceIdentity()}:${room.playbackKey ?? ''}`;
   function command(action: 'load' | 'cue' | 'play' | 'pause' | 'seek', position?: number) {
+    if (action !== 'play') endNudge();
     native.command(identity(), action, performance.now(), position);
   }
   function pausePlayer() {
@@ -500,6 +524,7 @@
       nativePending = null;
       if (confirmedSeek) {
         correction.forget();
+        silentNudge.forget();
         correctedAt = performance.now();
         settleUntil = correctedAt + syncRecoveryMs(syncMode);
         force = false;
@@ -525,6 +550,7 @@
     const startFromCue = audible && !lastPlaying && (playerState === 5 || playerState === -1);
     if (loaded !== key || startFromCue) {
       correction.forget();
+      silentNudge.forget();
       correctedAt = -Infinity;
       alignAfterStart = audible ? key : '';
       const replaced = loadedSource !== source;
@@ -584,6 +610,32 @@
     const correctable =
       !localPaused && canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force);
     if (!correctable || !audible || room.current.live) correction.reset();
+    // Only an unheard video may change speed. A hidden tab cannot time its end.
+    const silent =
+      audible &&
+      correctable &&
+      !force &&
+      !room.current.live &&
+      !nudgeRefused &&
+      syncMode === 'precise' &&
+      audio.muted &&
+      player.isMuted() &&
+      !document.hidden;
+    if (!silent) {
+      endNudge();
+      silentNudge.reset();
+    } else if (nudge) {
+      correction.reset();
+      return;
+    } else {
+      const drift = localPosition - player.getCurrentTime();
+      const plan = silentNudge.plan(drift, now);
+      if (plan) startNudge(plan);
+      if (Math.abs(drift) <= MAX_NUDGE_SECONDS) {
+        correction.reset();
+        return;
+      }
+    }
     if (
       !room.current.live &&
       correctable &&
@@ -698,13 +750,16 @@
               current === generation &&
               typeof event.data === 'number' &&
               event.data !== 1
-            )
-              player?.setPlaybackRate(1);
+            ) {
+              if (nudge?.rate === event.data) nudge.confirmed = true;
+              else player?.setPlaybackRate(1);
+            }
           },
           onStateChange: (event: PlayerEvent) => {
             if (disposed || current !== generation || failedSource?.key === identity()) return;
             if (typeof event.data !== 'number' || !Number.isFinite(event.data)) return;
             const recoveredFromBuffer = bufferingAt !== null && event.data === 1;
+            if (event.data !== 1) endNudge();
             if (event.data === 3 && bufferingAt === null) {
               bufferingAt = performance.now();
               notePlayerEvent('buffer-start');
@@ -765,6 +820,8 @@
   async function reload() {
     if (!enabled || loading || disposed) return;
     clearStartupTimer();
+    endNudge();
+    nudgeRefused = false;
     generation++;
     ready = false;
     const previous = player;
@@ -782,6 +839,7 @@
     queuedNative = [];
     native.reset('');
     correction.forget();
+    silentNudge.forget();
     correctedAt = -Infinity;
     settleUntil = 0;
     bufferingAt = null;
@@ -815,6 +873,7 @@
   });
   onDestroy(() => {
     disposed = true;
+    endNudge();
     clearStartupTimer();
     onPlaybackError?.(false);
     generation++;
@@ -828,10 +887,7 @@
 </script>
 
 <div
-  class="audio-stage"
-  class:enabled
-  class:fullscreen
-  class:fullscreen-fallback={fullscreenFallback}
+  class={['audio-stage', { enabled, fullscreen, 'fullscreen-fallback': fullscreenFallback }]}
   bind:this={stage}
 >
   {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
@@ -839,25 +895,26 @@
       class="button secondary exit-fullscreen"
       onclick={() => {
         void toggleFullscreen();
-      }}>Exit fullscreen</button
-    >{/if}
+      }}
+    >
+      Exit fullscreen
+    </button>{/if}
   {#if !enabled}
     <div class="audio-prompt">
       <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
-      <button class="button primary" onclick={activate} disabled={loading}
-        ><Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}</button
-      >
+      <button class="button primary" onclick={activate} disabled={loading}>
+        <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
+      </button>
       <p>Listen together. Audio starts when you choose.</p>
     </div>
   {/if}
 </div>
 <div class="player-status" role="status">
   <span
-    class="status-dot"
-    class:online={enabled && ready && !failedSource && playing && !localPaused}
+    class={['status-dot', { online: enabled && ready && !failedSource && playing && !localPaused }]}
   ></span>
-  <span
-    >{!enabled
+  <span>
+    {!enabled
       ? loading
         ? 'Starting video…'
         : 'Audio is off on this device'
@@ -873,17 +930,17 @@
                 ? 'Following the shared clock'
                 : room.playing
                   ? 'Waiting for the shared clock'
-                  : 'Shared playback is paused'}</span
-  >
-  <span class="control-scope"
-    >{!enabled
+                  : 'Shared playback is paused'}
+  </span>
+  <span class="control-scope">
+    {!enabled
       ? 'Enable audio to use the video controls'
       : canControl
         ? canSeek
           ? 'Your YouTube controls update the room'
           : 'Play and pause update the concert; seeking is local'
-        : 'Volume and pause are local to you'}</span
-  >
+        : 'Volume and pause are local to you'}
+  </span>
 </div>
 {@render footer?.()}
 <details class="local-sync">
@@ -901,26 +958,27 @@
       <section class="setting-card" aria-label="Device synchronization">
         <h3>Device synchronization</h3>
         <p>Local to this device. The shared music and queue stay unchanged.</p>
-        <label
-          >Synchronization mode<select
+        <label>
+          Synchronization mode<select
             aria-label="Synchronization mode"
             value={syncMode}
             onchange={(event) => browserStorage.set(SYNC_MODE_KEY, event.currentTarget.value)}
-            ><option value="stable">Stable connection</option><option value="precise"
-              >Precise alignment</option
-            ></select
-          ></label
-        >
+          >
+            <option value="stable">Stable connection</option><option value="precise">
+              Precise alignment
+            </option>
+          </select>
+        </label>
         <p>
           Stable favors uninterrupted video with fewer small jumps. Precise follows the shared clock
           more closely and may adjust the video more often.
         </p>
         {#if room.mode === 'discord'}<div class="calibration">
-            <label for="local-sync-offset"
-              >Video timing adjustment <output
-                >{syncOffset > 0 ? '+' : ''}{syncOffset.toFixed(1)} s</output
-              ></label
-            >
+            <label for="local-sync-offset">
+              Video timing adjustment <output>
+                {syncOffset > 0 ? '+' : ''}{syncOffset.toFixed(1)} s
+              </output>
+            </label>
             <input
               id="local-sync-offset"
               aria-label="Video timing adjustment"
@@ -931,20 +989,22 @@
               value={syncOffset}
               oninput={(event) => adjustOffset(event.currentTarget.value)}
             />
-            <button class="button secondary" onclick={() => adjustOffset('0')}
-              >Reset video timing</button
-            >
+            <button class="button secondary" onclick={() => adjustOffset('0')}>
+              Reset video timing
+            </button>
             <p>If video runs ahead of Discord audio, move left.</p>
           </div>{/if}
         <div class="sync-actions">
-          <button class="button secondary" disabled={!ready} onclick={() => sync(true)}
-            >Sync now</button
-          >
+          <button class="button secondary" disabled={!ready} onclick={() => sync(true)}>
+            Sync now
+          </button>
           <button
             class="button secondary"
             disabled={!enabled || loading}
-            onclick={() => void reload()}>Reload video</button
+            onclick={() => void reload()}
           >
+            Reload video
+          </button>
         </div>
       </section>
     </div>
@@ -957,9 +1017,9 @@
     >
       <summary>Playback diagnostics</summary>
       <p>Anonymous counters on this device. No song, room or account details are recorded.</p>
-      <button class="button secondary" onclick={() => (diagnostics = playerDiagnostics())}
-        >Refresh diagnostics</button
-      >
+      <button class="button secondary" onclick={() => (diagnostics = playerDiagnostics())}>
+        Refresh diagnostics
+      </button>
       {#if diagnostics}<pre>{JSON.stringify(diagnostics, null, 2)}</pre>{/if}
     </details>
   </div>
@@ -972,8 +1032,10 @@
         class="button secondary"
         href={failedSource.watchUrl}
         target="_blank"
-        rel="noopener noreferrer">Watch on YouTube</a
+        rel="noopener noreferrer"
       >
+        Watch on YouTube
+      </a>
     {:else}
       <button class="button secondary" onclick={activate}>Enable audio</button>
     {/if}

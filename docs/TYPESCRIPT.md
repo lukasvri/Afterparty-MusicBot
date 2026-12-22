@@ -5,7 +5,7 @@ Use TypeScript for new application code and first-party Node tooling. Node.js
 these tools do not require a second build step or a new runtime dependency.
 Use erasable types and explicit `.ts` extensions for local Node imports.
 
-The website and Core use TypeScript 6.0.3. First-party Node utilities, unit and integration tests, and
+The website and Core use TypeScript 7.1.2. First-party Node utilities, unit and integration tests, and
 browser automation are TypeScript. The installer, operational probes and browser
 fixtures participate in strict `tsc --noEmit` checks alongside the application.
 Core also checks its benchmark sources. Test fixtures use application and

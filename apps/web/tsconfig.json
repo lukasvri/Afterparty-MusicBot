@@ -1,5 +1,6 @@
 {
   "extends": "$app/tsconfig",
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "include": ["src", "tests", "scripts", "*.ts", "../../cloudflare-env.d.ts"],
   "exclude": ["src/service-worker"],
   "compilerOptions": {

@@ -61,6 +61,7 @@ test('a direct startup source belongs to one entry and expires before playback',
       id: original.id,
       title: original.title,
       is_live: false,
+      protocol: 'm3u8_native',
       playable_in_embed: true,
       duration: original.duration,
       url: 'https://media.example.test/' + ++calls,
@@ -140,7 +141,7 @@ test('fast recorded YouTube startup falls back once when extraction fails', asyn
     const p = new Providers(t.store, { AFTERPARTY_FAST_YOUTUBE_STARTUP: '1' }),
       attempts: string[] = [];
     p.extract = async (args) => {
-      const fast = args.includes('youtube:player_client=visionos');
+      const fast = args.includes('youtube:player_skip=js');
       attempts.push(fast ? 'fast' : 'standard');
       if (fast) throw new UserError('Synthetic source unavailable', 502);
       return { url: 'https://media.example.test/standard', duration: 200 };
@@ -171,7 +172,7 @@ test('fast startup accepts only a matching recorded HLS source and retains it fo
     };
     let candidate = { ...valid };
     p.extract = async (args, _signal, _priority, _profile, onTiming) => {
-      const fast = args.includes('youtube:player_client=visionos');
+      const fast = args.includes('youtube:player_skip=js');
       attempts.push(fast ? 'fast' : 'standard');
       onTiming?.({ waitMs: 0, runMs: fast ? 20 : 40 });
       return fast ? candidate : { url: 'https://media.example.test/standard', duration: 200 };
@@ -582,7 +583,7 @@ test('a prefetched skip respects source expiry and keeps the configured cold sta
       signal = new AbortController().signal;
     const clients: string[] = [];
     p.extract = async (args) => {
-      clients.push(args.includes('youtube:player_client=visionos') ? 'fast' : 'standard');
+      clients.push(args.includes('youtube:player_skip=js') ? 'fast' : 'standard');
       return {
         id: video.id,
         is_live: false,

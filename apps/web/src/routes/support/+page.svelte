@@ -14,8 +14,10 @@
   </p>
   <p>
     If Discord contact is unavailable, <a
-      href="https://github.com/lukasvri/Afterparty-MusicBot/issues/new">open a GitHub issue</a
-    > asking the maintainer for a private contact channel. Do not include personal information, private
+      href="https://github.com/lukasvri/Afterparty-MusicBot/issues/new"
+    >
+      open a GitHub issue
+    </a> asking the maintainer for a private contact channel. Do not include personal information, private
     server or user IDs, tokens, login details or private logs in a public issue.
   </p>
   <h2>Copyright and removal requests</h2>

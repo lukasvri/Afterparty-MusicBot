@@ -181,14 +181,16 @@
       <label for="evening-name">Name this evening</label>
       <div class="row">
         <input id="evening-name" bind:value={name} maxlength="80" required />
-        <button class="primary" disabled={!ready || invalidStored || !tracks.length}
-          >Save current queue</button
-        >
+        <button class="primary" disabled={!ready || invalidStored || !tracks.length}>
+          Save current queue
+        </button>
         <button
           type="button"
           disabled={!ready || invalidStored || !history.length}
-          onclick={() => save(history)}>Save played tracks</button
+          onclick={() => save(history)}
         >
+          Save played tracks
+        </button>
       </div>
     </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -197,15 +199,15 @@
       <summary>Library backup and import</summary>
       <div class="row">
         <button type="button" onclick={backup}>Download library</button>
-        <label class="file-button"
-          >Import library<input
+        <label class="file-button">
+          Import library<input
             type="file"
             accept="application/json,.json"
             onchange={(event) => {
               void importFile(event);
             }}
-          /></label
-        >
+          />
+        </label>
       </div>
     </details>
     {#each library.evenings as evening, eveningIndex (`${evening.id}:${eveningIndex}`)}
@@ -238,8 +240,10 @@
               additions(evening.tracks.map((video) => video.id)).length > limit}
             onclick={() => {
               void add(evening.tracks.map((video) => video.id));
-            }}>Add evening to queue</button
+            }}
           >
+            Add evening to queue
+          </button>
           <button
             type="button"
             disabled={invalidStored}
@@ -249,8 +253,10 @@
                   ...library,
                   evenings: library.evenings.filter((item) => item.id !== evening.id),
                 });
-            }}>Delete evening</button
+            }}
           >
+            Delete evening
+          </button>
         </div>
         <ol>
           {#each evening.tracks as video, index (`${video.id}:${index}`)}<li>
@@ -271,8 +277,10 @@
                       item.id === evening.id ? { ...item, tracks: reordered } : item,
                     ),
                   });
-                }}>↑</button
+                }}
               >
+                ↑
+              </button>
               <button
                 type="button"
                 aria-label={`Remove ${video.title} from ${evening.name}`}
@@ -285,8 +293,10 @@
                         ? { ...item, tracks: item.tracks.filter((_, i) => i !== index) }
                         : item,
                     ),
-                  })}>Remove</button
+                  })}
               >
+                Remove
+              </button>
             </li>{/each}
         </ol>
       </details>
@@ -304,14 +314,18 @@
               aria-label={`Add ${video.title} to queue`}
               onclick={() => {
                 void add([video.id]);
-              }}>{queuedIds.includes(video.id) ? 'Queued' : 'Add'}</button
+              }}
             >
+              {queuedIds.includes(video.id) ? 'Queued' : 'Add'}
+            </button>
             <button
               type="button"
               disabled={invalidStored}
               aria-label={`Unfavorite ${video.title}`}
-              onclick={() => favorite(video)}>♥</button
+              onclick={() => favorite(video)}
             >
+              ♥
+            </button>
           </li>{/each}
       </ul>{:else}<p class="empty">Mark favorites below to keep them close.</p>{/if}
     {#if available.length}<h3>This evening</h3>
@@ -324,8 +338,9 @@
               aria-pressed={library.favorites.some((item) => item.id === video.id)}
               aria-label={`Favorite ${video.title}`}
               onclick={() => favorite(video)}
-              >{library.favorites.some((item) => item.id === video.id) ? '♥' : '♡'}</button
             >
+              {library.favorites.some((item) => item.id === video.id) ? '♥' : '♡'}
+            </button>
           </li>{/each}
       </ul>{/if}
   </section>

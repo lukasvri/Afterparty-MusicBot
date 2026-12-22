@@ -82,36 +82,38 @@
         <h2>Concert extras</h2>
         <p>Optional concert reactions and shared timestamps.</p>
       </div>
-      <button class="button secondary" aria-expanded={open} onclick={() => (open = !open)}
-        >{open ? 'Close extras' : 'Open extras'}</button
-      >
+      <button class="button secondary" aria-expanded={open} onclick={() => (open = !open)}>
+        {open ? 'Close extras' : 'Open extras'}
+      </button>
     </div>
     {#if open}
       <div class="social-body">
         <nav aria-label="Concert extras">
-          <button aria-pressed={selected === 'reactions'} onclick={() => choose('reactions')}
-            >Live reactions</button
-          ><button aria-pressed={selected === 'moments'} onclick={() => choose('moments')}
-            >Shared moments</button
-          >
+          <button aria-pressed={selected === 'reactions'} onclick={() => choose('reactions')}>
+            Live reactions
+          </button><button aria-pressed={selected === 'moments'} onclick={() => choose('moments')}>
+            Shared moments
+          </button>
         </nav>
         <div class="social-meta">
-          <span>{mode === 'discord' ? 'Shared with this concert' : 'Shared with this room'}</span
-          >{#if view.canManage && social}<button
+          <span>
+            {mode === 'discord' ? 'Shared with this concert' : 'Shared with this room'}
+          </span>{#if view.canManage && social}<button
               disabled={view.busy || !view.ready}
               onclick={() => void client?.act('configure', { enabled: !social?.enabled })}
-              >{social.enabled ? 'Disable extras' : 'Enable extras'}</button
-            >{/if}
+            >
+              {social.enabled ? 'Disable extras' : 'Enable extras'}
+            </button>{/if}
         </div>
         {#if !playbackKey}<p class="social-status" role="status">
             Waiting for a shared playback session.
           </p>{:else if view.error}<p class="social-status" role="status">
             {view.error}
-            {#if view.signIn}<a href="/api/auth/discord" data-sveltekit-reload
-                >Sign in with Discord</a
-              >{:else}<button disabled={view.busy} onclick={() => client?.reconnect()}
-                >Reconnect extras</button
-              >{/if}
+            {#if view.signIn}<a href="/api/auth/discord" data-sveltekit-reload>
+                Sign in with Discord
+              </a>{:else}<button disabled={view.busy} onclick={() => client?.reconnect()}>
+                Reconnect extras
+              </button>{/if}
           </p>{:else if !social}<p class="social-status" role="status">
             Joining concert extras…
           </p>{/if}
@@ -127,11 +129,12 @@
                     index
                   ]}
                   onclick={() => void reaction(emoji)}
-                  ><span aria-hidden="true">{emoji}</span><small
-                    >{social.reactions.filter((reaction) => reaction.emoji === emoji).length ||
-                      'React'}</small
-                  ></button
-                >{/each}
+                >
+                  <span aria-hidden="true">{emoji}</span><small>
+                    {social.reactions.filter((reaction) => reaction.emoji === emoji).length ||
+                      'React'}
+                  </small>
+                </button>{/each}
             </div>
           {:else}
             <h3>Shared moments</h3>
@@ -152,9 +155,9 @@
                   maxlength="160"
                   {disabled}
                   required
-                /><button class="button primary" disabled={disabled || invalidText}
-                  >Save this moment</button
-                >
+                /><button class="button primary" disabled={disabled || invalidText}>
+                  Save this moment
+                </button>
               </div>
             </form>
             <ul class="moments">
@@ -163,17 +166,21 @@
                     href={`https://www.youtube.com/watch?v=${encodeURIComponent(highlight.videoId)}&t=${Math.floor(highlight.position)}s`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    ><time>{time(highlight.position)}</time><span>{highlight.text}</span><span
-                      class="sr-only">Opens in a new tab</span
-                    ></a
-                  >{#if view.canManage}<button
+                  >
+                    <time>{time(highlight.position)}</time><span>{highlight.text}</span><span
+                      class="sr-only"
+                    >
+                      Opens in a new tab
+                    </span>
+                  </a>{#if view.canManage}<button
                       class="remove-moment"
                       aria-label={`Remove moment: ${highlight.text}`}
                       disabled={view.busy || !view.ready}
                       onclick={() =>
                         void client?.act('remove-highlight', { highlightId: highlight.id })}
-                      >Remove</button
-                    >{/if}
+                    >
+                      Remove
+                    </button>{/if}
                 </li>{:else}<li class="empty-moments">
                   The best moments deserve a bookmark.
                 </li>{/each}

@@ -84,6 +84,39 @@ export function createPlaybackCorrection() {
   };
 }
 
+export const MAX_NUDGE_SECONDS=1;
+/** A muted video can change speed unheard, and that closes a small lag to within
+ * a few hundredths of a second. A seek stops to buffer and lands less exactly.
+ * The lag must last a second first; one that keeps returning is tried less often. */
+export function createSilentNudge() {
+  const step = .25;
+  let candidate: {direction: number; since: number; last: number} | null = null;
+  let previous: {direction: number; at: number; streak: number} | null = null;
+  return {
+    reset() { candidate = null; },
+    forget() { candidate = null; previous = null; },
+    /** `drift` is how far the video is behind the shared clock, in seconds. */
+    plan(drift: number, now: number): {rate: number; ms: number} | null {
+      const size = Math.abs(drift), direction = Math.sign(drift);
+      if (!Number.isFinite(drift) || size < .12 || size > MAX_NUDGE_SECONDS) {
+        candidate = null;
+        return null;
+      }
+      if (!candidate || candidate.direction !== direction || now - candidate.last > 1100) {
+        candidate = {direction, since: now, last: now};
+        return null;
+      }
+      candidate.last = now;
+      if (now - candidate.since < 1000) return null;
+      const again = previous?.direction === direction && now - previous.at < 120000;
+      if (again && now - previous!.at < Math.min(60000, 5000 * 2 ** previous!.streak)) return null;
+      previous = {direction, at: now, streak: again ? previous!.streak + 1 : 0};
+      candidate = null;
+      return {rate: 1 + direction * step, ms: Math.round(size / step * 1000)};
+    },
+  };
+}
+
 export function canCorrectPlayback(state:number,playing:boolean,now:number,settleUntil:number,force=false){
  // Seeking during buffering or immediately after recovery discards useful buffered data.
  // An unconfirmed provider/media-key pause must not be sought back into playback.

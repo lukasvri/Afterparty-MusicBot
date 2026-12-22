@@ -237,7 +237,7 @@ test('a cold direct concert uses one extraction and keeps the media URL private'
     ]);
     assert.equal(t.engine.current?.id, song.id);
     assert.equal(t.engine.current?.concert, true);
-    assert.deepEqual(profiles, ['media']);
+    assert.deepEqual(profiles, ['metadata']);
     assert(!JSON.stringify(t.engine.snapshot()).includes(source));
     assert(!JSON.stringify(t.store.get('recovery', null)).includes(source));
   } finally {
@@ -324,7 +324,7 @@ test('a fast source that fails decoding resumes through the standard resolver', 
     const address = server.address();
     assert(address && typeof address !== 'string');
     t.providers.extract = async (args) => {
-      const mode = args.includes('youtube:player_client=visionos') ? 'fast' : 'standard';
+      const mode = args.includes('youtube:player_skip=js') ? 'fast' : 'standard';
       attempts.push(mode);
       return {
         id: song.id,
@@ -474,6 +474,7 @@ for (const rejectPlayback of [false, true])
           return {
             id,
             is_live: false,
+            protocol: 'm3u8_native',
             url: `http://127.0.0.1:${address.port}/${id}`,
             duration: 200,
           };
@@ -1863,3 +1864,31 @@ for (const next of [false, true]) {
     }
   });
 }
+
+test('short outages far apart in a long concert never skip it', async () => {
+  const t = setup(),
+    e = t.engine;
+  try {
+    clearInterval(e.timer);
+    e.connected = true;
+    e.current = { ...track(), duration: 7200, concert: true };
+    e.runId = 'concert-run';
+    t.sink.ms = 0;
+    let restarts = 0,
+      skipped = 0;
+    e.startTrack = async () => {
+      restarts++;
+    };
+    e.skip = async () => {
+      skipped++;
+    };
+    for (let outage = 1; outage <= 6; outage++) {
+      e.segments = [{ track: e.current, startFrame: 0, offset: outage * 900 }];
+      await e.recoverAudio();
+    }
+    assert.equal(restarts, 6);
+    assert.equal(skipped, 0);
+  } finally {
+    t.close();
+  }
+});

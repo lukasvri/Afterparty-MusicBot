@@ -40,8 +40,7 @@
 </script>
 
 <button
-  class="button secondary"
-  class:expanded={active}
+  class={['button secondary', { expanded: active }]}
   bind:this={button}
   aria-pressed={active}
   aria-controls={controls}
@@ -51,8 +50,10 @@
     browserStorage.set(key, enable ? 'on' : 'off');
     await tick();
     button.focus({ preventScroll: true });
-  }}><Icon name="theater" size={16} />{active ? 'Exit theater mode' : 'Theater mode'}</button
+  }}
 >
+  <Icon name="theater" size={16} />{active ? 'Exit theater mode' : 'Theater mode'}
+</button>
 
 <style>
   .expanded {

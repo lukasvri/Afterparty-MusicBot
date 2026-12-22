@@ -53,9 +53,9 @@
 {#snippet recording(video: Video, index: number)}
   <span class="track-number">{String(index + 1).padStart(2, '0')}</span>
   <div class="track-info">
-    <strong title={video.title}>{video.title}</strong><span title={video.artist}
-      >{video.artist}</span
-    >
+    <strong title={video.title}>{video.title}</strong><span title={video.artist}>
+      {video.artist}
+    </span>
   </div>
   <span class="duration">{video.live ? 'LIVE' : time(video.duration)}</span>
 {/snippet}
@@ -78,30 +78,35 @@
               <summary
                 class="queue-track"
                 aria-label={`Track options for ${video.title}`}
-                onkeydown={closeMenu}>{@render recording(video, index)}<Icon name="more" /></summary
+                onkeydown={closeMenu}
               >
+                {@render recording(video, index)}<Icon name="more" />
+              </summary>
               <div class="track-menu" role="group" aria-label={`Actions for ${video.title}`}>
                 <button
                   disabled={disabled || !client}
                   onkeydown={closeMenu}
                   onclick={(event) =>
                     void act(event, video, index, () => client?.playVideo(video.id))}
-                  >Play now</button
                 >
+                  Play now
+                </button>
                 <button
                   disabled={disabled || !client || index === 0}
                   onkeydown={closeMenu}
                   onclick={(event) =>
                     void act(event, video, index, () => client?.move(video.id, index - 1))}
-                  >Move up</button
                 >
+                  Move up
+                </button>
                 <button
                   class="remove"
                   disabled={disabled || !client}
                   onkeydown={closeMenu}
                   onclick={(event) => void act(event, video, index, () => client?.remove(video.id))}
-                  >Remove</button
                 >
+                  Remove
+                </button>
               </div>
             </details>
           {:else}
@@ -112,8 +117,9 @@
                 aria-label={`Vote for ${video.title}`}
                 disabled={disabled || !client}
                 onclick={() => void client?.action('vote', { videoId: video.id })}
-                >+{room.voteCounts?.[video.id] ?? 0}</button
               >
+                +{room.voteCounts?.[video.id] ?? 0}
+              </button>
             </div>
           {/if}
         </li>

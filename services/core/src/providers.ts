@@ -183,6 +183,13 @@ type RetainedStreamSource = { at: number; source: StreamSource; forStartup?: tru
 export type PlaybackSourceMode = 'standard' | 'startup' | 'seek' | 'skip';
 const STREAM_SOURCE_TTL_MS = 5 * 60_000;
 const FAST_YOUTUBE_SOURCE_MS = 4_000;
+const RADIO_MIX_SONGS = 40;
+const RADIO_MIX_DETAILS = 15;
+const RADIO_MIX_DEADLINE_MS = 15_000;
+const RADIO_MIX_DETAILS_DEADLINE_MS = 12_000;
+const RADIO_MIX_CACHE_MS = 24 * 3600_000;
+const FAST_YOUTUBE_FAILURES = 3;
+const FAST_YOUTUBE_PAUSE_MS = 10 * 60_000;
 const DIRECT_START_LOOKUP_MS = 6_000;
 const DIRECT_START_SOURCE_MS = 15_000;
 const YOUTUBE_HLS_FORMAT = 'bestaudio[protocol*=m3u8]';
@@ -194,8 +201,24 @@ const VIDEO_EXTRACT_ARGS = [
   '--js-runtimes',
   'node',
 ];
+// YouTube's HLS playlist needs no player JavaScript challenge. Skipping it saves
+// a Node process and about a quarter of the wait before a song can start.
+const FAST_YOUTUBE_ARGS = [
+  ...VIDEO_EXTRACT_ARGS,
+  '--extractor-args',
+  'youtube:player_skip=js',
+  '-f',
+  YOUTUBE_HLS_FORMAT,
+];
+/** Keep a signed link for seeks only while it outlives the whole recording. */
+function streamSourceLifetime(source: StreamSource, now: number) {
+  const expires = /[/?&]expire[/=](\d{10})(?=[/&]|$)/.exec(source.url)?.[1];
+  if (!expires || !source.duration) return STREAM_SOURCE_TTL_MS;
+  const spare = Number(expires) * 1000 - now - source.duration * 1000 - STREAM_SOURCE_TTL_MS;
+  return Math.max(STREAM_SOURCE_TTL_MS, spare);
+}
 const streamSourceTtl = (entry: RetainedStreamSource) =>
-  entry.forStartup ? DIRECT_START_SOURCE_MS : STREAM_SOURCE_TTL_MS;
+  entry.forStartup ? DIRECT_START_SOURCE_MS : streamSourceLifetime(entry.source, entry.at);
 function streamSourceKey(track: Track) {
   return JSON.stringify([
     track.source ?? 'youtube',
@@ -256,8 +279,8 @@ const importObject = (value: unknown): Record<string, unknown> | null =>
     : null;
 const unavailablePlaylistEntry = (entry: Record<string, unknown>) =>
   entry.is_unavailable === true ||
-  (entry.availability !== undefined &&
-    !['public', 'unlisted'].includes(String(entry.availability))) ||
+  // Flat lists report null when YouTube says nothing about a song. That is not a refusal.
+  !['public', 'unlisted'].includes(String(entry.availability ?? 'public')) ||
   (typeof entry.title === 'string' &&
     /^\[?(?:deleted|private|unavailable) video\]?$/i.test(entry.title.trim()));
 
@@ -277,13 +300,17 @@ export class Providers {
   // Private same-entry sources for playback. Media URLs never enter the queue or store.
   private streamSources = new Map<string, RetainedStreamSource>();
   private readonly fastYouTubeStartup: boolean;
+  private fastYouTubeFailures = 0;
+  private fastYouTubePausedUntil = 0;
+  /** The last direct link that the fast method could not start. */
+  private fastYouTubeMissed = '';
   constructor(store: Store, env: NodeJS.ProcessEnv = process.env) {
     this.store = store;
     this.key = env.YOUTUBE_API_KEY ?? '';
     this.spotifyId = env.SPOTIFY_CLIENT_ID ?? '';
     this.spotifySecret = env.SPOTIFY_CLIENT_SECRET ?? '';
     this.deezerMetadata = env.DEEZER_METADATA === '1';
-    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP === '1';
+    this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP !== '0';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
     this.recommendations = new Recommendations(store);
   }
@@ -925,22 +952,23 @@ export class Providers {
   }
   private async prepareDirectStart(id: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (this.key || this.fastYouTubeStartup || this.videoLookups.has(id)) return;
+    if (this.key || this.videoLookups.has(id)) return;
     const cached = this.store.get<{ at: number } | null>('metadata:v6:' + id, null);
     if (cached && Date.now() - cached.at < 86400000) return;
 
     const deadline = AbortSignal.timeout(DIRECT_START_LOOKUP_MS);
+    const fast = this.fastYouTubeReady();
+    if (fast) this.fastYouTubeMissed = id;
     try {
       const request = signal ? AbortSignal.any([deadline, signal]) : deadline;
       const data = await this.extract(
         [
-          ...VIDEO_EXTRACT_ARGS,
-          '-f',
-          YOUTUBE_STREAM_FORMAT,
+          ...(fast ? FAST_YOUTUBE_ARGS : [...VIDEO_EXTRACT_ARGS, '-f', YOUTUBE_STREAM_FORMAT]),
           'https://www.youtube.com/watch?v=' + id,
         ],
         request,
         true,
+        fast ? 'metadata' : 'media',
       );
       signal?.throwIfAborted();
       if (
@@ -960,6 +988,10 @@ export class Providers {
       const track = extractedYouTubeTrack(id, data);
       const source = extractedStreamSource(data, track.duration);
       const at = Date.now();
+      if (fast) {
+        this.fastYouTubeMissed = '';
+        this.noteFastYouTube(true);
+      }
       return {
         track,
         prime: () =>
@@ -1061,6 +1093,19 @@ export class Providers {
     const retained = this.retainedStreamSource(track, streamSourceKey(track), Date.now());
     return retained !== undefined && !retained.forStartup;
   }
+  private fastYouTubeReady() {
+    return this.fastYouTubeStartup && Date.now() >= this.fastYouTubePausedUntil;
+  }
+  /**
+   * A YouTube change must not add the fast attempt's wait to every song. A song
+   * counts as a failure only when the standard method could load it.
+   */
+  private noteFastYouTube(worked: boolean) {
+    this.fastYouTubeFailures = worked ? 0 : this.fastYouTubeFailures + 1;
+    if (this.fastYouTubeFailures < FAST_YOUTUBE_FAILURES) return;
+    this.fastYouTubeFailures = 0;
+    this.fastYouTubePausedUntil = Date.now() + FAST_YOUTUBE_PAUSE_MS;
+  }
   private retainStreamSource(key: string, entry: RetainedStreamSource) {
     this.streamSources.set(key, entry);
     while (this.streamSources.size > 2)
@@ -1094,13 +1139,16 @@ export class Providers {
       track.source === 'soundcloud' ? track.url : `https://www.youtube.com/watch?v=${track.id}`;
     let data: ExtractedMedia | undefined;
     let timing: ExtractorTiming | undefined;
+    let missed = track.source !== 'soundcloud' && this.fastYouTubeMissed === track.id;
+    if (missed) this.fastYouTubeMissed = '';
     const recordTiming = onTiming
       ? (measurement: ExtractorTiming) => {
           timing = measurement;
         }
       : undefined;
     if (
-      this.fastYouTubeStartup &&
+      !missed &&
+      this.fastYouTubeReady() &&
       (mode === 'startup' || mode === 'skip') &&
       track.source !== 'soundcloud' &&
       !track.live &&
@@ -1110,19 +1158,13 @@ export class Providers {
       const deadline = AbortSignal.timeout(FAST_YOUTUBE_SOURCE_MS);
       try {
         const candidate = await this.extract(
-          [
-            ...VIDEO_EXTRACT_ARGS,
-            '--extractor-args',
-            'youtube:player_client=visionos',
-            '-f',
-            YOUTUBE_HLS_FORMAT,
-            target!,
-          ],
+          [...FAST_YOUTUBE_ARGS, target!],
           AbortSignal.any([signal, deadline]),
           true,
-          'media',
+          'metadata',
           recordTiming,
         );
+        this.noteFastYouTube(true);
         if (
           !deadline.aborted &&
           candidate.id === track.id &&
@@ -1141,6 +1183,7 @@ export class Providers {
           (!deadline.aborted && !(error instanceof UserError && error.status === 502))
         )
           throw error;
+        missed = true;
       }
     }
     if (signal.aborted) throw new UserError('The request was cancelled.');
@@ -1158,6 +1201,7 @@ export class Providers {
         'media',
         recordTiming,
       );
+      if (missed) this.noteFastYouTube(false);
     }
     if (signal.aborted) throw new UserError('The request was cancelled.');
     const source = extractedStreamSource(data, track.duration);
@@ -1166,9 +1210,67 @@ export class Providers {
     if (timing) onTiming?.(timing);
     return source;
   }
+  /**
+   * One flat lookup of YouTube Music's mix replaces several searches per pick.
+   * Searches cost 100 units of a 10,000 unit daily API quota; a busy evening
+   * used it up and left radio with only the seed's own artist.
+   */
+  private async youtubeMix(seed: Track, eligible: (entry: Track) => boolean): Promise<Track[]> {
+    if ((seed.source ?? 'youtube') !== 'youtube' || !/^[\w-]{11}$/.test(seed.id)) return [];
+    const key = 'radio-mix:v1:' + seed.id;
+    const cached = this.store.get<{ at: number; entries: Track[] } | null>(key, null);
+    let entries = cached && Date.now() - cached.at < RADIO_MIX_CACHE_MS ? cached.entries : null;
+    if (!entries) {
+      const data = await this.extract(
+        [
+          '--flat-playlist',
+          '--dump-single-json',
+          '--skip-download',
+          '--playlist-end',
+          String(RADIO_MIX_SONGS),
+          `https://music.youtube.com/watch?v=${seed.id}&list=RDAMVM${seed.id}`,
+        ],
+        AbortSignal.timeout(RADIO_MIX_DEADLINE_MS),
+        false,
+        'metadata',
+      );
+      const seen = new Set([seed.id]);
+      entries = [];
+      for (const raw of data.entries ?? []) {
+        const entry = importObject(raw);
+        const id = entry?.id;
+        if (typeof id !== 'string' || !/^[\w-]{11}$/.test(id) || seen.has(id)) continue;
+        if (typeof entry?.title !== 'string' || unavailablePlaylistEntry(entry)) continue;
+        seen.add(id);
+        const artist = entry.channel ?? entry.uploader;
+        entries.push({
+          id,
+          entryId: id,
+          title: entry.title,
+          artist: typeof artist === 'string' ? artist : '',
+          duration: Number(entry.duration) || 0,
+          image: '',
+          live: false,
+          embeddable: true,
+          source: 'youtube',
+        });
+      }
+      // An empty mix may only be a passing answer, so it is asked for again.
+      if (entries.length) this.store.set(key, { at: Date.now(), entries });
+    }
+    const ids = entries
+      .filter(eligible)
+      .slice(0, RADIO_MIX_DETAILS)
+      .map((entry) => entry.id);
+    // Without API quota every detail is its own lookup. Use those that arrive in time.
+    return ids.length
+      ? this.video(ids, true, AbortSignal.timeout(RADIO_MIX_DETAILS_DEADLINE_MS), true)
+      : [];
+  }
   /** Related-song discovery shared by Discord radio and website rooms. */
   radioCatalog(): RadioCatalog {
     return {
+      mix: (original, eligible) => this.youtubeMix(original, eligible),
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
       match: (song) => this.matchSong(song, true),
@@ -1325,9 +1427,11 @@ export class Providers {
       result.source === 'artist-catalog' ||
       result.source === 'concert'
         ? 'deezer'
-        : soundcloud
-          ? 'soundcloud'
-          : 'artist';
+        : result.source === 'mix'
+          ? 'youtube'
+          : soundcloud
+            ? 'soundcloud'
+            : 'artist';
     if (result.error) throw result.error;
     return result.track;
   }

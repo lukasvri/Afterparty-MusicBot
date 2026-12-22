@@ -1,7 +1,7 @@
 # Native website and v3 cutover
 
 The owner has retired Classic. `apps/web/` is the sole website implementation,
-using SvelteKit 3, Svelte 5 and TypeScript 6. Root commands build and package this
+using SvelteKit 3, Svelte 5 and TypeScript 7. Root commands build and package this
 website. React, Next, Vinext, the Classic interface and its service-binding
 fallback have been removed. This source change does not establish production
 installation, live audio acceptance or a stable release.

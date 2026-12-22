@@ -132,18 +132,18 @@
   }
 </script>
 
-<div class="game-audio" class:playing={phase === 'playing'}>
+<div class={['game-audio', { playing: phase === 'playing' }]}>
   <div class="audio-action">
-    <button type="button" disabled={!available || !active} onclick={toggle}
-      ><span class="audio-icon" aria-hidden="true">{phase === 'playing' ? 'Ⅱ' : '▶'}</span
-      >{phase === 'loading'
+    <button type="button" disabled={!available || !active} onclick={toggle}>
+      <span class="audio-icon" aria-hidden="true">{phase === 'playing' ? 'Ⅱ' : '▶'}</span>{phase ===
+      'loading'
         ? 'Cancel audio'
         : phase === 'playing'
           ? 'Stop game audio'
-          : 'Enable game audio'}</button
-    >
-    <span class="audio-status" role="status"
-      >{phase === 'loading'
+          : 'Enable game audio'}
+    </button>
+    <span class="audio-status" role="status">
+      {phase === 'loading'
         ? 'Loading this round…'
         : phase === 'playing'
           ? 'Listening now'
@@ -151,11 +151,11 @@
             ? 'Audio is unavailable for this round'
             : !active
               ? 'Audio paused'
-              : 'Listen here with your group'}</span
-    >
+              : 'Listen here with your group'}
+    </span>
   </div>
-  <label class="volume"
-    >Volume<input
+  <label class="volume">
+    Volume<input
       type="range"
       aria-label="Game audio volume"
       min="0"
@@ -163,8 +163,8 @@
       step="1"
       value={volume}
       oninput={changeVolume}
-    /><output>{volume}%</output></label
-  >
+    /><output>{volume}%</output>
+  </label>
   {#if error}<p class="audio-error" role="status">{error}</p>{/if}
   <p class="note">Audio follows new rounds. Stop turns it off. Other music stays separate.</p>
 </div>
