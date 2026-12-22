@@ -92,7 +92,7 @@
     void view.room;
     void view.receivedAt;
     void view.connection;
-    return client?.playback() ?? { position: 0, playing: false, stale: false };
+    return client?.playback() ?? { position: 0, playing: false, stale: false, startsIn: 0 };
   });
   onMount(() => {
     let answered = false;
@@ -674,6 +674,7 @@
                   footer={transportFooter}
                   position={target.position}
                   playing={target.playing}
+                  clock={() => client?.playback() ?? target}
                   canControl={room.isHost && view.connection === 'connected'}
                   controlBusy={view.busy}
                   onIntent={async (intent) => {

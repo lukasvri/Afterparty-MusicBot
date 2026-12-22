@@ -118,9 +118,25 @@ cooldowns. Moderate drift must stay outside tolerance in the same direction for
 longer triggers a hard seek that discards healthy video buffering. Large drift
 retains its existing fast path after cooldown; explicit alignment and native
 transport are immediate. Precise is the default for new devices. When each
-correction leaves the same small lag behind (a fixed iframe delay), the next
-correction waits twice as long, up to one minute, instead of seeking every few
-seconds; a different drift is corrected normally. Pause behavior is unchanged. Evidence is retired on
+correction leaves about the same lag behind, small or large, the next correction
+waits twice as long, up to five minutes, instead of seeking every few seconds; a
+different drift is corrected normally.
+
+Every device starts a video at its own speed. `lib/player-lead.ts` remembers on the
+device how long a load, a short seek, a long seek and a resume take, and gives the next
+command that much earlier. A room announces its shared start, so a slow device can begin
+loading before it. About half a second after a start is heard, the page compares the
+video with the shared clock: a rest above 0.3 seconds is sought once more (at most twice
+in a row), a smaller one is closed by playing at 0.75 or 1.25 speed for at most 1.2
+seconds, and the start is checked once more after 2.5 seconds. A video that stands still
+is an advertisement and teaches nothing. When somebody seeks or skips in the room, every
+listener follows at once without waiting for drift evidence.
+
+The page measures the server clock again every ten seconds and trusts the fastest of its
+last eight answers, at most a minute old. One failed measurement does not stop the
+music. A live stream that goes silent without an error is opened again.
+When the phone pauses the video behind a locked screen, the page offers
+"Continue listening" instead of staying silent. Pause behavior is unchanged. Evidence is retired on
 buffering, local pause, source replacement, reload, mode changes and sample gaps.
 The current source does not inherit the previous source's correction cooldown.
 

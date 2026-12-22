@@ -26,6 +26,8 @@ export type ConcertAudioOptions = {
   clearTimeout?: typeof globalThis.clearTimeout;
 };
 
+/** Without any message for this long, the stream is opened again. */
+const SILENT_STREAM_MS = 60000;
 /** Only calibrated, fresh Core SSE frames can authorize local concert audio. */
 export function createConcertAudio(
   guildId: string,
@@ -53,6 +55,7 @@ export function createConcertAudio(
     source: EventSource | null = null;
   let expiresAt = 0,
     receivedAt = 0,
+    heardAt = 0,
     calibrated = false,
     calibrationAt = -Infinity;
   let closed = false,
@@ -79,27 +82,32 @@ export function createConcertAudio(
       suspend('Shared clock unavailable. Audio is paused.');
     }
   };
-  const reconnect = () => {
+  const reconnect = (delay = 10000) => {
     cancelTimeout(retry);
     if (!closed)
       retry = scheduleTimeout(() => {
         void connect();
-      }, 10000);
+      }, delay);
   };
   const connect = async () => {
     if (closed || !sourceFactory) return;
     await sample();
-    if (closed) return;
+    // The old stream can wake up again while a new one is on its way.
+    if (closed || view.live) return;
+    source?.close();
+    source = null;
     try {
       const stream = sourceFactory(
         '/api/realtime/stream' + (streamGuildId ? '?guildId=' + streamGuildId : ''),
       );
       source = stream;
+      heardAt = monotonic();
       stream.onopen = () => {
         if (!closed && source === stream) void sample();
       };
       stream.onmessage = (event) => {
         if (closed || source !== stream) return;
+        heardAt = monotonic();
         try {
           const message = JSON.parse(event.data);
           const state = message.type === 'state' ? readLiveState(message.state) : null;
@@ -167,8 +175,12 @@ export function createConcertAudio(
       void sample();
     }, 10000);
     watch = scheduleInterval(() => {
-      if (view.live && monotonic() >= expiresAt)
-        suspend('The shared clock expired. Audio is paused.');
+      const silent = monotonic() - heardAt >= SILENT_STREAM_MS;
+      if (!source || !(view.live ? monotonic() >= expiresAt : silent)) return;
+      if (view.live) suspend('The shared clock expired. Audio is paused.');
+      // A stream can die without an error, for example when a phone changes network.
+      heardAt = monotonic();
+      reconnect(1000);
     }, 250);
   } else publish({ phase: 'Shared clock unavailable. Audio is paused.' });
   return {
@@ -180,10 +192,11 @@ export function createConcertAudio(
       };
     },
     playback() {
-      if (closed || !view.room || !view.live) return { position: 0, playing: false, stale: true };
+      if (closed || !view.room || !view.live)
+        return { position: 0, playing: false, stale: true, startsIn: 0 };
       const target = playbackTarget(view.room, receivedAt, monotonic());
       return monotonic() >= expiresAt
-        ? { ...target, playing: false, stale: true }
+        ? { ...target, playing: false, stale: true, startsIn: 0 }
         : {
             ...target,
             playing:

@@ -474,8 +474,9 @@ test('a command confirmation deadline releases busy state even while reads fail'
   }
 });
 
-test('bridge polls cannot authorize audio and read loss requires a fresh authoritative frame', async () => {
-  let broken = false;
+test('bridge polls cannot authorize audio, and a refused read requires a fresh authoritative frame', async () => {
+  let broken = false,
+    unreachable = false;
   const stream = {
     readyState: 1,
     onmessage: null as ((event: { data: string }) => void) | null,
@@ -485,7 +486,8 @@ test('bridge polls cannot authorize audio and read loss requires a fresh authori
   };
   const f = fixture(
     async (path) => {
-      if (broken) throw new Error('Disconnected');
+      if (unreachable) throw new Error('Disconnected');
+      if (broken) throw Object.assign(new Error('Refused'), { status: 403 });
       return path.includes('/queue') ? queue() : { state: { ...state(), playing: true } };
     },
     undefined,
@@ -519,6 +521,12 @@ test('bridge polls cannot authorize audio and read loss requires a fresh authori
     assert.equal(f.client.playback().playing, false);
     emit(1, true);
     assert.equal(f.client.playback().playing, true);
+    // The live stream has its own clock and lease. A failed status read only takes the controls.
+    unreachable = true;
+    await f.client.refresh();
+    assert.equal(f.view.connected, false);
+    assert.equal(f.client.playback().playing, true);
+    unreachable = false;
     broken = true;
     await f.client.refresh();
     assert.equal(f.client.playback().playing, false);

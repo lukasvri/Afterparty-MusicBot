@@ -19,10 +19,18 @@
     MAX_NUDGE_SECONDS,
     shouldCorrect,
     syncRecoveryMs,
+    transportChanged,
     SYNC_MODE_KEY,
     SYNC_OFFSET_KEY,
     type SyncMode,
   } from '../../../../../lib/playback-sync.ts';
+  import {
+    createPlayerLead,
+    MAX_TRIM_SECONDS,
+    PLAYER_LEAD_KEY,
+    trimAfterStart,
+    type LeadKind,
+  } from '../../../../../lib/player-lead.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
   import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
@@ -136,6 +144,7 @@
       if (adjusted && ready) sync(true);
     };
     readSync();
+    lead = createPlayerLead(browserStorage.get(PLAYER_LEAD_KEY));
     if (autoStart) void activate();
     const subscriptions = [
       browserStorage.subscribe('afterparty-audio', read),
@@ -188,6 +197,7 @@
     room,
     position,
     playing,
+    clock = () => ({ position, playing, startsIn: 0 }),
     autoStart = false,
     canControl = false,
     canSeek = canControl,
@@ -201,6 +211,8 @@
     room: Room;
     position: number;
     playing: boolean;
+    /** The shared clock at this very moment. The two values above are from the last update. */
+    clock?: () => { position: number; playing: boolean; startsIn: number };
     autoStart?: boolean;
     canControl?: boolean;
     canSeek?: boolean;
@@ -227,10 +239,120 @@
     correctedAt = -Infinity,
     settleUntil = 0,
     generation = 0;
-  // A device that fetches a new video slowly starts it late. Align it once, as
-  // soon as it plays, instead of leaving it behind under the drift tolerance.
-  const STARTUP_ALIGN_SECONDS = 0.6;
-  let alignAfterStart = '';
+  let lead = createPlayerLead();
+  // A start or seek on its way. When it is heard, its distance to the shared clock
+  // teaches the next one, and a small rest is closed while the ear expects a change.
+  const LANDING_MS = 200;
+  const READINGS = 8;
+  const READING_MS = 50;
+  const CHECK_AGAIN_MS = 2500;
+  let landing: {
+    kind: LeadKind | null;
+    key: string;
+    at: number;
+    tries: number;
+    measuring?: boolean;
+  } | null = null;
+  let checkTimer: ReturnType<typeof setTimeout> | undefined;
+  let startTimer: ReturnType<typeof setTimeout> | undefined;
+  let followed: Room | null = null;
+  function land(kind: LeadKind | null, tries = 0) {
+    clearTimeout(checkTimer);
+    landing = { kind, key: identity(), at: performance.now(), tries };
+  }
+  /** Seconds the video is ahead of the shared clock. */
+  function ahead() {
+    const now = clock();
+    return (
+      (player?.getCurrentTime() ?? 0) -
+      calibratedPlaybackPosition(room, now.position, syncOffset) +
+      now.startsIn / 1000
+    );
+  }
+  /** Where a command given now will be heard in time. */
+  function aim(kind: LeadKind) {
+    const now = clock();
+    return calibratedPlaybackPosition(
+      room,
+      now.position + Math.max(0, lead.seconds(kind) - now.startsIn / 1000),
+      syncOffset,
+    );
+  }
+  function seekInTime(tries = 0) {
+    if (!player) return;
+    const kind = lead.seekKind(ahead()),
+      target = room.current?.live
+        ? calibratedPlaybackPosition(room, clock().position, syncOffset)
+        : aim(kind);
+    command('seek', target);
+    player.seekTo(target, true);
+    land(kind, tries);
+  }
+  /** The room plays, or starts so soon that this device has to begin now. */
+  function wanted() {
+    const now = clock();
+    if (now.playing || !now.startsIn) return now.playing;
+    if (lastPlaying && loaded === identity()) return true;
+    const paused = loadedSource === sourceIdentity() && player?.getPlayerState() === 2;
+    return now.startsIn <= lead.seconds(paused ? 'play' : 'load') * 1000;
+  }
+  /** Measures a start once it is heard, and once more when the shared clock is exact. */
+  function measureLanding(check = false) {
+    const mine = landing;
+    if (!mine || mine.measuring) return;
+    mine.measuring = true;
+    let readings: number[] = [],
+      rounds = 0;
+    const measure = () => {
+      if (landing !== mine || disposed || !player) return;
+      if (player.getPlayerState() !== 1) {
+        mine.measuring = false;
+        return;
+      }
+      // The first position after a start can be an old one, and an advertisement says
+      // that it plays while the video stands still. Only a moving time is measured.
+      const reading = ahead();
+      if (readings.length && reading < readings.at(-1)! - 0.3) readings = [];
+      readings.push(reading);
+      if (readings.length < READINGS) {
+        setTimeout(measure, READING_MS);
+        return;
+      }
+      // Standing still means falling behind by the whole time that was measured.
+      if (readings[0] - reading > (READINGS * READING_MS) / 1500) {
+        readings = [];
+        if (++rounds < 4) setTimeout(measure, LANDING_MS);
+        else landing = null;
+        return;
+      }
+      landing = null;
+      if (mine.key !== identity() || localPaused || !wanted() || room.current?.live) return;
+      // A player may refresh its position only now and then. The newest reading is right.
+      const rest = Math.max(...readings);
+      if (mine.kind && !check) {
+        lead.learn(mine.kind, rest);
+        browserStorage.set(PLAYER_LEAD_KEY, String(lead));
+      }
+      if (syncMode !== 'precise' || document.hidden) return;
+      if (Math.abs(rest) > MAX_TRIM_SECONDS) {
+        if (mine.tries >= 2 || !mine.kind || Math.abs(rest) > 5) return;
+        seekInTime(mine.tries + 1);
+        notePlayerEvent('correction');
+        correctedAt = performance.now();
+        settleUntil = correctedAt + syncRecoveryMs(syncMode);
+        return;
+      }
+      const trim = nudge || nudgeRefused ? null : trimAfterStart(rest);
+      if (trim) startNudge(trim, true);
+      if (check) return;
+      checkTimer = setTimeout(() => {
+        if (landing || nudge || disposed) return;
+        landing = { ...mine, at: performance.now(), measuring: false };
+        measureLanding(true);
+      }, CHECK_AGAIN_MS);
+    };
+    setTimeout(measure, LANDING_MS);
+  }
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   function clearStartupTimer() {
     clearTimeout(startupTimer);
@@ -239,15 +361,19 @@
   const native = createPlayerIntent();
   const correction = createPlaybackCorrection();
   const silentNudge = createSilentNudge();
-  let nudge: { rate: number; confirmed: boolean; timer: ReturnType<typeof setTimeout> } | null =
-    null;
+  let nudge: {
+    rate: number;
+    confirmed: boolean;
+    trim: boolean;
+    timer: ReturnType<typeof setTimeout>;
+  } | null = null;
   // YouTube may refuse a speed change. Seeks then handle every lag as before.
   let nudgeRefused = false;
   function endNudge(complete = false) {
     if (!nudge) return;
     clearTimeout(nudge.timer);
     // An interrupted nudge says nothing about whether YouTube allows it.
-    if (complete && !nudge.confirmed) nudgeRefused = true;
+    if (complete && !nudge.confirmed && !nudge.trim) nudgeRefused = true;
     nudge = null;
     try {
       player?.setPlaybackRate(1);
@@ -255,11 +381,16 @@
       /* A removed iframe no longer has a speed. */
     }
   }
-  function startNudge(plan: { rate: number; ms: number }) {
-    nudge = { rate: plan.rate, confirmed: false, timer: setTimeout(() => endNudge(true), plan.ms) };
+  function startNudge(plan: { rate: number; ms: number }, trim = false) {
+    const timer = setTimeout(() => endNudge(true), plan.ms);
+    nudge = { rate: plan.rate, confirmed: false, trim, timer };
     player?.setPlaybackRate(plan.rate);
   }
   let localPaused = $state(false);
+  // A locked phone pauses the video by itself. Nobody chose that, so offer to go on.
+  let pausedAway = $state(false),
+    shownAt = -Infinity;
+  const away = () => document.hidden || performance.now() - shownAt < 3000;
   let queuedNative = $state<Array<{ identity: string; intent: PlayerIntent; sampledAt: number }>>(
     [],
   );
@@ -326,6 +457,7 @@
     if (!ready || !player || failedSource || !room.current || loaded !== identity()) return;
     if (intent.action === 'pause') {
       pauseThisDevice();
+      pausedAway = Boolean(intent.local) && away();
     }
     if (intent.action === 'play') {
       localPaused = false;
@@ -444,9 +576,28 @@
 
   function sync(force = false) {
     if (!ready || !player || !room.current) return;
-    const localPosition = calibratedPlaybackPosition(room, position, syncOffset);
+    const localPosition = calibratedPlaybackPosition(room, clock().position, syncOffset);
     const key = identity();
     const source = sourceIdentity();
+    const playing = wanted();
+    clearTimeout(startTimer);
+    const { startsIn } = clock();
+    if (!playing && startsIn)
+      startTimer = setTimeout(sync, Math.max(10, startsIn - lead.seconds('load') * 1000));
+    // Somebody moved the room. That is no drift, so nothing has to settle first.
+    const moved =
+      transportChanged(followed, room) &&
+      !nativePending &&
+      !controlBusy &&
+      !queuedNative.length &&
+      loaded === key &&
+      player.getPlayerState() === 1;
+    followed = room;
+    if (moved) {
+      correction.forget();
+      silentNudge.forget();
+      force = true;
+    }
     // Even an in-flight optimistic scrub must stop when the live lease expires
     // or a newer shared pause arrives. Never let receipt waiting bypass safety.
     if (nativePending && (!playing || localPaused) && player.getPlayerState() === 1) pausePlayer();
@@ -539,6 +690,7 @@
       }
       nativePending = null;
       if (confirmedSeek) {
+        land(null);
         correction.forget();
         silentNudge.forget();
         correctedAt = performance.now();
@@ -568,25 +720,30 @@
       correction.forget();
       silentNudge.forget();
       correctedAt = -Infinity;
-      alignAfterStart = audible ? key : '';
       const replaced = loadedSource !== source;
       loaded = key;
       loadedSource = source;
       writePlayerAudio(true);
-      const video = { videoId: room.current.id, startSeconds: localPosition };
       if (replaced || startFromCue || (!audible && playerState === 5)) {
         // A cued, never-started video needs cueVideoById to remain inaudible.
-        command(audible ? 'load' : 'cue', localPosition);
-        if (audible) player.loadVideoById(video);
-        else player.cueVideoById(video);
+        const startSeconds = audible && !room.current.live ? aim('load') : localPosition;
+        const video = { videoId: room.current.id, startSeconds };
+        command(audible ? 'load' : 'cue', startSeconds);
+        if (audible) {
+          player.loadVideoById(video);
+          land('load');
+        } else player.cueVideoById(video);
       } else {
         // Seeking the existing recording must not replace its native video view.
         if (
           !confirmedSeek ||
           Math.abs(player.getCurrentTime() - localPosition) > POSITION_ACK_TOLERANCE
         ) {
-          command('seek', localPosition);
-          player.seekTo(localPosition, true);
+          if (audible) seekInTime();
+          else {
+            command('seek', localPosition);
+            player.seekTo(localPosition, true);
+          }
         }
         if (!audible) pausePlayer();
         else if (player.getPlayerState() !== 1) {
@@ -600,28 +757,37 @@
     }
     if (audible !== lastPlaying || (force && !audible && player.getPlayerState() === 1)) {
       const state = player.getPlayerState();
-      if (audible && state !== 1) {
+      const resumed = audible && state !== 1;
+      if (resumed) {
+        // Stopped at the shared position, it only has to start. Otherwise it moves first.
+        if (!room.current.live && Math.abs(ahead()) > 0.5) seekInTime();
+        else land('play');
         command('play');
         player.playVideo();
       } else if (!audible && state !== 2) {
         pausePlayer();
       }
       lastPlaying = audible;
+      if (resumed) {
+        settleUntil = performance.now() + syncRecoveryMs(syncMode);
+        return;
+      }
       force = true;
     }
     const now = performance.now();
-    if (alignAfterStart === key && (!audible || localPaused || room.current.live))
-      alignAfterStart = '';
-    if (alignAfterStart === key && player.getPlayerState() === 1) {
-      alignAfterStart = '';
-      if (Math.abs(player.getCurrentTime() - localPosition) > STARTUP_ALIGN_SECONDS) {
-        command('seek', localPosition);
-        player.seekTo(localPosition, true);
-        notePlayerEvent('correction');
-        correctedAt = now;
-        settleUntil = now + syncRecoveryMs(syncMode);
+    if (landing && (!audible || landing.key !== key)) landing = null;
+    if (landing && !force) {
+      // Not every seek reports a new state. The video plays, so it can be measured.
+      if (now - landing.at > 1500 && player.getPlayerState() === 1) measureLanding();
+      if (now - landing.at < 10000) {
+        correction.reset();
         return;
       }
+      landing = null;
+    }
+    if (nudge?.trim && !force) {
+      correction.reset();
+      return;
     }
     const correctable =
       !localPaused && canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force);
@@ -668,7 +834,7 @@
     ) {
       // The viewer may have scrubbed since the last position sample. Share that
       // jump before treating it as drift. A forced sync follows the room instead.
-      const scrub = force ? null : native.time(observation());
+      const scrub = force && !moved ? null : native.time(observation());
       if (scrub) {
         void nativeIntent(scrub);
         return;
@@ -678,7 +844,8 @@
       if (!audible && player.getPlayerState() !== 2) {
         command('cue', localPosition);
         player.cueVideoById({ videoId: room.current.id, startSeconds: localPosition });
-      } else {
+      } else if (audible) seekInTime();
+      else {
         command('seek', localPosition);
         player.seekTo(localPosition, true);
       }
@@ -690,9 +857,10 @@
   async function activate() {
     if (disposed) return;
     message = '';
+    pausedAway = false;
     if (player && ready) {
       localPaused = false;
-      if (playing && player.getPlayerState() !== 1) {
+      if (wanted() && player.getPlayerState() !== 1) {
         command('play');
         player.playVideo();
       }
@@ -783,6 +951,7 @@
             if (typeof event.data !== 'number' || !Number.isFinite(event.data)) return;
             const recoveredFromBuffer = bufferingAt !== null && event.data === 1;
             if (event.data !== 1) endNudge();
+            else if (landing) measureLanding();
             if (event.data === 3 && bufferingAt === null) {
               bufferingAt = performance.now();
               notePlayerEvent('buffer-start');
@@ -811,7 +980,7 @@
                 void nativeIntent(intent);
                 if (
                   event.data === 1 &&
-                  (!playing || localPaused) &&
+                  (!wanted() || localPaused) &&
                   player?.getPlayerState() === 1
                 ) {
                   pausePlayer();
@@ -819,7 +988,7 @@
                 return;
               }
             }
-            if (event.data === 1 && (!playing || localPaused) && player?.getPlayerState() === 1) {
+            if (event.data === 1 && (!wanted() || localPaused) && player?.getPlayerState() === 1) {
               pausePlayer();
             }
           },
@@ -865,6 +1034,7 @@
     silentNudge.forget();
     correctedAt = -Infinity;
     settleUntil = 0;
+    landing = null;
     bufferingAt = null;
     playerEpoch++;
     await afterRender();
@@ -896,6 +1066,8 @@
   });
   onDestroy(() => {
     disposed = true;
+    clearTimeout(startTimer);
+    clearTimeout(checkTimer);
     endNudge();
     clearStartupTimer();
     onPlaybackError?.(false);
@@ -908,6 +1080,12 @@
     player = null;
   });
 </script>
+
+<svelte:document
+  onvisibilitychange={() => {
+    if (!document.hidden) shownAt = performance.now();
+  }}
+/>
 
 <div class="player-area">
   <div
@@ -946,6 +1124,12 @@
       </div>
     {/if}
   </div>
+  {#if pausedAway && localPaused && playing && !message}
+    <div class="audio-message" role="status">
+      <p>The video was paused while this page was in the background.</p>
+      <button class="button secondary" onclick={activate}>Continue listening</button>
+    </div>
+  {/if}
   {#if message}
     <div class="audio-message" role="status">
       <p>{message}</p>

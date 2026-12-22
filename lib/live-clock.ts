@@ -2,8 +2,7 @@
 export class LiveClock {
   private readonly origin: number;
   private offset: number | null = null;
-  private bestRtt = Infinity;
-  private estimateAt = -Infinity;
+  private samples: { trip: number; at: number; offset: number }[] = [];
   private generation = 0;
   private sampling: AbortController | null = null;
   readonly now: () => number;
@@ -22,19 +21,18 @@ export class LiveClock {
       trip > 5000
     )
       return null;
-    // A permanently retained best sample cannot adapt after a network change.
-    if (received - this.estimateAt >= 60000) this.bestRtt = Infinity;
-    if (trip <= Math.max(1, this.bestRtt) * 1.2) {
-      this.bestRtt = Math.min(this.bestRtt, trip);
-      this.offset = serverTime - (sent + trip / 2);
-      this.estimateAt = received;
-    }
+    // The fastest reply is the most exact one. Old samples expire, so that the
+    // estimate follows a network change and the slow drift between two clocks.
+    this.samples = [
+      ...this.samples.filter((sample) => received - sample.at < 60000),
+      { trip, at: received, offset: serverTime - (sent + trip / 2) },
+    ].slice(-8);
+    this.offset = this.samples.reduce((best, next) => (next.trip <= best.trip ? next : best)).offset;
     return Math.round(trip);
   }
   reset() {
     this.offset = null;
-    this.bestRtt = Infinity;
-    this.estimateAt = -Infinity;
+    this.samples = [];
     this.generation++;
     this.sampling?.abort();
     this.sampling = null;

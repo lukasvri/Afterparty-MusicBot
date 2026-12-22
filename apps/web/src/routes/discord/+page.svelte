@@ -63,7 +63,7 @@
     void tick;
     void view.audioRoom;
     void view.connected;
-    return client?.playback() ?? { position: 0, playing: false, stale: true };
+    return client?.playback() ?? { position: 0, playing: false, stale: true, startsIn: 0 };
   });
   let guildId = $state('');
   /** A link or a choice named the server, so its concert comes before the form. */
@@ -275,6 +275,7 @@
                   room={view.audioRoom}
                   position={target.position}
                   playing={target.playing}
+                  clock={() => client?.playback() ?? target}
                   canControl={!controlsUnavailable}
                   canSeek={!controlsUnavailable && canManage}
                   controlBusy={view.busy}

@@ -12,7 +12,9 @@ export function playbackTarget(room:Room,receivedAt:number,now:number,offset=0){
  const playing=room.playing&&!stale&&(!room.startsAt||room.serverTime+age>=room.startsAt);
  const advance=room.playing&&!room.buffering?elapsedPlayingMs(room.serverTime,room.startsAt,Math.min(age,tracked?(room.syncValidForMs??12000):age))/1000:0;
  const position=calibratedPlaybackPosition(room,room.position+advance,offset);
- return {position,playing,stale};
+ // The shared start lies a moment ahead, so that a slow player can begin loading in time.
+ const startsIn=room.playing&&!stale&&room.startsAt?Math.max(0,room.startsAt-room.serverTime-age):0;
+ return {position,playing,stale,startsIn};
 }
 export const SYNC_OFFSET_KEY='afterparty-sync-offset';
 export const SYNC_MODE_KEY='afterparty-sync-mode-v1';
@@ -39,13 +41,13 @@ export function syncRecoveryMs(mode:SyncMode){return mode==='precise'?2000:4000;
 export function roomPollMs(hidden:boolean){return hidden?4000:1000;}
 export function shouldCorrect(position:number,current:number,now:number,lastCorrection:number,force=false,mode:SyncMode=DEFAULT_SYNC_MODE){
  const interval=mode==='precise'?3000:6000;
- const tolerance=mode==='precise'?.5:1.5;
+ const tolerance=mode==='precise'?.35:1.5;
  return Number.isFinite(current)&&(force||now-lastCorrection>=interval)&&Math.abs(position-current)>(force ? .15 : tolerance);
 }
 /** One delayed iframe reading must not discard a healthy video buffer.
  * Manual transport stays immediate; smaller automatic drift must persist.
- * A player that keeps returning to the same small lag after each seek (a fixed
- * iframe delay) is corrected less and less often instead of every few seconds. */
+ * A player that keeps returning to the same lag after each seek (a slow device or
+ * an advertisement) is corrected less and less often instead of every few seconds. */
 export function createPlaybackCorrection() {
   let candidate: {direction: number; since: number; last: number; mode: SyncMode} | null = null;
   let repeated: {drift: number; streak: number} | null = null;
@@ -62,12 +64,20 @@ export function createPlaybackCorrection() {
         return false;
       }
       const drift = position - current;
-      if (force || Math.abs(drift) >= (mode === 'precise' ? 2.5 : 4)) {
+      if (force) {
         candidate = null;
         repeated = null;
         return true;
       }
       const direction = Math.sign(drift);
+      const same = repeated !== null && Math.sign(repeated.drift) === direction &&
+        Math.abs(repeated.drift - drift) < Math.max(.5, Math.abs(repeated.drift) * .35);
+      if (same && now - lastCorrection < Math.min(300000, 3000 * 2 ** repeated!.streak)) return false;
+      if (Math.abs(drift) >= (mode === 'precise' ? 2.5 : 4)) {
+        candidate = null;
+        repeated = {drift, streak: same ? repeated!.streak + 1 : 0};
+        return true;
+      }
       if (!candidate || candidate.direction !== direction || candidate.mode !== mode ||
           now < candidate.last || now - candidate.last > 1000) {
         candidate = {direction, since: now, last: now, mode};
@@ -75,8 +85,6 @@ export function createPlaybackCorrection() {
         candidate.last = now;
       }
       if (now - candidate.since < (mode === 'precise' ? 750 : 1500)) return false;
-      const same = repeated !== null && Math.sign(repeated.drift) === direction && Math.abs(repeated.drift - drift) < .5;
-      if (same && now - lastCorrection < Math.min(60000, 3000 * 2 ** repeated!.streak)) return false;
       repeated = {drift, streak: same ? repeated!.streak + 1 : 0};
       settle();
       return true;

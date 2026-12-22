@@ -37,9 +37,9 @@
       such as IP addresses and request metadata.
     </li>
     <li>
-      <strong>Device storage:</strong> your browser can retain language, volume, display name, visitor
-      ID, room host credentials and saved evening settings in local storage. These remain until you clear
-      the site’s browser data or remove them through the interface.
+      <strong>Device storage:</strong> your browser can retain language, volume, playback timing, display
+      name, visitor ID, room host credentials and saved evening settings in local storage. These remain
+      until you clear the site’s browser data or remove them through the interface.
     </li>
     <li>
       <strong>Copyright requests:</strong> the <a href="/copyright">notice preparation form</a> keeps

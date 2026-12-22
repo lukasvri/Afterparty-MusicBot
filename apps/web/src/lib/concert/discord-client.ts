@@ -301,7 +301,11 @@ export function createDiscordClient(options: Options = {}) {
       }
     } catch (error) {
       if (current(target) && serial === target.serial) {
-        audio?.suspend('The concert connection was lost. Audio is paused.');
+        // The live stream carries its own clock and lease, so one failed status read
+        // does not stop the music. A refusal from the server still does.
+        const status = (error as { status?: number } | null)?.status ?? 0;
+        if (!view.audioLive || (status >= 400 && status < 500))
+          audio?.suspend('The concert connection was lost. Audio is paused.');
         const unconfirmed = Boolean(pending && now() >= pending.expires);
         if (unconfirmed) {
           pending = null;
@@ -370,8 +374,10 @@ export function createDiscordClient(options: Options = {}) {
       if (session) await read(session, true);
     },
     playback() {
-      const target = audio?.playback() ?? { position: 0, playing: false, stale: true };
-      return view.connected ? target : { ...target, playing: false, stale: true };
+      const target = audio?.playback() ?? { position: 0, playing: false, stale: true, startsIn: 0 };
+      return view.connected || view.audioLive
+        ? target
+        : { ...target, playing: false, stale: true, startsIn: 0 };
     },
     async search(value: string) {
       const target = session,

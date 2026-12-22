@@ -409,6 +409,12 @@ async function fixture(
   await page.route('**/*', async (route) => {
     const request = route.request(),
       url = new URL(request.url());
+    // The front page shows covers of festival sets. Any other outside address is an error.
+    if (
+      url.origin === 'https://i.ytimg.com' &&
+      /^\/vi\/[\w-]{11}\/mqdefault\.jpg$/.test(url.pathname)
+    )
+      return route.abort();
     if (url.origin !== origin) {
       external.push(url.origin);
       return route.abort();
@@ -581,7 +587,7 @@ test('joining a playing room starts the guest video without another activation o
 });
 
 test('a device that starts a playing video late aligns once without a shared command', async (t) => {
-  const f = await fixture(t, 390, { host: false, lateStartSeconds: 2 });
+  const f = await fixture(t, 390, { host: false, lateStartSeconds: 2, movingClock: true });
   type Call = { action: string; position?: number };
   const calls = () =>
     f.page.evaluate(() =>
@@ -597,7 +603,7 @@ test('a device that starts a playing video late aligns once without a shared com
         (call) => call.action === 'seek',
       ),
     );
-    await f.page.waitForTimeout(1000);
+    await f.page.waitForTimeout(3000);
     const [load, ...seeks] = await calls();
     assert.equal(load.action, 'load');
     assert.equal(seeks.length, 1, 'one startup alignment, not a correction loop');
@@ -610,7 +616,7 @@ test('a device that starts a playing video late aligns once without a shared com
 });
 
 for (const muted of [true, false])
-  test(`a small lag is ${muted ? 'closed unheard by speed when muted' : 'left alone while audible'}`, async (t) => {
+  test(`the rest after a start is closed once by speed and remembered (${muted ? 'muted' : 'audible'})`, async (t) => {
     const f = await fixture(t, 390, {
       host: false,
       lateStartSeconds: 0.4,
@@ -636,13 +642,52 @@ for (const muted of [true, false])
       const made = await calls();
       assert.equal(made.filter((call) => call.action === 'seek').length, 0, 'the buffer is kept');
       const rates = made.filter((call) => call.action === 'rate').map((call) => call.position);
-      assert.deepEqual(rates, muted ? [1.25, 1] : []);
+      // The first start on a device aims half a second ahead, and this one needs 0.4.
+      assert.deepEqual(rates, [0.75, 1]);
+      const lead = await f.page.evaluate(() =>
+        JSON.parse(localStorage.getItem('afterparty-player-lead-v1') ?? '{}'),
+      );
+      assert(Math.abs(lead.load - 0.4) < 0.1, `learned ${lead.load}`);
       assert.deepEqual(f.writes, []);
       assert.deepEqual(f.errors, []);
     } finally {
       await f.close();
     }
   });
+
+test('a video paused by a locked phone can go on with one press', async (t) => {
+  const f = await fixture(t, 390, { host: false, movingClock: true });
+  const native = (action: string, hidden: boolean) =>
+    f.page.evaluate(
+      ([action, hidden]) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (action)
+          (window as unknown as { __nativeVideo: (action: string) => void }).__nativeVideo(action);
+      },
+      [action, hidden] as [string, boolean],
+    );
+  const state = () =>
+    f.page.evaluate(() => (window as unknown as { __playerState: () => number }).__playerState());
+  try {
+    await f.page.getByRole('textbox', { name: 'Room code', exact: true }).fill(code);
+    await f.page.getByRole('button', { name: 'Join room', exact: true }).click();
+    await f.page.waitForFunction(
+      () => (window as unknown as { __playerState?: () => number }).__playerState?.() === 1,
+    );
+    await native('pause', true);
+    await f.page.waitForTimeout(3000);
+    await native('', false);
+    const go = f.page.getByRole('button', { name: 'Continue listening', exact: true });
+    await go.click();
+    await go.waitFor({ state: 'detached' });
+    assert.equal(await state(), 1);
+    assert.deepEqual(f.writes, [], 'nobody else is affected');
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
 
 test('adding the first video to an empty room starts its player without an extra activation', async (t) => {
   const f = await fixture(t, 1920, { initial: true, empty: true });
