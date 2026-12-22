@@ -530,6 +530,7 @@ for (const width of [1440, 390])
         }
         added.push(request.postDataJSON().videoId);
         version++;
+        return route.fulfill({ json: { room: snapshot() } });
       }
       return route.fulfill({ json: snapshot() });
     });
