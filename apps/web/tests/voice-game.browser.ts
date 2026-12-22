@@ -79,7 +79,20 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
       await picture(bob, 'question-phone');
     }
     // Ann uses the keyboard and is right. Bob presses a wrong one.
-    await ann.keyboard.press(String(right + 1));
+    await ann
+      .getByRole('status')
+      .filter({ hasText: `Round ${round} of 5. Which song is this?` })
+      .waitFor({ state: 'attached' });
+    if (round === 2)
+      assert.equal(
+        await ann.evaluate(() => document.activeElement?.id),
+        'voice-game-title',
+        'the place of a keyboard player is kept',
+      );
+    if (round === 1) {
+      await ann.locator('.choices button').nth(right).focus();
+      await ann.keyboard.press('Enter');
+    } else await ann.keyboard.press(String(right + 1));
     await ann.locator('.choices button.mine').waitFor();
     assert.equal(await ann.locator('.choices button:enabled').count(), 0);
     await bob
@@ -87,7 +100,7 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
       .nth((right + 1) % 4)
       .click();
     await ann.getByText(/^Right! \+\d+ points$/).waitFor();
-    await bob.getByText('Not this time.').waitFor();
+    await bob.getByText('Not this time.', { exact: true }).waitFor();
     assert.equal(await bob.locator('.choices button.right strong').textContent(), names[right]);
     if (round === 1) {
       await picture(ann, 'answer');

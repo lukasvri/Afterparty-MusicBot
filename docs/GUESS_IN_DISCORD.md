@@ -23,7 +23,7 @@ The **Games** page shows the same game. Sign in with Discord and join a voice ch
 
 The sound still comes from the voice channel. The page itself plays nothing, because the licences for song previews do not allow it: [Deezer](https://developers.deezer.com/termsofuse) forbids games with its recordings, [Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html) allows previews only to promote its store, and a visible YouTube player shows the title.
 
-The page keeps one request to `/api/quiz` waiting for the next change, up to ten seconds at a time. Core keeps the game and the clock. A game started on the website puts its card in the music channel, or in the chat of the voice channel.
+The page keeps one request to `/api/quiz` waiting for the next change, up to ten seconds at a time, and Core notices within half a second when somebody joins a channel. Answers from others are sent together at most once a second. Waiting writes nothing to the website's database, a hidden page asks for nothing, and a page where nothing has happened for ten minutes asks about every 40 seconds. Core keeps the game and the clock. The final scores stay for ten minutes, only for people in that voice channel. A game started on the website puts its card in the music channel, or in the chat of the voice channel.
 
 ## What happens to the music
 

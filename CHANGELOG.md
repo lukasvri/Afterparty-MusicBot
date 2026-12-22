@@ -9,7 +9,7 @@ See [release policy](docs/RELEASING.md).
 2026-12-22
 
 - Play Guess the Song with real songs on the Games page. Sign in with Discord, join a voice channel and answer on the website while the bot plays the song. The scores are shared with everyone who plays in Discord.
-- Dragging the video in a room no longer pauses it for everybody on a slow device. This remains a preview release.
+- The Guess the Song card in Discord links to the website when a game is over. This remains a preview release.
 
 ## v3.0.0-alpha.6: Festival sets, tighter sync and a radio that keeps going
 

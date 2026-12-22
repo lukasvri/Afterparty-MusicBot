@@ -182,7 +182,9 @@ export async function createServers(engine: Engine, commands: Commands, options:
   });
   const publicServer = createServer(async (request, response) => {
     const started = performance.now();
-    response.once('finish', () => options.onRequest?.(performance.now() - started));
+    // A page that waits for news in a game is not a slow answer.
+    if (!request.url?.startsWith('/v1/quiz'))
+      response.once('finish', () => options.onRequest?.(performance.now() - started));
     try {
       const url = new URL(request.url ?? '/', 'http://core');
       if (url.pathname === '/v1/playlists') {

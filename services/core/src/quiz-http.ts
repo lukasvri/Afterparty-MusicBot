@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { setTimeout as pause } from 'node:timers/promises';
 import type { DiscordQuiz } from './discord-quiz.ts';
 import { UserError } from './types.ts';
 import { QUIZ_PACKS, QUIZ_ROUNDS } from './voice-quiz.ts';
@@ -16,6 +17,8 @@ type Dependencies = {
 /** A read waits this long for something to change. The website allows 20 seconds. */
 const HOLD_MS = 10000;
 const MOST_WAITING = 200;
+/** Joining, leaving or moving is noticed this fast by a waiting page. */
+const LOOK_MS = 500;
 
 /**
  * Guess the Song in a voice channel, played on the website. Discord says which channel a
@@ -43,17 +46,20 @@ export class QuizHttp {
   }
   private state(user: { id: string; name: string }): VoiceQuizState {
     const found = this.find(user.id),
-      elsewhere = found ? found.quiz.elsewhere(found.channel) : false;
+      elsewhere = found ? found.quiz.elsewhere(found.channel) : false,
+      game = found && !elsewhere ? found.quiz.view(user.id) : null;
     return {
       signedIn: true,
       name: user.name,
-      version: found ? `${found.channel.id}.${elsewhere}.${found.quiz.version}` : 'away',
+      version: found
+        ? `${found.channel.id}.${elsewhere}.${found.quiz.version}.${game !== null}`
+        : 'away',
       serverTime: Date.now(),
       place: found ? { server: found.server, channel: found.channel.name } : null,
       elsewhere,
       packs: QUIZ_PACKS,
       rounds: QUIZ_ROUNDS,
-      game: found && !elsewhere ? found.quiz.view(user.id) : null,
+      game,
     };
   }
   async handle(request: IncomingMessage, response: ServerResponse) {
@@ -68,14 +74,21 @@ export class QuizHttp {
       { action } = input;
     if (action === 'read') {
       this.deps.limit('quiz-read:' + user.id, 240);
-      const found = this.find(user.id);
-      if (found && input.version === this.state(user).version && this.waiting.size < MOST_WAITING) {
+      const same = () => input.version === this.state(user).version;
+      if (same() && this.waiting.size < MOST_WAITING) {
         const gone = new AbortController(),
           close = () => gone.abort();
         response.once('close', close);
         this.waiting.add(gone);
         try {
-          await found.quiz.change(this.holdMs, gone.signal);
+          const until = performance.now() + this.holdMs;
+          for (let left = this.holdMs; left > 0 && !gone.signal.aborted && same();) {
+            const wait = Math.min(LOOK_MS, left),
+              quiz = this.find(user.id)?.quiz;
+            if (quiz) await quiz.change(wait, gone.signal);
+            else await pause(wait, undefined, { signal: gone.signal }).catch(() => {});
+            left = until - performance.now();
+          }
         } finally {
           this.waiting.delete(gone);
           response.off('close', close);

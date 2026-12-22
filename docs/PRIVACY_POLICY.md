@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective: 30 October 2026
+Effective: 22 December 2026
 
 This policy describes the hosted Afterparty Discord bot and Afterparty website. The service is operated by Discord user **lukasvri**, who handles privacy requests through the [contact options on our support page](https://ap.openworks.no/support). Independently hosted copies are operated separately.
 
@@ -10,7 +10,7 @@ This policy describes the hosted Afterparty Discord bot and Afterparty website. 
 
 - **Discord operation:** server, channel, role, message and user identifiers, server names, command inputs and voice connection state are processed to route commands, check permissions, maintain the player message and play requested audio. Requester IDs can be saved with queued tracks, recovery state, favorites and saved queues.
 - **Music and rooms:** searches, media links, track metadata, playback history, queues, settings, room codes, host credentials stored as hashes, chosen display names, requests, votes and moderation state support playback and shared rooms.
-- **Optional admin login:** Discord sign-in requests the `identify` and `guilds` scopes. We process your Discord ID, display name, server list and permissions to check which servers you may manage. The Discord access token and identity are stored in an encrypted grant for the session. The application does not request your Discord password or email through these scopes.
+- **Optional Discord sign-in:** Discord sign-in requests the `identify` and `guilds` scopes. We process your Discord ID, display name, server list and permissions to check which servers you may manage. On the Games page we use your Discord ID to find the voice channel you are in on a server with the bot. The Discord access token and identity are stored in an encrypted grant for the session. The application does not request your Discord password or email through these scopes.
 - **Website security and preferences:** session cookies, random visitor identifiers, hashes derived from IP addresses, request counters and operational errors support authentication, viewer counts, rate limits and troubleshooting. Hosting providers process connection information such as IP addresses and request metadata.
 - **Device storage:** your browser can retain language, volume, playback timing, display name, visitor ID, room host credentials and saved evening settings in local storage. These remain until you clear the site’s browser data or remove them through the interface.
 - **Copyright requests:** the [notice preparation form](https://ap.openworks.no/copyright) keeps entered details in the current page without submitting or saving them to Afterparty. If you copy a notice or open an email draft, your clipboard or email application receives that text. When you send a notice to the maintainer, the contact details and claim are used to investigate, respond and handle disputes; information necessary to address the claim may be shared with the affected content provider.
@@ -20,7 +20,7 @@ The bot uses server and voice-state events. It does not request Discord’s Mess
 
 ## Visibility and service providers
 
-Queues, current tracks and player messages are visible to people with access to the relevant Discord channel or shared room. Room display names, requests and votes may be visible to other participants. Rooms are private by default; choosing public visibility lists the room. Shared concert playback and concert history can appear on the public website. Ordinary Discord music and private member details are filtered from the public concert feed.
+Queues, current tracks and player messages are visible to people with access to the relevant Discord channel or shared room. Room display names, requests and votes may be visible to other participants. During Guess the Song, your name on the server, answers and points are visible to the people in the bot's voice channel and in the channel with the game's message. Rooms are private by default; choosing public visibility lists the room. Shared concert playback and concert history can appear on the public website. Ordinary Discord music and private member details are filtered from the public concert feed.
 
 Discord processes bot interactions and optional sign-in. The website hosting platform and Cloudflare provide website delivery and database infrastructure; the bot’s operator runs the audio engine and its local databases. Searches, requested links and playback requests are sent to the media or metadata providers needed for that feature, including YouTube/Google, Spotify and SoundCloud. Embedded YouTube players and thumbnails make requests from your browser, including the festival pictures on the front page. Music rooms load the YouTube player automatically when a video is available, including when you join using a room link or add the first song. Your browser may require a further tap to allow sound. Display fonts are served by the website. Media providers may process connection data under their own policies.
 
@@ -29,7 +29,7 @@ We do not sell personal data or use Discord API data for advertising or training
 
 ## Storage and retention
 
-Server settings, favorites, saved queues and bot playback history persist in per-server bot databases until removed or deleted by the operator. Removing the bot from a server does not currently delete those databases automatically. Temporary website rooms expire after 48 hours. Admin sessions expire within eight hours, and login state challenges within ten minutes. Expired website records are cleaned during subsequent relevant requests, so expiry does not mean immediate physical deletion.
+Server settings, favorites, saved queues and bot playback history persist in per-server bot databases until removed or deleted by the operator. Removing the bot from a server does not currently delete those databases automatically. Temporary website rooms expire after 48 hours. Discord sign-ins and admin sessions expire within eight hours, and login state challenges within ten minutes. Expired website records are cleaned during subsequent relevant requests, so expiry does not mean immediate physical deletion.
 
 The website bridge removes concert history older than 90 days and command records older than one day during bridge updates. The bot’s local history and job records do not currently have a fixed automatic deletion period. Operational logs and recovery backups can retain copies after live records change; there is no single guaranteed retention period across these stores. Ask the maintainer about a specific record or deletion from recoverable copies.
 

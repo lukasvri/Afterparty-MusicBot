@@ -6,10 +6,11 @@ import { coreUrl } from '@/lib/core-server';
 export async function quizInput(request: Request) {
   const input = await body(request, 2048), { action } = input;
   if (!['read', 'start', 'answer', 'stop'].includes(String(action))) fail(400, 'Unknown game action.');
-  // Friends behind one address each hold one waiting request.
-  await limit(request, 'quiz-visitor', 600, 60000);
   const session = await discordSession(request);
-  if (!session) return null;
+  // Core limits each signed-in person. Waiting for news costs no database write, and friends
+  // behind one address cannot use up each other's answers.
+  if (!session) { await limit(request, 'quiz-visitor', 120, 60000); return null; }
+  if (action !== 'read') await limit(request, 'quiz-act', 600, 60000);
   if (!coreUrl()) fail(503, 'The bot is not connected right now.');
   const fields = { read: ['version'], start: ['pack', 'rounds'], answer: ['game', 'round', 'choice'], stop: ['game'] }[
     action as 'read' | 'start' | 'answer' | 'stop'];

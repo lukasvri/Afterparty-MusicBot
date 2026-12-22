@@ -110,9 +110,15 @@ export function setup(t: Context, people = PEOPLE, timing = { answerMs: 60000, r
   };
   /** Everything Discord was asked to show, newest last. */
   const cards: Payload[] = [];
+  /** How slow Discord is with an edit. */
+  const discord = { editMs: 0 };
   const message = {
     id: 'card',
-    edit: async (payload: Payload) => (cards.push(payload), message),
+    edit: async (payload: Payload) => {
+      if (discord.editMs) await new Promise((resolve) => setTimeout(resolve, discord.editMs));
+      cards.push(payload);
+      return message;
+    },
     delete: async () => {},
   };
   const text = {
@@ -235,6 +241,7 @@ export function setup(t: Context, people = PEOPLE, timing = { answerMs: 60000, r
     sink,
     cards,
     seats,
+    discord,
     card,
     command,
     press,

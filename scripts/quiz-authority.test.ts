@@ -55,7 +55,12 @@ test('only the signed-in grant and the fields of the action are passed on', asyn
   assert.equal((await call({ action: 'admin' })).status, 400);
   await call({ action: 'answer', game: { $ne: 1 }, round: ['1'], choice: null });
   assert.deepEqual(structuredClone(f.calls.at(-1)![2]), { action: 'answer', tokenCipher: 'sealed' });
-  assert(f.limits.length > 0);
+  // Waiting for news costs no database write. Actions are limited.
+  f.limits.length = 0;
+  await call({ action: 'read', version: 'v' });
+  assert.equal(f.limits.length, 0);
+  await call({ action: 'stop', game: 'g' });
+  assert.equal(f.limits.length, 1);
 });
 
 test('a refusal is explained, and a broken connection says nothing about the inside', async () => {

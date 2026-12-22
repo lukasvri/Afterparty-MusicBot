@@ -46,7 +46,7 @@ function fixture() {
       new Promise((resolve, reject) => {
         init.signal!.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
         sent.push({
-          fields: JSON.parse(String(init.body)),
+          fields: init.body ? JSON.parse(String(init.body)) : {},
           reply: (status, data) => resolve(Response.json(data, { status })),
         });
       })) as typeof fetch,
@@ -94,9 +94,10 @@ test('each read waits for news after the last one, without racing a busy bot', a
   f.sent[2].reply(200, state('a', 11000));
   await settle();
   assert.equal(f.sent.length, 4);
+  // The bot also holds the request of somebody who is not in a voice channel yet.
   f.sent[3].reply(200, state('away', 12000, false));
   await settle();
-  assert.equal(f.waits[1].ms, 4000);
+  assert.deepEqual(f.sent[4].fields, { action: 'read', version: 'away' });
   f.client.destroy();
 });
 
@@ -155,5 +156,55 @@ test('a refused action says why, and a hidden page asks for nothing', async () =
   assert.equal(f.view().offline, false);
   f.show(true);
   assert.equal(f.sent.length, 4);
+  f.client.destroy();
+});
+
+test('a forgotten page asks less often until somebody touches it', async () => {
+  const f = fixture();
+  f.client.start();
+  f.sent[0].reply(200, state('a', 1000));
+  await settle();
+  f.pass(601000);
+  f.sent[1].reply(200, state('a', 602000));
+  await settle();
+  assert.equal(f.sent.length, 2);
+  assert.equal(f.waits[0].ms, 30000);
+  f.client.awake();
+  assert.equal(f.sent.length, 3);
+  f.client.awake();
+  assert.equal(f.sent.length, 3, 'ordinary clicks change nothing');
+  f.client.destroy();
+});
+
+test('too many requests are explained, and an old error leaves with its round', async () => {
+  const f = fixture();
+  f.client.start();
+  f.sent[0].reply(200, state('a', 1000));
+  await settle();
+  const acting = f.client.act('answer', {});
+  f.sent[2].reply(429, { error: 'Ta en liten pause.' });
+  await acting;
+  assert.equal(f.view().error, 'That was too fast. Wait a moment and try again.');
+  const next = state('b', 2000);
+  next.game = { id: 'g', round: 2, phase: 'question' } as typeof next.game;
+  f.sent[1].reply(200, next);
+  await settle();
+  assert.equal(f.view().error, '');
+  f.client.destroy();
+});
+
+test('signing out forgets the game and stops asking', async () => {
+  const f = fixture();
+  f.client.start();
+  f.sent[0].reply(200, state('a', 1000));
+  await settle();
+  const leaving = f.client.signOut();
+  f.sent[2].reply(200, { authenticated: false });
+  await leaving;
+  assert.equal(f.view().signedIn, false);
+  assert.equal(f.view().state, null);
+  f.client.awake();
+  await settle();
+  assert.equal(f.sent.length, 3);
   f.client.destroy();
 });

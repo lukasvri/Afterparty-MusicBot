@@ -470,3 +470,72 @@ test('stopping the bot does not wait for pages that are listening', async (t) =>
   await Promise.all([site.close(), held]);
   assert(performance.now() - began < 2000);
 });
+
+test('final scores stay with the people of that voice channel, and not for ever', async (t) => {
+  const g = setup(t, [ANN, BOB]),
+    site = await website(t, g),
+    { game } = await site.send(ANN, 'start', { pack: 'hits', rounds: 3 });
+  await site.send(ANN, 'stop', { game: game!.id });
+  assert.equal((await site.send(BOB, 'read')).game!.phase, 'over');
+  // The bot has left. Somebody joins another channel on the server.
+  (g.bot as { connection: unknown }).connection = null;
+  g.seats.set(BOB, { channel: { id: 'other', name: 'Other', isTextBased: () => false } });
+  const other = await site.send(BOB, 'read');
+  assert.equal(other.elsewhere, false);
+  assert.equal(other.game, null);
+  assert.equal((await site.send(ANN, 'read')).game!.phase, 'over');
+  const later = performance.now() + 660000;
+  t.mock.method(performance, 'now', () => later);
+  assert.equal(g.bot.quiz.view(ANN), null);
+});
+
+test('many answers wake a waiting page once, and do not fill up the card in Discord', async (t) => {
+  const people = Array.from({ length: 12 }, (_, i) => '2000000000000000' + (10 + i)),
+    g = setup(t, people, { answerMs: 60000, revealMs: 60000 }),
+    site = await website(t, g);
+  g.discord.editMs = 150;
+  await site.send(people[0], 'start', { pack: 'hits', rounds: 3 });
+  await until(() => g.bot.quiz.view(people[0])?.phase === 'question');
+  const { version, game } = await site.send(people[11], 'read');
+  let woken = 0;
+  const waiting = site.send(people[11], 'read', { version }).then((state) => (woken++, state));
+  const before = g.cards.length;
+  for (const person of people.slice(0, 10))
+    await site.send(person, 'answer', { game: game!.id, round: 1, choice: 0 });
+  assert.equal(woken, 0);
+  assert.equal((await waiting).game!.answered.length, 10);
+  assert(g.cards.length - before <= 6, `${g.cards.length - before} edits for ten answers`);
+  // The end of the round is not held back.
+  const began = performance.now();
+  for (const person of people.slice(10))
+    await site.send(person, 'answer', { game: game!.id, round: 1, choice: 0 });
+  await until(() => g.card().buttons[0].disabled === true);
+  assert(performance.now() - began < 900);
+});
+
+test('a new game from the website leaves the old card with its final scores', async (t) => {
+  const g = setup(t, [ANN]),
+    site = await website(t, g);
+  g.discord.editMs = 200;
+  const { game } = await site.send(ANN, 'start', { pack: 'hits', rounds: 3 });
+  await until(() => g.bot.quiz.view(ANN)?.phase === 'question');
+  await site.send(ANN, 'stop', { game: game!.id });
+  const next = await site.send(ANN, 'start', { pack: 'hits', rounds: 3 });
+  assert.equal(next.status, 200);
+  await until(() =>
+    g.cards.some((c) => c.embeds[0].toJSON().title === 'Final scores' && !c.components.length),
+  );
+});
+
+test('a waiting page notices when somebody joins the voice channel', async (t) => {
+  const g = setup(t, [ANN, BOB]),
+    site = await website(t, g),
+    seat = g.seats.get(BOB)!;
+  g.seats.delete(BOB);
+  const { version } = await site.send(BOB, 'read'),
+    began = performance.now(),
+    waiting = site.send(BOB, 'read', { version });
+  setTimeout(() => g.seats.set(BOB, seat), 200);
+  assert.equal((await waiting).place!.channel, 'Lounge');
+  assert(performance.now() - began < 2000);
+});

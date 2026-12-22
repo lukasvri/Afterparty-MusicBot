@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
+  import type { VoiceQuizGame } from '../../../../../services/core/src/quiz-view.ts';
   import { createVoiceGame, type VoiceGameView } from './voice-game-client.ts';
 
   let { enabled, active = $bindable(false) }: { enabled: boolean; active?: boolean } = $props();
@@ -16,7 +17,6 @@
     rounds = $state(10),
     now = $state(0),
     loginFailed = $state(false);
-  const LETTERS = ['A', 'B', 'C', 'D'];
   const LENGTHS = [5, 10, 20];
   const PACKS = [
     'Dance and EDM',
@@ -38,6 +38,35 @@
     me = $derived(game?.players.findIndex((player) => player.me) ?? -1);
   $effect(() => {
     active = playing;
+  });
+  let section: HTMLElement | undefined,
+    inside = false;
+  const result = ({ mine }: VoiceQuizGame) =>
+    mine?.points
+      ? `Right! +${mine.points} points`
+      : mine
+        ? 'Not this time.'
+        : 'You did not answer this one.';
+  /** One line for screen readers that is always there, so that new text is read out. */
+  const news = $derived(
+    !game
+      ? ''
+      : game.phase === 'loading'
+        ? 'Get ready. Finding the first song.'
+        : game.phase === 'question'
+          ? `Round ${game.round} of ${game.rounds}. Which song is this?`
+          : game.phase === 'answer'
+            ? `It was ${game.song?.name ?? ''}. ${result(game)}`
+            : best
+              ? `The game is over. ${game.players[0].name} wins.`
+              : 'The game is over.',
+  );
+  // The buttons of a round are replaced. A keyboard player stays in the game.
+  const step = $derived(`${game?.id}.${game?.round}.${game?.phase}`);
+  $effect(() => {
+    void step;
+    if (inside && document.activeElement === document.body)
+      section?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   });
   $effect(() => {
     if (game?.phase !== 'question') return;
@@ -75,16 +104,24 @@
     const stopWatching = own.subscribe((next) => (view = next));
     own.start();
     const visibility = () => own.visibility();
+    const awake = () => own.awake();
     document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pointerdown', awake);
+    window.addEventListener('keydown', awake);
     return () => {
       document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pointerdown', awake);
+      window.removeEventListener('keydown', awake);
       stopWatching();
       own.destroy();
     };
   }
 </script>
 
-<svelte:window onkeydown={keys} />
+<svelte:window
+  onkeydown={keys}
+  onfocusin={(event) => (inside = section?.contains(event.target as Node) ?? false)}
+/>
 
 {#snippet chooser(label: string)}
   <fieldset>
@@ -108,7 +145,8 @@
   </button>
 {/snippet}
 
-<section class={['voice-game', { playing }]} aria-labelledby="voice-game-title">
+<section bind:this={section} class={['voice-game', { playing }]} aria-labelledby="voice-game-title">
+  <p class="news" role="status">{news}</p>
   {#if view.error}<p class="problem" role="alert">{view.error}</p>{/if}
   {#if view.offline}<p class="problem" role="status">
       No contact with the bot right now. Trying again…
@@ -117,7 +155,7 @@
     <div class="pitch">
       <div>
         <span class="step">WITH REAL SONGS</span>
-        <h2 id="voice-game-title">Play with your friends in Discord.</h2>
+        <h2 id="voice-game-title" tabindex="-1">Play with your friends in Discord.</h2>
         <p>
           The bot plays the songs in your voice channel. Answer here or in Discord. The scores are
           the same.
@@ -147,18 +185,23 @@
   {:else if !shared.place}
     <div class="setup">
       <span class="step">SIGNED IN AS {shared.name}</span>
-      <h2 id="voice-game-title">Join a voice channel in Discord.</h2>
+      <h2 id="voice-game-title" tabindex="-1">Join a voice channel in Discord.</h2>
       <p>
         Go to a voice channel on a server with the bot. This page notices by itself, and the sound
         comes from there.
       </p>
       <p class="listening" role="status"><i></i>Waiting for you to join…</p>
-      <a class="quiet" href="/api/bot/install" data-sveltekit-reload>Add the bot to a server</a>
+      <div class="actions">
+        <a class="quiet" href="/api/bot/install" data-sveltekit-reload>Add the bot to a server</a>
+        <button class="quiet" disabled={view.busy} onclick={() => void client?.signOut()}>
+          Sign out
+        </button>
+      </div>
     </div>
   {:else if shared.elsewhere}
     <div class="setup">
       <span class="step">{shared.place.server} · {shared.place.channel}</span>
-      <h2 id="voice-game-title">The bot is in another voice channel.</h2>
+      <h2 id="voice-game-title" tabindex="-1">The bot is in another voice channel.</h2>
       <p>Join the channel where the bot is playing, or start when it is free again.</p>
       <button class="go" disabled={view.busy} onclick={start}>
         Try to start here<Icon name="arrow" size={18} />
@@ -167,9 +210,13 @@
   {:else if !game}
     <div class="setup">
       <span class="step">{shared.place.server} · {shared.place.channel}</span>
-      <h2 id="voice-game-title">You are in. Pick the songs.</h2>
+      <h2 id="voice-game-title" tabindex="-1">You are in. Pick the songs.</h2>
       <p>Everybody in the voice channel can play, here or with the buttons in Discord.</p>
       {@render chooser('Start the game')}
+      <p class="account">Signed in as {shared.name}.</p>
+      <button class="quiet" disabled={view.busy} onclick={() => void client?.signOut()}>
+        Sign out
+      </button>
     </div>
   {:else}
     <div class="table">
@@ -183,17 +230,17 @@
         {#if game.phase === 'loading'}
           <div class="moment">
             <div class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-            <h2 id="voice-game-title">Get ready.</h2>
-            <p role="status">Finding the first song. Listen in the voice channel.</p>
+            <h2 id="voice-game-title" tabindex="-1">Get ready.</h2>
+            <p>Finding the first song. Listen in the voice channel.</p>
           </div>
         {:else if game.phase === 'over'}
-          <h2 id="voice-game-title">
+          <h2 id="voice-game-title" tabindex="-1">
             {best ? `${game.players[0].name} wins!` : 'No points this time.'}
           </h2>
           {#if game.end && ENDS[game.end]}<p>{ENDS[game.end]}</p>{/if}
           {@render chooser('Play again')}
         {:else}
-          <h2 id="voice-game-title">
+          <h2 id="voice-game-title" tabindex="-1">
             {game.phase === 'question' ? 'Which song is this?' : parts(game.song?.name ?? '')[0]}
           </h2>
           {#if game.phase === 'question'}
@@ -212,13 +259,7 @@
               {/if}
               <div>
                 <p class="artist">{parts(game.song.name)[1]}</p>
-                <p role="status">
-                  {game.mine?.points
-                    ? `Right! +${game.mine.points} points`
-                    : game.mine
-                      ? 'Not this time.'
-                      : 'You did not answer this one.'}
-                </p>
+                <p class="artist">{result(game)}</p>
                 <a class="quiet" href={game.song.url} target="_blank" rel="noreferrer">
                   Open the song
                 </a>
@@ -235,9 +276,10 @@
                 }}
                 disabled={game.phase !== 'question' || Boolean(game.mine) || view.busy}
                 aria-pressed={game.mine?.choice === i}
+                aria-keyshortcuts={String(i + 1)}
                 onclick={() => answer(i)}
               >
-                <span class="letter" aria-hidden="true">{LETTERS[i]}</span>
+                <span class="letter" aria-hidden="true">{i + 1}</span>
                 <span><strong>{parts(choice)[0]}</strong><small>{parts(choice)[1]}</small></span>
               </button>
             {/each}
@@ -280,6 +322,7 @@
 
 <style>
   .voice-game {
+    position: relative;
     grid-column: 1 / -1;
     margin-top: 40px;
     padding: var(--panel-space);
@@ -297,6 +340,17 @@
   ol {
     margin: 0;
     padding: 0;
+  }
+  .news {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  h2:focus {
+    outline: none;
   }
   h2 {
     margin: 12px 0;
@@ -417,6 +471,9 @@
     display: grid;
     justify-items: start;
     gap: 4px;
+  }
+  .account {
+    margin-top: 16px;
   }
   .setup .go {
     margin-top: 20px;
@@ -599,8 +656,7 @@
     object-fit: cover;
     border-radius: var(--control-radius);
   }
-  .artist,
-  .reveal [role='status'] {
+  .artist {
     color: #f2eff5;
     font-weight: 650;
   }

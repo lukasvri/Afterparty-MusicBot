@@ -12,8 +12,9 @@ export type VoiceGameView = {
 };
 /** Core holds a read for ten seconds when nothing happens. */
 const TIMEOUT_MS = 20000;
-/** Joining a voice channel is noticed by asking again. */
-const AWAY_MS = 4000;
+/** A page where nothing happens for this long asks less often. */
+const QUIET_MS = 600000;
+const REST_MS = 30000;
 
 /** Guess the Song in a Discord voice channel: waits for changes and sends one action at a time. */
 export function createVoiceGame(
@@ -48,7 +49,8 @@ export function createVoiceGame(
   };
   let loop: AbortController | null = null,
     alive = true,
-    received = 0;
+    received = 0,
+    active = now();
   const listeners = new Set<(view: VoiceGameView) => void>();
   const publish = (changes: Partial<VoiceGameView>) => {
     if (!alive) return;
@@ -68,7 +70,8 @@ export function createVoiceGame(
     };
     if (!response.ok)
       throw Object.assign(new Error(data.error ?? 'The game is not answering. Trying again.'), {
-        refused: response.status < 500 && response.status !== 429,
+        refused: response.status < 500,
+        busy: response.status === 429,
       });
     return data;
   };
@@ -81,7 +84,14 @@ export function createVoiceGame(
     // An action can answer before a read that was sent earlier.
     if (view.state && state.serverTime < view.state.serverTime) return true;
     received = now();
-    publish({ signedIn: true, state, offline: false });
+    const old = view.state,
+      moved =
+        old?.game?.id !== state.game?.id ||
+        old?.game?.round !== state.game?.round ||
+        old?.game?.phase !== state.game?.phase;
+    if (old?.version !== state.version) active = received;
+    // What was wrong in the last round is not news in this one.
+    publish({ signedIn: true, state, offline: false, ...(moved ? { error: '' } : {}) });
     return true;
   };
   const run = async () => {
@@ -101,10 +111,10 @@ export function createVoiceGame(
         failures = 0;
         // Signing in loads the page again, so there is nothing to wait for.
         if (!accept(data)) break;
-        if (!view.state?.place) await wait(AWAY_MS, mine.signal);
         // A busy bot answers at once instead of holding the request.
-        else if (view.state.version === known && now() - asked < 1000)
-          await wait(1000, mine.signal);
+        if (view.state?.version === known && now() - asked < 1000) await wait(1000, mine.signal);
+        // A forgotten page must not ask all night.
+        else if (now() - active > QUIET_MS) await wait(REST_MS, mine.signal);
       } catch {
         if (mine.signal.aborted) return;
         publish({ offline: true });
@@ -127,8 +137,36 @@ export function createVoiceGame(
     start: () => void run(),
     /** The page was hidden or shown. A hidden page asks for nothing. */
     visibility() {
-      if (visible()) void run();
-      else pause();
+      if (visible()) {
+        active = now();
+        void run();
+      } else pause();
+    },
+    /** Somebody is using the page after a long quiet time. */
+    awake() {
+      const rested = now() - active > QUIET_MS;
+      active = now();
+      if (!rested || view.signedIn !== true) return;
+      pause();
+      void run();
+    },
+    async signOut() {
+      if (view.busy) return;
+      publish({ busy: true, error: '' });
+      try {
+        const response = await request('/api/admin/session', {
+          method: 'DELETE',
+          headers: browserHeaders(),
+          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+        });
+        if (!response.ok) throw new Error('Sign-out failed.');
+        pause();
+        publish({ signedIn: false, state: null, offline: false });
+      } catch {
+        publish({ error: 'You could not be signed out. Try again.' });
+      } finally {
+        publish({ busy: false });
+      }
     },
     async act(action: 'start' | 'answer' | 'stop', fields: Record<string, unknown>) {
       if (view.busy || !alive) return false;
@@ -137,8 +175,14 @@ export function createVoiceGame(
         accept(await send({ action, ...fields }, lifetime.signal));
         return true;
       } catch (error) {
-        const { refused, message } = error as Error & { refused?: boolean };
-        publish({ error: refused ? message : 'The bot did not answer. Try again.' });
+        const { refused, busy, message } = error as Error & { refused?: boolean; busy?: boolean };
+        publish({
+          error: busy
+            ? 'That was too fast. Wait a moment and try again.'
+            : refused
+              ? message
+              : 'The bot did not answer. Try again.',
+        });
         return false;
       } finally {
         publish({ busy: false });
