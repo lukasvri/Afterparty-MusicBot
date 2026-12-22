@@ -101,7 +101,7 @@ export class Commands {
         (tracks) => ({ tracks }),
         (error) => ({ error }),
       );
-    this.pendingAdds++;
+    e.addsOnTheirWay = ++this.pendingAdds;
     const result = this.enqueueTail
       .catch(() => {})
       .then(async () => {
@@ -165,7 +165,7 @@ export class Commands {
       return await result;
     } finally {
       if (startup) e.off('state', abortStopped);
-      this.pendingAdds--;
+      e.addsOnTheirWay = --this.pendingAdds;
     }
   }
   /** Stops the music at a moment that also holds when the bot restarts before it. */

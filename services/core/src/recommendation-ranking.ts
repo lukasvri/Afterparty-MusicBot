@@ -1,5 +1,12 @@
 import { normalized, type CatalogSong } from './matching.ts';
-import { isRadioTitle, radioArtist, radioDiscoveryGenre, radioGenre, radioTitle } from './radio.ts';
+import {
+  isRadioTitle,
+  leadArtist,
+  radioArtist,
+  radioDiscoveryGenre,
+  radioGenre,
+  radioTitle,
+} from './radio.ts';
 import type { PublicTrack, Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 
@@ -79,17 +86,18 @@ export function createRecommendationRanking(
   recent: readonly PublicTrack[],
   favorites: readonly string[] = [],
   recordings: readonly FavoriteRecording[] = [],
+  skipped: readonly PublicTrack[] = [],
 ) {
   // Ranking compares the same few names many times over.
   const names = new Map<string, string>();
   const artistName = (artist: string) => {
     let name = names.get(artist);
-    if (name === undefined) names.set(artist, (name = normalized(artist)));
+    if (name === undefined) names.set(artist, (name = leadArtist(artist)));
     return name;
   };
-  const seedArtist = normalized(radioArtist(seed)),
+  const seedArtist = leadArtist(radioArtist(seed)),
     genre = radioDiscoveryGenre(seed);
-  const artists = recent.slice(-5).map((track) => normalized(radioArtist(track)));
+  const artists = recent.slice(-5).map((track) => leadArtist(radioArtist(track)));
   const counts = new Map<string, number>();
   for (const artist of artists) counts.set(artist, (counts.get(artist) ?? 0) + 1);
   // A five-song cooldown alone can cycle the provider's first six artists
@@ -98,7 +106,7 @@ export function createRecommendationRanking(
   // bounded local preference, never an admission gate or another lookup.
   const exposure = new Map<string, number>();
   for (const track of recent.slice(-20)) {
-    const artist = normalized(radioArtist(track));
+    const artist = leadArtist(radioArtist(track));
     exposure.set(artist, (exposure.get(artist) ?? 0) + 1);
   }
   const preferred = new Set(
@@ -143,7 +151,15 @@ export function createRecommendationRanking(
       Number(Boolean(name) && artists.at(-2) === name)
     );
   };
+  const skips = new Map<string, number>();
+  for (const track of skipped) {
+    const artist = leadArtist(radioArtist(track));
+    if (artist) skips.set(artist, (skips.get(artist) ?? 0) + 1);
+  }
+  // One skip can be about the song. From the second on it is about the artist.
+  const disliked = (artist: string) => Math.max(0, (skips.get(artistName(artist)) ?? 0) - 1);
   const compareArtists = (a: string, b: string) =>
+    disliked(a) - disliked(b) ||
     diversity(a) - diversity(b) ||
     cooldown(a) - cooldown(b) ||
     (exposure.get(artistName(a)) ?? 0) - (exposure.get(artistName(b)) ?? 0);
@@ -176,7 +192,7 @@ export function createRecommendationRanking(
       const quality = (item: Candidate) =>
         (item.themeMatch ? 4 : 0) +
         (item.related ? 2 : 0) +
-        (genre && radioGenre(item.track) === genre ? 1 : 0);
+        (genre && radioGenre(item.track) === genre && !cooldown(radioArtist(item.track)) ? 1 : 0);
       const official = (track: Track) =>
         /\b(official audio|official music video|provided to youtube)\b/i.test(track.title) ||
         /Topic$|VEVO$/i.test(track.artist);

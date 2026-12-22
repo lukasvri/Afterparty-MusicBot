@@ -1328,9 +1328,27 @@ export class Providers {
       : [];
   }
   /** Related-song discovery shared by Discord radio and website rooms. */
+  /**
+   * The mixes of the first songs in the chosen song's own mix. One hop and never further,
+   * and at most one new lookup for each pick.
+   */
+  private async widerMix(seed: Track, eligible: (entry: Track) => boolean): Promise<Track[]> {
+    const mix = (id: string) =>
+      this.store.get<{ entries: Track[] } | null>('radio-mix:v1:' + id, null);
+    const skips = this.store.get<Record<string, number>>('radio-skips', {});
+    for (const entry of (mix(seed.id)?.entries ?? [])
+      .filter((item) => !skips[item.id])
+      .slice(0, 5)) {
+      const known = Boolean(mix(entry.id)),
+        found = await this.youtubeMix(entry, eligible);
+      if (found.length || !known) return found;
+    }
+    return [];
+  }
   radioCatalog(): RadioCatalog {
     return {
       mix: (original, eligible) => this.youtubeMix(original, eligible),
+      widerMix: (original, eligible) => this.widerMix(original, eligible),
       similar: (original, alreadyKnown) => this.recommendations.similar(original, alreadyKnown),
       topTracks: (original) => this.recommendations.topTracks(original),
       match: (song) => this.matchSong(song, 'radio'),
@@ -1350,6 +1368,7 @@ export class Providers {
           search: (query) => this.search(query, 10, false),
           relatedPerformers: (names) => this.recommendations.relatedPerformers(names),
           verifyContent: this.verifyRadioContent,
+          barren: this.barrenPerformers,
         }),
     };
   }
@@ -1449,6 +1468,8 @@ export class Providers {
   }
   // Catalog songs without an acceptable upload, cleared when it grows large.
   private readonly unplayableSongs = new Set<string>();
+  // Performers whose searches gave no whole set, tried again after everybody else.
+  private readonly barrenPerformers = new Set<string>();
   // Catalog songs whose last lookup failed, oldest failure first.
   private readonly deferredSongs = new Set<string>();
   rememberRadioTrack(track: Track) {
@@ -1494,6 +1515,10 @@ export class Providers {
       seed,
       recent,
       excluded: banned,
+      skipped: this.store
+        .get<{ track: RadioTrack; at: number }[]>('radio-skipped-tracks', [])
+        .filter((item) => Date.now() - item.at < 86400000)
+        .map((item) => item.track),
       requireEmbeddable: Boolean(seed.concert),
       search: (query) =>
         soundcloud

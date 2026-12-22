@@ -32,6 +32,11 @@ export function canPlayRadioTrack(seed: Track, track: Track) {
 export function radioStyleCompatible(seed: RadioTrack, track: RadioTrack) {
   const genre = radioGenre(seed),
     candidate = radioGenre(track);
+  // A song with several labels fits when one of them is shared.
+  const labels = (value: RadioTrack) =>
+    (value.genres ?? []).map((label) => radioGenre({ ...value, title: '', genres: [label] }));
+  const own = new Set([genre, ...labels(seed)]);
+  if ([candidate, ...labels(track)].some((label) => label && own.has(label))) return true;
   // A broad House label is incomplete, not evidence against a named House
   // subgenre. This only removes a contradiction; radioRelated still requires
   // the same artist, a matching discovery genre or a vetted recording relation.
@@ -41,7 +46,12 @@ export function radioStyleCompatible(seed: RadioTrack, track: RadioTrack) {
     !candidate ||
     genre === candidate ||
     (genre === 'house' && candidate.endsWith(' house')) ||
-    (candidate === 'house' && genre.endsWith(' house'))
+    (candidate === 'house' && genre.endsWith(' house')) ||
+    (genre === 'pop' && candidate.endsWith(' pop')) ||
+    (candidate === 'pop' && genre.endsWith(' pop')) ||
+    // "Electronic" and "Dance" cover most of what follows here, but not these.
+    (genre === 'electronic' && !acoustic.has(candidate)) ||
+    (candidate === 'electronic' && !acoustic.has(genre))
   );
 }
 /** Missing category data is unknown; an explicit non-music category is negative evidence. */
@@ -60,7 +70,7 @@ export function isRadioTitle(title: string) {
   const text = normalize(title);
   return (
     metadataAiGenerated(title, undefined) !== true &&
-    !/\b(reactions?|reacts|interviews?|tutorials?|howto|podcasts?|compilations?|playlist|full album|full set|dj set|live set|concert|hours?|best of|top \d+|karaoke|remake|re\s?creat(?:ion|ed)|bootleg|fanmade|sped up|slowed|lessons?|masterclass|walkthrough|walk through|step by step|sound design|production tips|production lesson|fl studio|ableton|logic pro|garageband|behind the scenes|making of|breakdown|explained|vlogs?|vlogg(?:en|er)?|gameplay|unboxing|documentary|documentaries|studio tour|room tour|music news|album review|song review|track review|pranks?|challenge video|funny moments|memes?|trailer|teaser|shorts)\b/i.test(
+    !/\b(reactions?|reacts|interviews?|tutorials?|howto|podcasts?|compilations?|playlist|full album|full set|dj set|live set|concert|hours?|best of|top \d+|karaoke|remake|re\s?creat(?:ion|ed)|bootleg|fanmade|sped up|slowed|lessons?|masterclass|walkthrough|walk through|step by step|sound design|production tips|production lesson|fl studio|ableton|logic pro|garageband|behind the scenes|making of|breakdown|explained|vlogs?|vlogg(?:en|er)?|gameplay|unboxing|documentary|documentaries|studio tour|room tour|music news|album review|song review|track review|pranks?|challenge video|funny moments|memes?|trailer|teaser|shorts|nightcore|8d audio|bass boosted|mashup|type beat)\b/i.test(
       text,
     ) &&
     // Explicit reconstruction labels describe another recording. Do not
@@ -108,7 +118,9 @@ export function isRadioMusic(track: RadioTrack) {
     Boolean(songIdentity(track))
   );
 }
+const acoustic = new Set(['metal', 'country', 'jazz', 'punk', 'rock', 'reggae']);
 const broadGenres = new Set([
+  'electronic',
   'pop',
   'rock',
   'house',
@@ -155,7 +167,7 @@ export function radioArtist(track: RadioTrack) {
   // A normal Artist - Song title wins over a conflicting uploader, including
   // channels that happen to end in Topic or VEVO.
   const versionSuffix =
-    /^(?:(?:19|20)\d{2}\s+)?(?:re[ -]?master(?:ed)?|radio edit|single edit|original mix|extended(?: mix| version)?|official(?: music)? (?:audio|video)|instrumental(?: version)?|acoustic(?: version)?)(?:\s+(?:version|audio|(?:19|20)\d{2}))?\s*(?:[|[(].*)?$/i.test(
+    /^(?:(?:19|20)\d{2}\s+)?(?:re[ -]?master(?:ed)?|(?:radio|single) edit|(?:original|club|vip|festival|dub|radio) (?:mix|edit|version)|extended(?: mix| version)?|official(?: music)? (?:audio|video)|instrumental(?: version)?|acoustic(?: version)?)(?:\s+(?:version|audio|(?:19|20)\d{2}))?\s*(?:[|[(].*)?$/i.test(
       suffix,
     );
   const artist =
@@ -233,11 +245,14 @@ export function radioGenre(track: RadioTrack) {
     'disco',
     'punk',
     'rnb',
+    'electronic',
   ];
   const labelText = (value: string) =>
     normalize(value.replace(/\br\s*&\s*b\b/gi, 'rnb'))
       .replace(/\bdrum bass\b|\bdnb\b/g, 'drum and bass')
-      .replace(/\blofi\b/g, 'lo fi');
+      .replace(/\blofi\b/g, 'lo fi')
+      .replace(/^(?:(?:norsk|norwegian|nordic) )?(?:rap|hip ?hop)(?: hip hop)?$/, 'hip hop')
+      .replace(/^(?:edm|dance|electronica|electronic dance)(?: music)?$/, 'electronic');
   const detected = labels.flatMap((label) => {
     const content = label
       .trim()
@@ -319,16 +334,16 @@ function songTitleIdentity(rawTitle: string) {
       // Different uploads and remasters are still the same radio song. Keep
       // radioTitle intact for catalog searches and recording-version checks.
       .replace(
-        /\s+[-\u2013\u2014]\s+[^|]*\b(?:remix|remaster(?:ed)?|radio edit|extended|instrumental|acoustic)\b.*$/i,
+        /\s+[-\u2013\u2014]\s+[^|]*\b(?:remix|remaster(?:ed)?|radio edit|extended|instrumental|acoustic|(?:club|vip|festival|dub|radio|original) (?:mix|edit|version))\b.*$/i,
         '',
       )
       .replace(/\s+DJ\s+[^|]+?\s+Remix\b.*$/i, '')
       .replace(
-        /\b(?:(?:19|20)\d{2}\s+)?(?:re[ -]?master(?:ed)?|radio edit|single edit|album version|original mix|extended(?: mix| version)?|remix|instrumental|acoustic)(?:\s+(?:version|audio))?(?:\s+(?:19|20)\d{2})?\b/gi,
+        /\s+(?:club|vip|festival) (?:mix|edit)\s*$|\b(?:(?:19|20)\d{2}\s+)?(?:re[ -]?master(?:ed)?|radio edit|single edit|album version|original mix|extended(?: mix| version)?|remix|instrumental|acoustic)(?:\s+(?:version|audio))?(?:\s+(?:19|20)\d{2})?\b/gi,
         '',
       )
       .replace(
-        /\b(?:official(?: music)? (?:video|audio)|official lyric(?:s)? video|lyric(?:s)? video|official visualizer)\b|\s+(?:official|audio|lyrics?|visualizer|hd|hq|4k)\s*$/gi,
+        /\b(?:official(?: music)? (?:video|audio)|official lyric(?:s)? video|lyric(?:s)? video|official visualizer|offisiell (?:musikk)?video|musikkvideo)\b|\s+(?:official|audio|lyrics?|visualizer|hd|hq|4k)\s*$/gi,
         '',
       ),
   );
@@ -342,8 +357,8 @@ function songTitleIdentity(rawTitle: string) {
   );
 }
 // Catalogs name the lead artist; uploads often credit every artist ("Kygo & Imagine Dragons").
-const leadArtist = (artist: string) =>
-  normalize(artist.split(/\s*(?:,|&|\+|\bx\b|\band\b|\bwith\b|\bvs\.?|\bfeat\.?|\bft\.?)\s+/i)[0]);
+const artistCredit = /\s*(?:,|&|\+|\bx\b|\band\b|\bwith\b|\bvs\.?|\bfeat\.?|\bft\.?)\s+/i;
+export const leadArtist = (artist: string) => normalize(artist.split(artistCredit)[0]);
 function artistIdentity(track: RadioTrack) {
   const artist = radioArtist(track);
   return {
@@ -372,6 +387,8 @@ function recordingIdentity(track: RadioTrack) {
   return {
     song: songTitleIdentity(title),
     ...artistIdentity(track),
+    // The same artists in another order are the same credit.
+    credits: radioArtist(track).split(artistCredit).map(normalize).filter(Boolean).sort(),
     title: normalize(title),
     variant:
       /\b(?:remix|instrumental|acoustic|remaster(?:ed)?|radio edit|extended)(?:\s+(?:version|mix|\d{4}))*\s*$/i.test(
@@ -390,6 +407,7 @@ function duplicateRecording(
     a.artist &&
     b.artist &&
     !sameArtistIdentity(a, b) &&
+    !(a.credits.length > 1 && a.credits.join('|') === b.credits.join('|')) &&
     repeatArtist(a.artist) !== repeatArtist(b.artist)
   )
     return false;

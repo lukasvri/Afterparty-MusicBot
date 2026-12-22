@@ -53,6 +53,8 @@ const RECOVERED_AFTER_SECONDS = 120;
 const NETWORK_POLL_MS = 5000;
 const NETWORK_WAIT_MS = 600000;
 const START_RETRIES = 3;
+/** Lookups for one song. The waits between them add up to about twenty minutes. */
+const RADIO_ATTEMPTS = 8;
 export class Engine extends EventEmitter {
   diagnostics = new AudioDiagnostics();
   recoveryEntry = '';
@@ -98,6 +100,11 @@ export class Engine extends EventEmitter {
   radioAttempts = 0;
   radioRetryAt = 0;
   radioGeneration = 0;
+  /** The music stopped only because radio had no song ready. The next pick starts by itself. */
+  radioWaiting = false;
+  /** Radio picks in a row that never gave sound. */
+  private brokenPicks = 0;
+  private brokenPickRetryAt = 0;
   radioSeed: Track | null;
   /** Tells an outage from a broken song. Production checks the music source itself. */
   online: () => Promise<boolean> = async () => true;
@@ -186,6 +193,7 @@ export class Engine extends EventEmitter {
       this.lastEntry = track.entryId;
       // Sound is out, so an earlier failure no longer describes the player.
       this.lastError = '';
+      this.brokenPicks = 0;
       // The same entry can start again after a lost voice connection.
       if (this.historyEntries.at(-1)?.entryId !== track.entryId) this.historyEntries.push(track);
       this.historyEntries = this.historyEntries.slice(-50);
@@ -205,11 +213,11 @@ export class Engine extends EventEmitter {
     // Discovery needs no audible frames. Use source startup/buffering time to
     // fill the queue too; decoding and the transition remain mixer-owned.
     if (
-      this.current &&
+      (this.current || this.radioWaiting) &&
       this.connected &&
       !this.paused &&
       !this.waitingForNetwork &&
-      !(this.listOnItsWay && this.current.duration - position > 45)
+      !(this.listOnItsWay && this.current && this.current.duration - position > 45)
     )
       void this.ensureRadio();
     this.emit('clock');
@@ -378,6 +386,8 @@ export class Engine extends EventEmitter {
   lastMissing = 0;
   /** The rest of a playing list is still being matched. Radio only helps when it comes too late. */
   listOnItsWay = false;
+  /** Songs somebody asked for that are still being found. Radio does not start music before them. */
+  addsOnTheirWay = 0;
   enqueue(tracks: Track[], next = false, immediate = false, primeStartupSource?: () => void) {
     if (!tracks.length) throw new UserError('No songs found.');
     const key = (t: Track) => JSON.stringify([t.concert === true, t.id]);
@@ -465,7 +475,7 @@ export class Engine extends EventEmitter {
   /** Select one track early; decoding still starts near the end of the current song. */
   ensureRadio(): Promise<void> {
     if (this.radioTask) return this.radioTask;
-    const seed = this.current;
+    const seed = this.current ?? (this.radioWaiting ? this.radioSeed : null);
     if (
       !seed ||
       !this.connected ||
@@ -473,7 +483,8 @@ export class Engine extends EventEmitter {
       this.loop ||
       this.loopQueue ||
       seed.live ||
-      this.queue.length
+      this.queue.length ||
+      (!this.current && this.addsOnTheirWay)
     )
       return Promise.resolve();
     if (this.radioAttempt !== seed.entryId) {
@@ -483,7 +494,11 @@ export class Engine extends EventEmitter {
       this.radioError = '';
     }
     // Retry transient failures without issuing an unbounded lookup every clock tick.
-    if (this.radioAttempts >= 3 || Date.now() < this.radioRetryAt) return Promise.resolve();
+    if (
+      this.radioAttempts >= RADIO_ATTEMPTS ||
+      Date.now() < Math.max(this.radioRetryAt, this.current ? 0 : this.brokenPickRetryAt)
+    )
+      return Promise.resolve();
     this.radioAttempts++;
     const original = this.anchorRadio(seed);
     this.persist();
@@ -492,7 +507,8 @@ export class Engine extends EventEmitter {
     const valid = () =>
       generation === this.generation &&
       radioGeneration === this.radioGeneration &&
-      this.current?.entryId === seed.entryId &&
+      (this.current ?? (this.radioWaiting && !this.addsOnTheirWay ? this.radioSeed : null))
+        ?.entryId === seed.entryId &&
       this.connected &&
       this.settings.radio &&
       !this.loop &&
@@ -520,20 +536,29 @@ export class Engine extends EventEmitter {
           this.mixer?.invalidateNext();
           this.persist();
           this.changed();
+          if (!this.current) void this.startNext();
         } else {
           this.radioError = 'Radio found no new songs. Try another song.';
-          this.radioRetryAt = Date.now() + 15000;
+          this.radioRetryAt = Date.now() + this.radioRetryDelay();
         }
       } catch {
         if (valid()) {
           this.radioError = 'Radio could not find the next song. Try /play.';
-          this.radioRetryAt = Date.now() + 15000;
+          this.radioRetryAt = Date.now() + this.radioRetryDelay();
         }
       }
     })().finally(() => {
       this.radioTask = null;
     });
     return this.radioTask;
+  }
+  /** Two quick tries, then ever longer waits: an outage passes, a long set leaves time. */
+  private radioRetryDelay() {
+    return this.radioAttempts < 3 ? 15000 : Math.min(300000, 60000 * 2 ** (this.radioAttempts - 3));
+  }
+  private waitForRadio() {
+    this.radioWaiting = Boolean(this.radioSeed && this.settings.radio && this.connected);
+    if (this.radioRetryAt === Infinity) this.radioRetryAt = 0;
   }
   private plannedNext = '';
   private nextEntry(from: Track) {
@@ -653,7 +678,9 @@ export class Engine extends EventEmitter {
     this.persist();
     this.checkpoint();
     this.changed();
+    if (dropped?.radio) this.skipBrokenPick(dropped);
     if (this.queue.length) void this.startNext(this.paused);
+    else this.waitForRadio();
   }
   async startTrack(
     track: Track,
@@ -674,7 +701,9 @@ export class Engine extends EventEmitter {
     this.abort = new AbortController();
     const signal = this.abort.signal;
     this.current = track;
+    this.radioWaiting = false;
     this.anchorRadio(track);
+    if (!track.radio) this.dropUnsafeRadio(this.radioSeed);
     this.segments = [];
     this.loading = true;
     this.loadingOffset = offset;
@@ -753,10 +782,17 @@ export class Engine extends EventEmitter {
     const next = this.queue.shift();
     if (!next) {
       this.stop(false);
+      this.waitForRadio();
       return;
     }
     this.restoringEntry = null;
     await this.startTrack(next, next.offset ?? 0, paused);
+  }
+  /** A pick without sound says nothing about taste, and a source that refuses everything needs rest. */
+  private skipBrokenPick(track: Track) {
+    this.rejectRadio([track], false);
+    if (++this.brokenPicks > 1)
+      this.brokenPickRetryAt = Date.now() + Math.min(300000, 15000 * 2 ** (this.brokenPicks - 2));
   }
   private dropUnsafeRadio(seed: Track | null) {
     if (!this.queue.some((track) => track.radio)) return;
@@ -795,7 +831,7 @@ export class Engine extends EventEmitter {
       ).length > 0
     );
   }
-  rejectRadio(tracks: Track[]) {
+  rejectRadio(tracks: Track[], disliked = true) {
     const rejected = tracks.filter((track) => track.radio);
     if (!rejected.length) return;
     const now = Date.now();
@@ -810,17 +846,19 @@ export class Engine extends EventEmitter {
           .slice(0, 200),
       ),
     );
-    const songs = this.store.get<{ track: RadioTrack; at: number }[]>('radio-skipped-tracks', []);
-    this.store.set(
-      'radio-skipped-tracks',
-      [
-        ...songs.filter((entry) => now - entry.at < 7 * 86400000),
-        ...rejected.map((track) => ({
-          track: { ...publicTrack(track)!, ...(track.catalog ? { catalog: track.catalog } : {}) },
-          at: now,
-        })),
-      ].slice(-200),
-    );
+    if (disliked) {
+      const songs = this.store.get<{ track: RadioTrack; at: number }[]>('radio-skipped-tracks', []);
+      this.store.set(
+        'radio-skipped-tracks',
+        [
+          ...songs.filter((entry) => now - entry.at < 7 * 86400000),
+          ...rejected.map((track) => ({
+            track: { ...publicTrack(track)!, ...(track.catalog ? { catalog: track.catalog } : {}) },
+            at: now,
+          })),
+        ].slice(-200),
+      );
+    }
     this.radioGeneration++;
     this.radioAttempts = 0;
     this.radioRetryAt = 0;
@@ -863,7 +901,12 @@ export class Engine extends EventEmitter {
       });
     this.dropUnsafeRadio(this.radioSeed ?? this.current);
     const generation = this.generation;
-    if (!this.queue.length) await this.ensureRadio();
+    if (!this.queue.length) {
+      // The song is over: one more try, whatever the earlier ones gave.
+      this.radioRetryAt = 0;
+      this.radioAttempts = Math.min(this.radioAttempts, RADIO_ATTEMPTS - 1);
+      await this.ensureRadio();
+    }
     if (generation !== this.generation || !this.connected) return;
     await this.startNext(this.paused);
   }
@@ -941,7 +984,10 @@ export class Engine extends EventEmitter {
           prefetched ? 'skip' : 'startup',
           buffered,
         );
-      else this.changed();
+      else {
+        this.waitForRadio();
+        this.changed();
+      }
     } catch (error) {
       buffered?.decoder.stop();
       throw error;
@@ -1010,6 +1056,7 @@ export class Engine extends EventEmitter {
     this.autoPaused = false;
     this.lastEntry = '';
     this.waitingForNetwork = false;
+    this.radioWaiting = false;
     if (clear) {
       this.suspension = null;
       this.restoringEntry = null;

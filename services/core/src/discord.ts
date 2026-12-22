@@ -383,6 +383,8 @@ export class DiscordBot {
   /** Pauses for an empty channel and leaves only if nobody comes back within a minute. */
   private waitForListener(guild: Guild) {
     if (this.emptyChannel) return;
+    // Radio must not start music for nobody.
+    this.engine.radioWaiting = false;
     if (this.engine.current && !this.engine.paused) {
       this.engine.pause(true);
       void this.playerMessage.tell(

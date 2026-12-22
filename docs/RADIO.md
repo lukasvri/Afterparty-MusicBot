@@ -26,8 +26,10 @@ unavailable recordings from one artist from hiding a later usable candidate.
 Final ranking first retains genre/relationship quality, then considers artist
 frequency in the last five tracks and a short preference against the immediately
 previous artists. A known matching specific genre or named station recording ranks
-ahead of a catalog-related recording whose style is unknown. A cooldown is a
-preference: the only eligible result can still play. Comparable candidates may
+ahead of a catalog-related recording whose style is unknown, unless that artist was
+heard in the last two songs. Collaborations count for their lead artist. From the second
+song by an artist that listeners skipped within 24 hours, that artist sorts after the
+others. All of these are preferences: the only eligible result can still play. Comparable candidates may
 prefer a stored favorite and an official upload, with stable provider order as
 the final tie-breaker. No audio analysis or cross-server listening profile is
 introduced.
@@ -121,7 +123,7 @@ scripts or scans unrelated recommendations for AI words. A preferred music
 video is a separate upload and must pass its own check.
 
 The shared selector checks at most four ranked uploads. A disclosed or
-uncheckable upload is skipped, with already checked audio retained if its
+uncheckable upload is skipped and sorts after the others in later picks, with already checked audio retained if its
 preferred video fails. Public requests have a five-second total deadline,
 a 4 MiB body limit, two active requests and at most sixteen pending IDs.
 Concurrent lookups for one ID share work. A bounded 256-ID process cache keeps
@@ -167,7 +169,13 @@ at a time. Every upload still passes the same content, style, history and visibi
 checks. When at least four pass, the pick needs no Deezer lookups or discovery
 searches. It may still look up the original song's genre and the chosen song's
 music video, so a pick uses at most two searches.
-Themed stations, SoundCloud songs and whole sets do not use the mix.
+Themed stations, SoundCloud songs and whole sets do not use the mix. A YouTube song
+without a known artist or genre can still use its own mix, but no text searches.
+
+When nothing is left, or only songs by the artist that just played, Core reads the mix
+of one of the first songs in the original mix. That is one hop from the chosen song and
+never further, with at most one new lookup for each pick and the same checks. The chosen
+song remains the anchor.
 
 Without enough mix songs, Deezer's public catalog supplies the song relationships. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 
@@ -239,6 +247,7 @@ Older browser rooms can recover the last explicitly marked manual song from hist
 ## Similarity evidence
 
 - A specific genre such as electro house or progressive house can support recommendations across artists. Conflicting explicit styles are rejected.
+- Songs with several genre labels fit when one label is shared. Pop fits its named subgenres. Labels such as EDM, Dance and Electronic only conflict with metal, country, jazz, punk, rock and reggae.
 - Broad pop/rock tags alone do not establish that another artist belongs in the station. A named-artist seed explicitly tagged House can also discover other named artists explicitly tagged House. Conflicting subgenres and all content/recording checks still apply. The existing two-search budget covers genre discovery and an artist fallback; the original station anchor remains fixed.
 - Browser rooms can refine a missing or broad House genre from another upload of the same recording. Artist, song identity, version labels and duration must agree. A tutorial, cover, conflicting style or alternate instrumental cannot supply that metadata. The accepted recommendation retains private proof tied to the original video ID, so reloading or advancing a prepared queue does not discard the learned relationship. That proof is removed from public snapshots.
 - Core can use Deezer's artist radio for the original song's artist. It is provider evidence, not a measured audio similarity guarantee. Matched playback videos still pass content, style, history and visibility checks.
@@ -288,3 +297,14 @@ These exclusions apply to new automatic choices. Manual requests, explicit unski
 The radio suites cover original-seed drift, broad-pop mismatch, instructional candidates, category loss on provider fallback, alternate recordings, private catalog identity after restart, weak and unsafe Last.fm matches, uploader ambiguity, learned genre persistence, current and historical duplicates, skip/remove/undo, explicit replay and exact checkpoint recovery. The D1 suite exercises the actual website fallback and refresh of older search metadata. Existing stale-revision, late-result, manual-queue, voice isolation and real FFmpeg suites remain part of `npm run check:all`. Check the current PR and CI runs for the result on a specific commit; older test counts are not evidence of current deployment.
 
 Ordinary CI uses controlled metadata, providers, databases and audio. Separately, [public real-catalog checks](RADIO_REAL_CATALOG.md) record dated anonymous provider probes, actual short decoding results and real-name policy regressions. Those checks do not certify sustained provider availability, musical taste or audible Discord quality. Follow [operations](../services/core/PUBLIC_RELEASE.md) to update both Core and the website together, then verify the intended station on the deployment host before release.
+
+## When no song is ready
+
+Discord radio looks for the next song early. A failed or empty lookup is retried after 15
+seconds twice, then after 1, 2, 4 and at most 5 minutes, with at most eight lookups for one
+song and one more when it ends. If the music stops because nothing was ready, for example
+after two quick skips, the next pick starts by itself. It does not start after Stop, in an
+empty channel, or while a requested song is being found. A pick that never gives sound is
+excluded without counting as a skip of its artist. Repeated broken picks wait from 15
+seconds up to 5 minutes, so a music source that refuses everything is not asked in a loop.
+A new manual song removes waiting picks that belong to the previous one.
