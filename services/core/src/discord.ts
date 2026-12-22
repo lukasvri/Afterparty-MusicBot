@@ -64,6 +64,8 @@ function adapterUnavailable({ state }: VoiceConnection) {
 const VOICE_REJOIN_MS = 2000;
 /** Long enough to switch device or come back after a slip, short enough to free the channel. */
 const EMPTY_CHANNEL_MS = 60000;
+/** Discord confirms that the bot left within moments. A later report means somebody removed it. */
+const OWN_LEAVE_MS = 10000;
 /** How long after a gateway outage Discord may still report that it removed the bot. */
 const GATEWAY_OUTAGE_MS = 120000;
 /** About five minutes, for a router restart or a short provider outage. */
@@ -75,7 +77,8 @@ export class DiscordBot {
   roomCode: string;
   stateListener: (() => void) | null = null;
   private failureListener: ((track: Track | null) => void) | null = null;
-  private emptyChannel: { timer: ReturnType<typeof setTimeout>; paused: boolean } | null = null;
+  private emptyChannel: ReturnType<typeof setTimeout> | null = null;
+  private leftAt = -Infinity;
   joining = false;
   private returning: AbortController | null = null;
   private gatewayLostAt = -Infinity;
@@ -147,6 +150,7 @@ export class DiscordBot {
         if (track && !track.radio)
           void this.playerMessage.tell(
             `⚠️ Skipped **${plain(track.title, 100)}**, because it could not be played.`,
+            'failure',
           );
       }),
     );
@@ -154,9 +158,12 @@ export class DiscordBot {
       'state',
       (this.stateListener = () => {
         if (engine.current?.entryId !== this.voteEntry) {
+          if (this.votes.size) void this.playerMessage.tell('', 'vote');
           this.votes.clear();
           this.voteEntry = engine.current?.entryId ?? '';
         }
+        // Someone started the music again from the website.
+        if (this.emptyChannel && !engine.autoPaused) void this.playerMessage.tell('', 'empty');
         void this.updateMessage();
       }),
     );
@@ -280,7 +287,14 @@ export class DiscordBot {
     this.gatewayLostAt = performance.now();
   }
   voiceState(before: VoiceState, after: VoiceState) {
-    if (after.guild.id !== this.guildId || !this.connection) return;
+    if (after.guild.id !== this.guildId) return;
+    if (after.id === this.client.user?.id && !after.channelId) {
+      // Our own goodbye to the old channel can arrive while the bot joins the next one.
+      const own = this.voiceJoin && performance.now() - this.leftAt < OWN_LEAVE_MS;
+      this.leftAt = -Infinity;
+      if (own) return;
+    }
+    if (!this.connection) return;
     const channelId = this.connection.joinConfig.channelId;
     if (after.id === this.client.user?.id && !after.channelId) {
       // Discord also removes a bot whose network went away, and reports it once the gateway
@@ -299,42 +313,46 @@ export class DiscordBot {
     const channel = channelId ? after.guild.channels.cache.get(channelId) : undefined;
     if (this.testing || !channel?.isVoiceBased()) return;
     if (channel.members.some((m) => !m.user.bot)) this.listenerReturned();
-    else if (this.engine.settings.leaveIfNoListeners) this.waitForListener();
+    else if (this.engine.settings.leaveIfNoListeners) this.waitForListener(after.guild);
   }
   /** Pauses for an empty channel and leaves only if nobody comes back within a minute. */
-  private waitForListener() {
+  private waitForListener(guild: Guild) {
     if (this.emptyChannel) return;
-    const paused = Boolean(this.engine.current) && !this.engine.paused;
-    if (paused) {
-      this.engine.pause();
+    if (this.engine.current && !this.engine.paused) {
+      this.engine.pause(true);
       void this.playerMessage.tell(
         'Paused because the voice channel is empty. The music continues if someone returns within a minute.',
+        'empty',
         EMPTY_CHANNEL_MS,
       );
     }
     const timer = setTimeout(() => {
-      // The pause was ours, so a later restart must not inherit it.
-      if (paused && this.engine.current) {
-        this.engine.paused = false;
-        this.engine.checkpoint();
-      }
-      this.engine.setAside();
-      this.disconnect();
+      // Discord does not report who came back while its gateway was away, so look again.
+      if (this.engine.settings.leaveIfNoListeners && this.alone(guild)) this.leaveEmptyChannel();
+      else this.listenerReturned();
     }, EMPTY_CHANNEL_MS);
     timer.unref();
-    this.emptyChannel = { timer, paused };
+    this.emptyChannel = timer;
+  }
+  private alone(guild: Guild) {
+    const channel = guild.channels.cache.get(this.connection?.joinConfig.channelId ?? '');
+    return !channel?.isVoiceBased() || !channel.members.some((m) => !m.user.bot);
+  }
+  private leaveEmptyChannel() {
+    this.engine.setAside();
+    this.disconnect();
   }
   private listenerReturned() {
-    const waited = this.emptyChannel;
-    if (!waited) return;
+    if (!this.emptyChannel) return;
     this.endEmptyWait();
-    if (waited.paused && this.engine.current && this.engine.paused) this.engine.resume();
+    // Somebody may have paused for real during the wait, for example on the website.
+    if (this.engine.autoPaused) this.engine.resume();
   }
   private endEmptyWait() {
     if (!this.emptyChannel) return;
-    clearTimeout(this.emptyChannel.timer);
-    if (this.emptyChannel.paused) void this.playerMessage.tell('');
+    clearTimeout(this.emptyChannel);
     this.emptyChannel = null;
+    void this.playerMessage.tell('', 'empty');
   }
   async start(token: string) {
     if (this.ownsClient) {
@@ -405,7 +423,7 @@ export class DiscordBot {
     if (!channel?.isVoiceBased())
       throw new UserError('No empty voice channel is available for the test.');
     this.testing = true;
-    const settings = this.engine.settings;
+    const { settings, cleared } = this.engine;
     try {
       this.engine.setSettings({ radio: false, crossfade: 0 });
       await this.join(channel);
@@ -438,6 +456,8 @@ export class DiscordBot {
     } finally {
       this.engine.stop();
       this.disconnect();
+      // The test video must not replace songs somebody stopped by mistake.
+      this.engine.cleared = cleared;
       this.engine.setSettings(settings);
       this.testing = false;
     }
@@ -508,8 +528,6 @@ export class DiscordBot {
   /** Discord or the network ended the connection. Hold the song and try to come back. */
   private loseVoice() {
     const hold = !this.testing && Boolean(this.engine.current);
-    // A pause for an empty channel must not outlive it.
-    if (this.emptyChannel?.paused) this.engine.paused = false;
     if (hold) this.engine.suspend();
     this.disconnect();
     if (hold) void this.returnToVoice();
@@ -618,8 +636,10 @@ export class DiscordBot {
     this.connection = null;
     this.voiceJoin = null;
     this.joining = false;
-    if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed)
+    if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) {
+      this.leftAt = performance.now();
       connection.destroy();
+    }
     this.talking.clear();
     this.engine.ducking = false;
     this.engine.setConnection(false);
@@ -631,8 +651,17 @@ export class DiscordBot {
     const member = await interaction.guild!.members.fetch(interaction.user.id),
       channel = member.voice.channel;
     if (!channel) throw new UserError('Join a voice channel first.');
-    if (this.connection && channel.id !== this.connection.joinConfig.channelId)
-      throw new UserError('You must be in the same voice channel as the bot.');
+    if (this.connection && channel.id !== this.connection.joinConfig.channelId) {
+      if (!this.emptyChannel || !this.alone(interaction.guild!))
+        throw new UserError('You must be in the same voice channel as the bot.');
+      // Everyone moved on. Nobody is left to protect, so the bot may stop or follow.
+      if (ending) return member;
+      if (!join)
+        throw new UserError(
+          'The bot is waiting in an empty voice channel. Use `/play` to bring it to yours.',
+        );
+      this.leaveEmptyChannel();
+    }
     if (join) await this.join(channel);
     else if (!this.connection) {
       if (!this.engine.suspended) throw new UserError('Start playback with /play first.');
@@ -899,9 +928,12 @@ export class DiscordBot {
           await interaction.editReply('A majority voted to skip to the next track.');
           return;
         }
-        if (sub === 'vote')
+        if (sub !== 'status')
           void this.playerMessage.tell(
-            `${this.votes.size} of ${needed} votes to skip this song. Add yours with \`/vote-skip vote\`.`,
+            this.votes.size
+              ? `${this.votes.size} of ${needed} votes to skip this song. Add yours with \`/vote-skip vote\`.`
+              : '',
+            'vote',
           );
         await interaction.editReply(`${this.votes.size}/${needed} votes to skip.`);
         return;

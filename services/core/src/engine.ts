@@ -70,6 +70,8 @@ export class Engine extends EventEmitter {
   loading = false;
   private loadingOffset = 0;
   paused = false;
+  /** The bot paused by itself. Nobody chose it, so it is never saved or carried over. */
+  autoPaused = false;
   epoch = randomUUID();
   sequence = 0;
   historyEntries: Track[] = [];
@@ -277,7 +279,7 @@ export class Engine extends EventEmitter {
         ? {
             track,
             position: clock.position,
-            paused: this.paused,
+            paused: this.paused && !this.autoPaused,
           }
         : null,
     );
@@ -321,7 +323,11 @@ export class Engine extends EventEmitter {
     if (track) {
       this.adoptTrack(track);
       this.checkpoint();
-      this.suspension = { track, position: clock.position, paused: this.paused };
+      this.suspension = {
+        track,
+        position: clock.position,
+        paused: this.paused && !this.autoPaused,
+      };
     }
     this.setConnection(false);
   }
@@ -529,6 +535,7 @@ export class Engine extends EventEmitter {
       if (generation !== this.generation) return;
       if (online) {
         this.diagnostics.note('recovery-exhausted');
+        this.emit('playbackFailure', track);
         await this.skip();
         return;
       }
@@ -622,6 +629,7 @@ export class Engine extends EventEmitter {
     this.loading = true;
     this.loadingOffset = offset;
     this.paused = paused;
+    if (!paused) this.autoPaused = false;
     this.persist();
     this.checkpoint();
     this.changed();
@@ -812,9 +820,10 @@ export class Engine extends EventEmitter {
     if (generation !== this.generation || !this.connected) return;
     await this.startNext(this.paused);
   }
-  pause() {
+  pause(automatic = false) {
     if (!this.current) throw new UserError('No song is playing.');
     this.paused = true;
+    this.autoPaused = automatic;
     this.sink.pause();
     // A crash before the next consumed-position tick must retain explicit pause.
     this.checkpoint();
@@ -824,6 +833,7 @@ export class Engine extends EventEmitter {
     if (!this.connected) throw new UserError('Start the bot in a voice channel first.');
     if (this.current) {
       this.paused = false;
+      this.autoPaused = false;
       this.sink.resume();
       this.checkpoint();
       this.changed();
@@ -895,13 +905,17 @@ export class Engine extends EventEmitter {
   private interrupted(): Recovery | null {
     const { track, position } = this.playbackClock(),
       playing = track ?? this.current;
-    return this.suspension ?? (playing && { track: playing, position, paused: this.paused });
+    return (
+      this.suspension ??
+      (playing && { track: playing, position, paused: this.paused && !this.autoPaused })
+    );
   }
   /** Keeps the interrupted song for a later return, without letting it delay other music. */
   setAside() {
     const held = this.interrupted();
     if (this.queue.some((t) => !t.radio)) {
       if (held && !held.track.radio) this.requeue(held);
+      else this.store.set('recovery', null);
     } else {
       this.rememberCleared();
       this.queue = [];
@@ -930,6 +944,7 @@ export class Engine extends EventEmitter {
     this.segments = [];
     this.loading = false;
     this.paused = false;
+    this.autoPaused = false;
     this.lastEntry = '';
     this.waitingForNetwork = false;
     if (clear) {

@@ -385,8 +385,11 @@ export class PlayerMessage {
   }
   private notice = '';
   private noticeUntil = 0;
-  /** A short public line above the player. An empty text takes the current one away. */
-  tell(text: string, ms = 30000) {
+  private noticeKind = '';
+  /** A short public line above the player. An empty text takes away a line of the same kind. */
+  tell(text: string, kind: 'failure' | 'vote' | 'empty', ms = 30000): Promise<unknown> {
+    if (!text && this.noticeKind !== kind) return Promise.resolve();
+    this.noticeKind = text && kind;
     this.notice = text;
     this.noticeUntil = text ? Date.now() + ms : 0;
     return this.update(true).catch(() => {});
@@ -400,6 +403,7 @@ export class PlayerMessage {
         ? `✓ Added **${plain(song.title, 100) || 'Untitled track'}**${place ? ` · number ${place} in the queue` : ''}.`
         : `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
     this.noticeUntil = Date.now() + 15000;
+    this.noticeKind = '';
     await this.update(true, true);
   }
   update(force = false, bringToBottom = false): Promise<void> {

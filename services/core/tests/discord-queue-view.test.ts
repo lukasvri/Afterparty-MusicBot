@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as settle } from 'node:timers/promises';
-import { Collection } from 'discord.js';
+import { ChannelType, Collection } from 'discord.js';
 import { DiscordBot } from '../src/discord.ts';
 import { Commands } from '../src/commands.ts';
 import { Engine } from '../src/engine.ts';
@@ -274,7 +274,13 @@ function card(engine: Engine) {
     messages: { fetch: async (id: unknown) => (typeof id === 'string' ? null : []) },
     send: async (payload: (typeof posts)[number]) => {
       posts.push(payload);
-      return { id: 'new', author: { id: 'bot' }, webhookId: null, delete: async () => {} };
+      return {
+        id: 'new',
+        author: { id: 'bot' },
+        webhookId: null,
+        delete: async () => {},
+        edit: async (next: (typeof posts)[number]) => void posts.push(next),
+      };
     },
   };
   const bot = {
@@ -489,6 +495,14 @@ test('a vote to skip is visible to everyone who can add theirs', async () => {
     assert.deepEqual(lines, []);
     assert.equal(await slash(bot, 'vote-skip', 'vote'), '1/2 votes to skip.');
     assert.match(lines[0], /1 of 2 votes/);
+    await slash(bot, 'vote-skip', 'undo');
+    assert.equal(lines.at(-1), '', 'the withdrawn vote is no longer shown');
+    t.engine.changed();
+    await slash(bot, 'vote-skip', 'vote');
+    t.engine.current = song(8);
+    t.engine.changed();
+    assert.equal(lines.at(-1), '', 'the next song starts without old votes');
+    assert.equal(lines.length, 4);
   } finally {
     t.close();
   }
@@ -509,6 +523,64 @@ test('skip and cleanup say what actually happened', async () => {
     assert.match(await slash(bot, 'cleanup', 'duplicates'), /Nothing to clean up/);
     t.engine.queue = [];
     assert.equal(await slash(bot, 'skip'), 'Skipped.');
+  } finally {
+    t.close();
+  }
+});
+
+test('taking away one kind of line leaves the others alone', async () => {
+  const t = fixture(1);
+  try {
+    const c = card(t.engine),
+      shown = () => c.posts.at(-1)!.content;
+    await c.player.update(true, true);
+    await c.player.tell('Broken song', 'failure');
+    await c.player.tell('', 'vote');
+    assert.equal(shown(), 'Broken song');
+    await c.player.tell('', 'failure');
+    assert.equal(shown(), '');
+    await c.player.tell('1 of 2 votes', 'vote');
+    await c.player.confirmQueue(1, false);
+    await c.player.tell('', 'vote');
+    assert.match(shown(), /Added 1 track/);
+  } finally {
+    t.close();
+  }
+});
+
+test('the voice test gives a stopped queue back untouched', async () => {
+  const t = fixture(2);
+  try {
+    t.engine.stop();
+    t.engine.connected = false;
+    const channel = {
+      type: ChannelType.GuildVoice,
+      isVoiceBased: () => true,
+      members: new Collection(),
+      permissionsFor: () => ({ has: () => true }),
+    };
+    Object.assign(t.bot, {
+      connection: null,
+      talking: new Set(),
+      join: async () => {},
+      client: {
+        guilds: {
+          fetch: async () => ({
+            members: { me: {} },
+            channels: { fetch: async () => new Collection([['voice', channel]]) },
+          }),
+        },
+      },
+    });
+    t.bot.commands.add = async () => {
+      t.engine.enqueue([song(9)]);
+      throw new Error('The test audio stopped.');
+    };
+    await assert.rejects(t.bot.diagnostic(), /test audio stopped/);
+    assert.deepEqual(
+      t.engine.cleared.map((s) => s.title),
+      ['Song 1', 'Song 2'],
+    );
   } finally {
     t.close();
   }

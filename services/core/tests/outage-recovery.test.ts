@@ -619,7 +619,7 @@ test('a song somebody paused stays paused when a listener returns', async (t) =>
   people(f, 0);
   people(f, 1);
   assert.equal(f.engine.paused, true);
-  assert.deepEqual(lines, []);
+  assert.deepEqual(lines.filter(Boolean), [], 'nothing is announced');
 });
 
 test('the bot leaves an empty channel after a minute and keeps the song where it stopped', async (t) => {
@@ -721,4 +721,135 @@ test('a dropped song is reported with its own name', async (t) => {
   };
   await f.engine.startTrack(song(7));
   assert.deepEqual(dropped, ['queued-7']);
+});
+
+const savedPause = (f: { store: Store }) =>
+  f.store.get<{ paused: boolean } | null>('recovery', null)?.paused;
+
+for (const [ending, end] of [
+  ['a Core crash', () => {}],
+  ['a kick', (f: Awaited<ReturnType<typeof voice>>) => f.bot.disconnect()],
+] as const)
+  test(`the wait for a listener is never saved as a pause: ${ending}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = await voice(t);
+    notices(f);
+    people(f, 0);
+    assert.equal(f.engine.paused, true);
+    end(f);
+    assert.equal(savedPause(f), false);
+  });
+
+test('a pause somebody chose during the wait is respected and saved', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  people(f, 0);
+  f.engine.resume();
+  f.engine.pause();
+  people(f, 1);
+  assert.equal(f.engine.paused, true);
+  assert.equal(savedPause(f), true);
+});
+
+test('seeking on the website during the wait does not make the pause permanent', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  people(f, 0);
+  await f.engine.seek(900);
+  assert.equal(f.engine.paused, true);
+  people(f, 1);
+  assert.equal(f.engine.paused, false);
+});
+
+for (const reason of ['a return Discord never reported', 'the setting was turned off'] as const)
+  test(`the bot looks again before it leaves: ${reason}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = await voice(t);
+    notices(f);
+    people(f, 0);
+    if (reason === 'the setting was turned off') f.engine.settings.leaveIfNoListeners = false;
+    else f.listeners.push({ user: { bot: false } });
+    t.mock.timers.tick(60000);
+    assert(f.bot.connection, 'the bot stays');
+    assert.equal(f.engine.paused, false, 'the music continues');
+  });
+
+/** Somebody in another voice channel uses the bot. */
+function elsewhere(f: Awaited<ReturnType<typeof voice>>) {
+  const channel = { ...f.channel, id: 'second-channel', members: [{ user: { bot: false } }] };
+  f.guild.channels.cache.set(channel.id, channel);
+  return {
+    user: { id: 'synthetic-listener' },
+    guild: {
+      channels: f.guild.channels,
+      members: { fetch: async () => ({ voice: { channel } }) },
+    },
+  } as never;
+}
+
+test('a group that changes channel can bring the waiting bot along', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t),
+    who = elsewhere(f),
+    left = { id: 'synthetic-bot', channelId: null, guild: f.guild };
+  notices(f);
+  await assert.rejects(f.bot.sameVoice(who, { join: true }), /same voice channel/);
+  people(f, 0);
+  await assert.rejects(f.bot.sameVoice(who), /Use `\/play`/);
+  const joining = f.bot.sameVoice(who, { join: true });
+  await settle();
+  // Discord confirms the old goodbye while the bot is joining the next channel.
+  f.bot.voiceState(left as never, left as never);
+  assert(f.bot.connection, 'the goodbye is not mistaken for a kick');
+  transition(f.bot.connection, VoiceConnectionStatus.Ready);
+  await joining;
+  assert.equal(f.bot.connection.joinConfig.channelId, 'second-channel');
+  assert.deepEqual(
+    [f.engine.queue[0].entryId, f.engine.queue[0].offset],
+    [concert.entryId, 720],
+    'the interrupted song is first in line',
+  );
+  f.bot.voiceState(left as never, left as never);
+  assert.equal(f.bot.connection, null, 'a real kick afterwards still counts');
+});
+
+test('a waiting bot can be stopped from another channel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t),
+    who = elsewhere(f);
+  notices(f);
+  await assert.rejects(f.bot.sameVoice(who, { ending: true }), /same voice channel/);
+  people(f, 0);
+  await f.bot.sameVoice(who, { ending: true });
+});
+
+test('a radio pick left behind does not come back ahead of a requested song', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  f.engine.current = { ...concert, radio: true };
+  f.engine.segments = [{ track: f.engine.current, startFrame: 0, offset: 0 }];
+  people(f, 0);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(
+    f.engine.queue.map((track) => track.entryId),
+    ['queued-1', 'queued-2'],
+  );
+  assert.equal(f.store.get('recovery', null), null);
+});
+
+test('a song that breaks halfway and is given up is reported too', async (t) => {
+  const f = setup(t),
+    dropped: (string | undefined)[] = [];
+  f.engine.on('playbackFailure', (track: Track | null) => dropped.push(track?.entryId));
+  playing(f.engine, f.sink);
+  // The source starts every time and then breaks at the same place.
+  for (let i = 0; i < 3; i++) {
+    f.engine.segments = [{ track: concert, startFrame: 0, offset: 720 }];
+    f.sink.ms = 0;
+    await f.engine.recoverAudio();
+  }
+  assert.deepEqual(dropped, [concert.entryId]);
 });

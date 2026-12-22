@@ -48,6 +48,10 @@ condition instead of pretending that local settings control Discord.
   minute Core leaves. With requested songs waiting, the interrupted song goes back to the front
   of the queue at its position. Otherwise it can only be brought back from the player, so it
   does not delay the next `/play`.
+  The automatic pause is never saved, so a Core restart or a later return plays on. A pause
+  somebody chooses during the minute counts as usual. Before leaving, Core checks the channel
+  and the setting again. A group that changed channel can use `/play` there at once, and the
+  bot follows. `/stop` and `/disconnect` work from the new channel too.
 - An explicit stop clears the queue, but the player offers the stopped songs back, at the same
   position, until something else is queued. This is in memory only and ends with a Core restart.
 - Buffering freezes the reported authoritative audio position without reporting an explicit
