@@ -474,7 +474,7 @@
                     </nav>{/if}
                 </div>
               {/snippet}
-              {#snippet upNext()}
+              {#snippet upNext(starters)}
                 <section class="concert-queue" aria-labelledby="concert-queue-heading">
                   <div class="section-heading">
                     <h2 id="concert-queue-heading">Up next</h2>
@@ -522,7 +522,7 @@
                   {:else}<div class="empty-queue">
                       <Icon name="music" size={30} />
                       <h3>Room for the next favourite</h3>
-                      <p>Add concert music using the bot in Discord.</p>
+                      {@render starters()}
                     </div>{/if}
                   {#if concert?.current && view.queue}<button
                       class="button secondary skip-vote"

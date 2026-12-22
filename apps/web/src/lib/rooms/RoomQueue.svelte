@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import type { createRoomClient } from './room-client.ts';
   import type { Room, Video } from '../../../../../lib/types.ts';
   import Icon from '#lib/ui/Icon.svelte';
@@ -9,10 +9,12 @@
     room,
     client,
     disabled,
+    starters,
   }: {
     room: Room;
     client?: Pick<ReturnType<typeof createRoomClient>, 'playVideo' | 'move' | 'remove' | 'action'>;
     disabled: boolean;
+    starters: Snippet;
   } = $props();
   const id = $props.id();
   let panel: HTMLElement;
@@ -123,7 +125,7 @@
     <div class="empty-queue">
       <Icon name="music" size={30} />
       <h3>The next track is up to you</h3>
-      <p>Open Search, or choose from your saved music and festival sets.</p>
+      {@render starters()}
     </div>
   {/if}
   <div class="queue-footer">
@@ -201,11 +203,8 @@
   }
   .empty-queue {
     min-height: 160px;
-    padding: 20px;
-    gap: 12px;
-  }
-  .empty-queue p {
-    max-width: 32ch;
+    padding: 20px 0;
+    gap: 14px;
   }
   .queue-footer {
     margin-top: 16px;
