@@ -146,9 +146,9 @@ export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
     : 'fail';
 }
 
-/** Browser rooms only. The existing website owns authorization, persistence and progression. */
 /** How long a measured clock is trusted without a new sample, as for concerts. */
 const CLOCK_MEMORY_MS = 60000;
+/** Browser rooms only. The existing website owns authorization, persistence and progression. */
 export function createRoomClient(options: RoomClientOptions = {}) {
   const request = options.request ?? browserRequest;
   const storage = options.storage ?? browserStorage;

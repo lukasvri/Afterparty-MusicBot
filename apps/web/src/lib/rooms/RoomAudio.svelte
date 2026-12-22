@@ -256,10 +256,18 @@
   let checkTimer: ReturnType<typeof setTimeout> | undefined;
   let startTimer: ReturnType<typeof setTimeout> | undefined;
   let followed: Room | null = null;
+  /** The room or the listener moved the video, so its start says nothing any more. */
+  function forgetLanding() {
+    clearTimeout(checkTimer);
+    landing = null;
+  }
   function land(kind: LeadKind | null, tries = 0) {
     clearTimeout(checkTimer);
     landing = { kind, key: identity(), at: performance.now(), tries };
+    // The sooner our own move is confirmed, the sooner a scrub can be told from it.
+    for (const ms of [50, 100]) setTimeout(readNativePosition, ms);
   }
+  const deviceOffset = () => (room.mode === 'discord' ? syncOffset : 0);
   /** Seconds the video is ahead of the shared clock. */
   function ahead() {
     const now = clock();
@@ -293,8 +301,12 @@
     const now = clock();
     if (now.playing || !now.startsIn) return now.playing;
     if (lastPlaying && loaded === identity()) return true;
+    return now.startsIn <= startLeadMs();
+  }
+  /** How long before the shared start this device has to begin. */
+  function startLeadMs() {
     const paused = loadedSource === sourceIdentity() && player?.getPlayerState() === 2;
-    return now.startsIn <= lead.seconds(paused ? 'play' : 'load') * 1000;
+    return lead.seconds(paused ? 'play' : 'load') * 1000;
   }
   /** Measures a start once it is heard, and once more when the shared clock is exact. */
   function measureLanding(check = false) {
@@ -311,6 +323,19 @@
       }
       // The first position after a start can be an old one, and an advertisement says
       // that it plays while the video stands still. Only a moving time is measured.
+      // A scrub is not a late start. Reading it now also drops this measurement.
+      readNativePosition();
+      if (landing !== mine || !player) return;
+      // With a negative offset the first moments of a song have no place to be in.
+      if (nativePending || queuedNative.length || clock().position + deviceOffset() < 0) {
+        forgetLanding();
+        return;
+      }
+      if (!native.settled(performance.now())) {
+        readings = [];
+        setTimeout(measure, READING_MS);
+        return;
+      }
       const reading = ahead();
       if (readings.length && reading < readings.at(-1)! - 0.3) readings = [];
       readings.push(reading);
@@ -455,6 +480,7 @@
   }
   async function nativeIntent(intent: PlayerIntent) {
     if (!ready || !player || failedSource || !room.current || loaded !== identity()) return;
+    forgetLanding();
     if (intent.action === 'pause') {
       pauseThisDevice();
       pausedAway = Boolean(intent.local) && away();
@@ -582,17 +608,20 @@
     const playing = wanted();
     clearTimeout(startTimer);
     const { startsIn } = clock();
-    if (!playing && startsIn)
-      startTimer = setTimeout(sync, Math.max(10, startsIn - lead.seconds('load') * 1000));
+    if (!playing && startsIn) startTimer = setTimeout(sync, Math.max(10, startsIn - startLeadMs()));
     // Somebody moved the room. That is no drift, so nothing has to settle first.
+    const changed = transportChanged(followed, room);
+    // A second move can arrive while the video still buffers for the first.
     const moved =
-      transportChanged(followed, room) &&
+      changed &&
+      room.playing &&
       !nativePending &&
       !controlBusy &&
       !queuedNative.length &&
       loaded === key &&
-      player.getPlayerState() === 1;
+      [1, 3].includes(player.getPlayerState());
     followed = room;
+    if (changed) forgetLanding();
     if (moved) {
       correction.forget();
       silentNudge.forget();
@@ -790,7 +819,9 @@
       return;
     }
     const correctable =
-      !localPaused && canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force);
+      !localPaused &&
+      (moved || canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force));
+    if (correctable && audible) correction.observe(-ahead(), now, syncMode);
     if (!correctable || !audible || room.current.live) correction.reset();
     // Only an unheard video may change speed. A hidden tab cannot time its end.
     const silent =

@@ -120,7 +120,8 @@ retains its existing fast path after cooldown; explicit alignment and native
 transport are immediate. Precise is the default for new devices. When each
 correction leaves about the same lag behind, small or large, the next correction
 waits twice as long, up to five minutes, instead of seeking every few seconds; a
-different drift is corrected normally.
+different drift is corrected normally. Ten seconds in time clear that wait, so
+separate network stalls are each corrected at once.
 
 Every device starts a video at its own speed. `lib/player-lead.ts` remembers on the
 device how long a load, a short seek, a long seek and a resume take, and gives the next

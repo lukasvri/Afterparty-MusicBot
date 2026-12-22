@@ -249,6 +249,7 @@ export function createDiscordClient(options: Options = {}) {
         : result.state
           ? publicState(result.state)
           : null;
+      audio?.allow();
       publish({
         guildId: resolvedGuild,
         state: visibleState,
@@ -302,10 +303,12 @@ export function createDiscordClient(options: Options = {}) {
     } catch (error) {
       if (current(target) && serial === target.serial) {
         // The live stream carries its own clock and lease, so one failed status read
-        // does not stop the music. A refusal from the server still does.
+        // does not stop the music. A refusal does, until the server answers again.
+        // "Too many requests" is no refusal of the listener.
         const status = (error as { status?: number } | null)?.status ?? 0;
-        if (!view.audioLive || (status >= 400 && status < 500))
-          audio?.suspend('The concert connection was lost. Audio is paused.');
+        const refused = status >= 400 && status < 500 && ![408, 429].includes(status);
+        if (!view.audioLive || refused)
+          audio?.suspend('The concert connection was lost. Audio is paused.', refused);
         const unconfirmed = Boolean(pending && now() >= pending.expires);
         if (unconfirmed) {
           pending = null;

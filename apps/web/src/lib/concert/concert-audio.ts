@@ -58,6 +58,8 @@ export function createConcertAudio(
     heardAt = 0,
     calibrated = false,
     calibrationAt = -Infinity;
+  // After a refusal, frames of the open stream start nothing until the server allows it.
+  let held = false;
   let closed = false,
     retry: ReturnType<typeof setTimeout> | undefined;
   let measure: ReturnType<typeof setInterval> | undefined,
@@ -67,7 +69,8 @@ export function createConcertAudio(
     view = { ...view, ...change };
     listeners.forEach((listener) => listener(view));
   };
-  const suspend = (phase = 'Reconnecting shared clock…') => {
+  const suspend = (phase = 'Reconnecting shared clock…', refused = false) => {
+    held ||= refused;
     expiresAt = 0;
     publish({ room: null, state: null, live: false, phase });
   };
@@ -108,6 +111,7 @@ export function createConcertAudio(
       stream.onmessage = (event) => {
         if (closed || source !== stream) return;
         heardAt = monotonic();
+        if (held) return;
         try {
           const message = JSON.parse(event.data);
           const state = message.type === 'state' ? readLiveState(message.state) : null;
@@ -205,6 +209,9 @@ export function createConcertAudio(
           };
     },
     suspend,
+    allow() {
+      held = false;
+    },
     destroy() {
       closed = true;
       view = { room: null, state: null, live: false, phase: 'Disconnected' };

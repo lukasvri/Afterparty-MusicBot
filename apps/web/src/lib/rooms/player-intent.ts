@@ -85,6 +85,8 @@ export function createPlayerIntent() {
   return {
     reset,
     hasPendingLocalPause: () => pendingLocalPause !== null,
+    /** The player confirmed our latest move, so any other jump belongs to a person. */
+    settled: (now: number) => !expectedPosition && now >= positionUntil,
     command(
       key: string,
       action: 'load' | 'cue' | 'play' | 'pause' | 'seek',

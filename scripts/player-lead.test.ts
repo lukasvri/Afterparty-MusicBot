@@ -68,6 +68,27 @@ test('the shared start is announced before it comes, and never for a stopped or 
   assert.equal(playbackTarget(live, 0, 500).startsIn, 0);
 });
 
+test('separate stalls are each corrected at once when the seek before them worked', () => {
+  const correction = createPlaybackCorrection();
+  let drift = 0,
+    last = -Infinity,
+    behindSince = 0;
+  const waits: number[] = [];
+  for (let now = 0; now < 15 * 60000; now += 250) {
+    if (now && now % 25000 === 0) {
+      drift = 3;
+      behindSince = now;
+    }
+    correction.observe(drift, now);
+    if (!correction.shouldCorrect(100, 100 - drift, now, last)) continue;
+    waits.push(now - behindSince);
+    drift = 0;
+    last = now;
+  }
+  assert(waits.length >= 35);
+  assert(Math.max(...waits) <= 1000, `waited ${Math.max(...waits)} ms`);
+});
+
 test('a device that is far behind after every seek is not sought forever', () => {
   const correction = createPlaybackCorrection();
   let seeks = 0,
@@ -75,6 +96,7 @@ test('a device that is far behind after every seek is not sought forever', () =>
   for (let now = 0; now < 90000; now += 250) {
     // Each seek lands about 3.4 seconds late, a little more or less each time.
     const lag = 3.4 + (seeks % 3) * 0.3;
+    correction.observe(lag, now);
     if (!correction.shouldCorrect(100, 100 - lag, now, last)) continue;
     seeks++;
     last = now;

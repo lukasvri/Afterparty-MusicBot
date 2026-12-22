@@ -158,7 +158,8 @@
     }
   }
   // A set chosen on the front page that could not be added to its new room yet.
-  let waitingSet = $state<ConcertRecording>();
+  let waiting = $state<{ set: ConcertRecording; code: string }>();
+  const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
   async function startSet(set: ConcertRecording) {
     if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
     panel = 'queue';
@@ -166,12 +167,12 @@
     await addSet(set);
   }
   async function addSet(set: ConcertRecording) {
-    waitingSet = undefined;
+    waiting = undefined;
     const code = view.room?.code;
     try {
       await addTracks([set.videoId]);
     } catch {
-      if (view.room && view.room.code === code) waitingSet = set;
+      if (code && view.room?.code === code) waiting = { set, code };
     }
   }
   function rememberRoom() {
@@ -209,7 +210,7 @@
   }
   function leave() {
     opening = false;
-    waitingSet = undefined;
+    waiting = undefined;
     welcomeScene = true;
     tv = false;
     client?.leave();
@@ -826,6 +827,8 @@
             onclick={() => waitingSet && void addSet(waitingSet)}
           >
             Add the set again
+          </button><button class="button secondary" onclick={() => (waiting = undefined)}>
+            Dismiss
           </button>
         </div>{:else if view.error}<div class="error-message" role="alert">
           <span>{view.error}</span>{#if room}<button

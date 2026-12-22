@@ -51,12 +51,21 @@ export function shouldCorrect(position:number,current:number,now:number,lastCorr
 export function createPlaybackCorrection() {
   let candidate: {direction: number; since: number; last: number; mode: SyncMode} | null = null;
   let repeated: {drift: number; streak: number} | null = null;
+  // Staying in time shows that the last correction worked, so the next lag is a new one.
+  let inTime: {since: number; last: number} | null = null;
   const settle = () => { candidate = null; };
   return {
     /** Retire transient drift evidence, for example while the player buffers after a seek. */
     reset() { candidate = null; },
     /** Also forget the repeated-lag backoff: a new source or an explicit user seek. */
     forget() { candidate = null; repeated = null; },
+    /** Report every reading of a playing video, also when nothing may be corrected. */
+    observe(drift: number, now: number, mode: SyncMode = DEFAULT_SYNC_MODE) {
+      if (!(Math.abs(drift) <= (mode === 'precise' ? .35 : 1.5))) { inTime = null; return; }
+      if (!inTime || now < inTime.last || now - inTime.last > 5000) inTime = {since: now, last: now};
+      inTime.last = now;
+      if (now - inTime.since >= 10000) repeated = null;
+    },
     shouldCorrect(position: number, current: number, now: number, lastCorrection: number, force = false, mode: SyncMode = DEFAULT_SYNC_MODE) {
       if (!Number.isFinite(position) || !Number.isFinite(now) ||
           !shouldCorrect(position, current, now, lastCorrection, force, mode)) {

@@ -256,6 +256,9 @@ async function fixture(
             calls.push({ action: 'construct' });
             (window as unknown as { __playerState: () => number }).__playerState = () => this.state;
             (window as unknown as { __playerRate: () => number }).__playerRate = () => this.rate;
+            (window as unknown as { __slip: (seconds: number) => void }).__slip = (seconds) => {
+              this.position += seconds;
+            };
             this.rateChanged = (options.events as typeof this.events).onPlaybackRateChange;
 
             const events = options.events as {
@@ -648,9 +651,64 @@ for (const muted of [true, false])
         JSON.parse(localStorage.getItem('afterparty-player-lead-v1') ?? '{}'),
       );
       assert(Math.abs(lead.load - 0.4) < 0.1, `learned ${lead.load}`);
+      // Later on, only a video nobody hears may change speed for a small lag.
+      await f.page.evaluate(() =>
+        (window as unknown as { __slip: (seconds: number) => void }).__slip(-0.3),
+      );
+      await f.page.waitForTimeout(5000);
+      const later = (await calls()).slice(made.length).map((call) => call.position);
+      assert.deepEqual(later, muted ? [1.25, 1] : []);
       assert.deepEqual(f.writes, []);
       assert.deepEqual(f.errors, []);
     } finally {
+      await f.close();
+    }
+  });
+
+// Before the player confirms the start, while it is measured, and after our own small correction.
+for (const wait of [0, 300, 900])
+  test(`a scrub ${wait} ms after the start is neither undone nor learned as a slow device`, async (t) => {
+    const f = await fixture(t, 1440, { initial: true, movingClock: true });
+    let release = () => {};
+    try {
+      const native = f.page.frameLocator('.audio-stage iframe');
+      const seek = native.getByRole('button', { name: 'Seek video', exact: true });
+      await seek.waitFor();
+      release = f.holdNextMutation();
+      const target = await f.page.evaluate(() => {
+        const made = (window as unknown as { __audioCalls: { position?: number }[] }).__audioCalls;
+        return made.find((call) => call.position !== undefined)!.position! + 4;
+      });
+      await seek.evaluate((button, position) => {
+        Object.assign((button as HTMLElement).dataset, {
+          action: 'seek-event',
+          position: String(position),
+        });
+      }, target);
+      await f.page.waitForTimeout(wait);
+      const before = await f.page.evaluate(
+        () => (window as unknown as { __audioCalls: unknown[] }).__audioCalls.length,
+      );
+      await seek.click();
+      await f.page.waitForTimeout(3000);
+      assert.deepEqual(
+        f.writes.map((write) => write.action),
+        ['seek'],
+      );
+      const { made, lead } = await f.page.evaluate(() => ({
+        made: (window as unknown as { __audioCalls: { action: string; position?: number }[] })
+          .__audioCalls,
+        lead: JSON.parse(localStorage.getItem('afterparty-player-lead-v1') ?? '{}'),
+      }));
+      assert.deepEqual(
+        made.slice(before).filter((call) => call.action === 'seek' && call.position! < target),
+        [],
+        'the video stays where the host put it',
+      );
+      assert(lead.load === undefined || Math.abs(lead.load - 0.25) < 0.3, JSON.stringify(lead));
+      assert.deepEqual(f.errors, []);
+    } finally {
+      release();
       await f.close();
     }
   });

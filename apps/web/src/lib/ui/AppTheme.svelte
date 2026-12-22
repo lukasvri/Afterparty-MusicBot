@@ -1181,6 +1181,8 @@
     /* A remote control moves the focus, so what it stands on stays in view. */
     [data-tv-idle] .tv-mode .page-actions:not(:has(:focus-visible)) {
       opacity: 0;
+      /* The tap that wakes the buttons must not press one nobody could see. */
+      pointer-events: none;
     }
     .tv-mode .local-sync,
     .tv-mode .clock-phase {

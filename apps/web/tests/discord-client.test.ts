@@ -531,10 +531,13 @@ test('bridge polls cannot authorize audio, and a refused read requires a fresh a
     await f.client.refresh();
     assert.equal(f.client.playback().playing, false);
     assert.equal(f.view.audioRoom, null);
+    emit(2, true);
+    assert.equal(f.client.playback().playing, false, 'a later frame does not undo a refusal');
+    assert.equal(f.view.audioRoom, null);
     broken = false;
     await f.client.refresh();
     assert.equal(f.client.playback().playing, false);
-    emit(2, false);
+    emit(3, false);
     assert.equal(f.view.audioLive, true);
     assert.equal(f.client.playback().playing, false);
     assert.equal(f.calls.filter((call) => call.init.method === 'POST').length, 0);
