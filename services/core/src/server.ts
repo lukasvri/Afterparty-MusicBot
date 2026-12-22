@@ -9,6 +9,7 @@ import { GuessHttp } from './guess-http.ts';
 import { PlaylistImports } from './playlist-import.ts';
 import type { GuessCatalog } from './guess-catalog.ts';
 import type { GuessMediaSource } from './guess-media.ts';
+import type { YearSongs } from './guess-year.ts';
 import type { GuessSourceState } from './guess-source-manager.ts';
 import { Social } from './social.ts';
 import type { Guilds, GuildSession } from './guilds.ts';
@@ -50,6 +51,7 @@ type Options = {
   key: string;
   guessCatalog?: GuessCatalog;
   guessMedia?: GuessMediaSource;
+  guessYears?: YearSongs;
   prepareSource?: () => Promise<boolean>;
   sourceState?: () => GuessSourceState;
   origin: string;
@@ -155,6 +157,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
     json,
     catalog: options.guessCatalog,
     media: options.guessMedia,
+    years: options.guessYears,
     prepareSource: options.prepareSource,
     sourceState: options.sourceState,
     browserRoom: (id) => id !== 'DISCORD1' && !options.guilds?.byRoom(id),

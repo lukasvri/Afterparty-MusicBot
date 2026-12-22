@@ -5,7 +5,7 @@ import type {
   GuessSettings,
 } from '../../../../../services/core/src/guess-game.ts';
 
-export const gamePresets = [
+const gamePresets = [
   {
     id: 'quick',
     name: 'Quickfire',
@@ -28,12 +28,53 @@ export const gamePresets = [
     rounds: 10,
   },
 ] as const;
+/** A video can begin with an advertisement, so the year game gives more time. */
+const yearPresets = [
+  {
+    id: 'quick',
+    name: 'Quickfire',
+    description: 'Go with your first thought.',
+    seconds: 30,
+    rounds: 5,
+  },
+  {
+    id: 'party',
+    name: 'House party',
+    description: 'Time to argue about it.',
+    seconds: 45,
+    rounds: 5,
+  },
+  {
+    id: 'encore',
+    name: 'The encore',
+    description: 'More songs. A longer rivalry.',
+    seconds: 45,
+    rounds: 10,
+  },
+] as const;
+export const presetsFor = (category: GuessCategorySummary | undefined) =>
+  category?.asks === 'year' ? yearPresets : gamePresets;
+/** Each kind of game has its own question and scoring. */
+export const settingsFor = (
+  category: GuessCategorySummary | undefined,
+  previous: GuessSettings,
+): GuessSettings => {
+  const year = category?.asks === 'year';
+  return year === (previous.answerMode === 'year')
+    ? previous
+    : {
+        ...previous,
+        answerMode: year ? 'year' : 'title',
+        hints: !year,
+        minPoints: year ? 0 : 100,
+      };
+};
 export function presetSettings(
   id: string,
   category: GuessCategorySummary | undefined,
   previous: GuessSettings,
 ): GuessSettings | null {
-  const preset = gamePresets.find((item) => item.id === id);
+  const preset = presetsFor(category).find((item) => item.id === id);
   if (!preset) return null;
   const capacity = guessAvailability(category, preset.seconds, 1);
   if (!capacity.canStart || (id === 'encore' && capacity.eligibleRounds <= 5)) return null;
@@ -71,7 +112,7 @@ export function validGameSettings(settings: GuessSettings): boolean {
     settings.minPoints >= 0 &&
     settings.minPoints <= settings.maxPoints &&
     typeof settings.hints === 'boolean' &&
-    (settings.answerMode === undefined || ['title', 'artist'].includes(settings.answerMode))
+    (settings.answerMode === undefined || ['title', 'artist', 'year'].includes(settings.answerMode))
   );
 }
 

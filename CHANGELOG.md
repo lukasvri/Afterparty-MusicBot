@@ -4,10 +4,11 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
-## v3.0.0-alpha.7: Guess the Song on the website
+## v3.0.0-alpha.7: Music games on the website
 
 2026-12-22
 
+- New game: Guess the Year. The songs play right on the Games page, in a YouTube player, and the closest year gets the most points. Share the room code and play with friends, without Discord or an account.
 - Play Guess the Song with real songs on the Games page. Sign in with Discord, join a voice channel and answer on the website while the bot plays the song. The scores are shared with everyone who plays in Discord.
 - The Guess the Song card in Discord links to the website when a game is over. This remains a preview release.
 

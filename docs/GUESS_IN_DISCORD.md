@@ -1,6 +1,6 @@
 # Guess the Song in Discord
 
-[Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Browser game sources](GUESS_CATALOG_SOURCES.md)
+[Documentation](README.md) · [Architecture](ARCHITECTURE.md) · [Guess the Year in the browser](GUESS_THE_YEAR.md) · [Browser game sources](GUESS_CATALOG_SOURCES.md)
 
 `/guess start` starts a game in your voice channel. `/guess stop` or the **End game** button ends it.
 
@@ -21,7 +21,7 @@ A song that cannot be found or gives no sound is replaced without counting as a 
 
 The **Games** page shows the same game. Sign in with Discord and join a voice channel on a server with the bot: Core sees which channel the signed-in person is in, so there is no server to choose and no code to share. The page can start and end a game, and its answers count exactly like the buttons. Only people in the bot's voice channel see the game, and the page gets the right answer when the round is over.
 
-The sound still comes from the voice channel. The page itself plays nothing, because the licences for song previews do not allow it: [Deezer](https://developers.deezer.com/termsofuse) forbids games with its recordings, [Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html) allows previews only to promote its store, and a visible YouTube player shows the title.
+In this game the sound comes from the voice channel. For songs that play on the page itself, see [Guess the Year](GUESS_THE_YEAR.md). Guessing the title there is not possible, because the licences for song previews do not allow it: [Deezer](https://developers.deezer.com/termsofuse) forbids games with its recordings, [Apple](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/index.html) allows previews only to promote its store, and a visible YouTube player shows the title.
 
 The page keeps one request to `/api/quiz` waiting for the next change, up to ten seconds at a time, and Core notices within half a second when somebody joins a channel. Answers from others are sent together at most once a second. Waiting writes nothing to the website's database, a hidden page asks for nothing, and a page where nothing has happened for ten minutes asks about every 40 seconds. Core keeps the game and the clock. The final scores stay for ten minutes, only for people in that voice channel. A game started on the website puts its card in the music channel, or in the chat of the voice channel.
 
@@ -35,7 +35,7 @@ The song of a round is never put in the queue, the player message, the history o
 
 `services/core/src/voice-quiz-songs.json` holds titles, artists and lengths, no audio and no video links. Core matches a song to a YouTube upload the way it matches a Spotify link and plays it the way `/play` does. Matches are remembered for a week. **Songs this server has played** uses the uploads from the history and needs no search, but at least eight different songs.
 
-The game therefore stands exactly where the rest of the bot's YouTube playback stands. It grants no rights to the recordings, and the operator is responsible for how the bot is used. The browser game with room codes is different: it would have to deliver separate audio files, so it still needs [approved recordings](GUESS_CATALOG_SOURCES.md).
+The game therefore stands exactly where the rest of the bot's YouTube playback stands. It grants no rights to the recordings, and the operator is responsible for how the bot is used. Guessing a title in a browser room would have to deliver separate audio files, so that still needs [approved recordings](GUESS_CATALOG_SOURCES.md).
 
 ## Checks
 

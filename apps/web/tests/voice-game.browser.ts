@@ -24,7 +24,7 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.route('https://**', (route) => route.abort());
+    await page.route(/^https:/, (route) => route.abort());
     await page.route('**/api/**', async (route) => {
       assert.equal(new URL(route.request().url()).pathname, '/api/quiz');
       const { action, ...fields } = route.request().postDataJSON();

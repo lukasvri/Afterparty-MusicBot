@@ -7,14 +7,17 @@
   import { replaceState } from '$app/navigation';
   import GameAudio from '#lib/games/GameAudio.svelte';
   import VoiceGame from '#lib/games/VoiceGame.svelte';
+  import YearAnswer from '#lib/games/YearAnswer.svelte';
+  import YearVideo from '#lib/games/YearVideo.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import { createGameClient, type GameScope, type GameView } from '#lib/games/game-client.ts';
   import type { createRoomClient as RoomClientFactory } from '#lib/rooms/room-client.ts';
   import {
-    gamePresets,
     presetSettings,
+    presetsFor,
     rankPlayers,
     sameGameConfiguration,
+    settingsFor,
     validGameSettings,
   } from '#lib/games/game-experience.ts';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
@@ -74,6 +77,16 @@
   const availability = $derived(
     guessAvailability(chosenCategory, settings.durationSeconds, settings.roundCount),
   );
+  const choosingYear = $derived(settings.answerMode === 'year');
+  /** How many videos Core has found of those this game needs. Unsaved choices are found on start. */
+  const songsReady = $derived(
+    choosingYear && !dirty ? Math.min(chosenCategory?.ready ?? 0, settings.roundCount) : null,
+  );
+  const finding = $derived(songsReady !== null && songsReady < settings.roundCount);
+  const showVideo = $derived(
+    Boolean(game?.round?.video && ['round', 'reveal'].includes(game.phase)),
+  );
+  const yearGame = $derived(game?.settings.answerMode === 'year');
   const stale = $derived(dirty && base !== game?.revision);
   const disabled = $derived(!view.ready || view.busy);
   const players = $derived(rankPlayers(game?.scoreboard ?? []));
@@ -93,6 +106,15 @@
       : 0,
   );
   const lastRound = $derived(Boolean(game && game.roundNumber >= game.settings.roundCount));
+  const yearFeedback = $derived.by(() => {
+    const said = view.data?.self.year,
+      right = round?.answer?.year;
+    if (said === undefined || right === undefined) return 'You did not lock in a year.';
+    const off = Math.abs(said - right);
+    return off === 0
+      ? `You said ${said}. Spot on.`
+      : `You said ${said}. ${off} ${off === 1 ? 'year' : 'years'} off.`;
+  });
   let unsubscribe: (() => void) | undefined;
 
   $effect(() => {
@@ -131,6 +153,10 @@
   function changeCategory(value: string) {
     edit();
     category = value;
+    settings = settingsFor(
+      game?.categories.find((item) => item.id === value),
+      settings,
+    );
     const next =
       presetSettings(
         'party',
@@ -143,6 +169,9 @@
         settings,
       );
     if (next) settings = next;
+    // Core looks for the songs of the saved collection, so save it before the host presses start.
+    if (settings.answerMode === 'year' && !disabled)
+      void act('configure', { settings: { ...settings }, categoryId: category, revision: base });
   }
   function leave() {
     unsubscribe?.();
@@ -276,7 +305,8 @@
   }
   onMount(() => {
     mounted = true;
-    nickname = (browserStorage.get('afterparty-display-name') ?? '').slice(0, 24);
+    // Somebody may have typed a name before the page was ready.
+    nickname ||= (browserStorage.get('afterparty-display-name') ?? '').slice(0, 24);
     const query = new URLSearchParams(location.search),
       room = query.get('room') ?? '',
       server = query.get('guild') ?? '';
@@ -302,10 +332,12 @@
 
 <svelte:head>
   <title
-    >{game?.phase === 'round' ? `Round ${game.roundNumber} · ` : ''}Guess the song · Afterparty</title
+    >{game?.phase === 'round' ? `Round ${game.roundNumber} · ` : ''}{yearGame
+      ? 'Guess the year'
+      : 'Guess the song'} · Afterparty</title
   ><meta
     name="description"
-    content="A music quiz for your people. Pick a soundtrack, invite friends and race to name the song."
+    content="A music quiz for your people. The songs play on the page. Invite friends and guess the year."
   />
 </svelte:head>
 <a class="skip" href="#game">Skip to game</a>
@@ -322,7 +354,7 @@
     {/snippet}
     <PageToolbar
       title="Games"
-      description="Pick a soundtrack, invite friends and race to name the song."
+      description="A music quiz with your friends, on this page or with the bot in Discord."
       actions={gamePageActions}
     />
     {#if !scope}
@@ -332,17 +364,15 @@
             That first note. The scramble for the title. The friend who somehow knows every song.
             Bring them all.
           </p>{/if}
-        {#if !invited}<VoiceGame enabled={mounted} bind:active={voiceGame} />{/if}
         {#if !voiceGame}
           <div class="own-songs">
             <h2>
-              {invited ? 'You are invited.' : 'Or play in the browser with your own recordings.'}
+              {invited ? 'You are invited.' : 'Guess the year, on this page.'}
             </h2>
-            {#if !invited}<p>
-                Without Discord, the sound comes from this page. That needs recordings the owner of
-                this Afterparty has permission to use. There are no songs in it until they are
-                added.
-              </p>{/if}
+            <p>
+              The songs play right here, in a YouTube player. It shows the title, so the question is
+              when the song came out. The closest year gets the most points.
+            </p>
           </div>
           <div class="entry-grid">
             <section class="entry-card">
@@ -393,17 +423,13 @@
             </form>
           </div>
           {#if lobbyError}<p role="alert" class="notice">{lobbyError}</p>{/if}
-          <div class="how-it-works">
-            <span><b>01</b> Hear the song</span><span><b>02</b> Beat the clock</span><span>
-              <b>03</b> Claim the bragging rights
-            </span>
-          </div>
         {/if}
+        {#if !invited}<VoiceGame enabled={mounted} bind:active={voiceGame} />{/if}
       </section>
     {:else}
       <div class="room-bar context-bar">
         <div>
-          <span class="eyebrow red">GUESS THE SONG</span>
+          <span class="eyebrow red">{yearGame ? 'GUESS THE YEAR' : 'GUESS THE SONG'}</span>
           <p>
             {scope.scope === 'room' ? 'Room' : 'Server'} <strong>{scope.scopeId}</strong><span
               class={['connection', { online: view.ready }]}
@@ -437,8 +463,39 @@
               : 'Your game lobby is on its way.'}
           </p>
         </div>{:else}
+        {#snippet nextRound()}
+          {#if view.data?.canManage}<button
+              class="primary next"
+              {disabled}
+              onclick={() => void act('next')}
+            >
+              {lastRound ? 'Show final scores' : 'Next round'}<Icon name="arrow" />
+            </button>{:else}<p class="waiting">
+              {lastRound ? 'Final scores coming up…' : 'The host will start the next round.'}
+            </p>{/if}
+        {/snippet}
+        {#snippet roundFooter(round: NonNullable<GuessPublicState['round']>)}
+          <div class="round-footer">
+            {#if typeof round.skipVotes === 'number' && typeof round.skipRequired === 'number'}<button
+                class="text-button"
+                disabled={disabled || view.data?.self.skipVoted || remaining <= 0 || countdown > 0}
+                onclick={() => void act('skip')}
+              >
+                {view.data?.self.skipVoted ? 'Skip vote counted' : 'Stuck? Vote to skip'} ({round.skipVotes}/{round.skipRequired})
+              </button>{/if}{#if view.data?.canManage}<button
+                class="subtle"
+                {disabled}
+                onclick={() => void act('reveal')}
+              >
+                Reveal answer
+              </button>{/if}
+          </div>
+        {/snippet}
         <div class="game-grid">
-          <section class="stage" aria-label="Guess the song round">
+          <section
+            class={['stage', { 'with-video': showVideo }]}
+            aria-label={yearGame ? 'Guess the year round' : 'Guess the song round'}
+          >
             <div class="stage-top">
               <span class="eyebrow">
                 {game.phase === 'lobby'
@@ -454,6 +511,12 @@
                   : `Round ${game.roundNumber}/${game.settings.roundCount}`}
               </span>
             </div>
+            {#if showVideo && round?.video && round.song}<YearVideo
+                round={round.roundId}
+                video={round.video}
+                title={`${round.song.title} · ${round.song.artist}`}
+                {elapsed}
+              />{/if}
             {#if game.phase === 'lobby'}
               <h2 bind:this={stageHeading} tabindex="-1">
                 {view.data?.canManage ? 'Set the mood.' : 'Get comfortable.'}
@@ -481,7 +544,7 @@
                     </option>{/each}
                 </select>
                 <div class="presets" role="group" aria-label="Game pace">
-                  {#each gamePresets as option}<button
+                  {#each presetsFor(chosenCategory) as option}<button
                       class={[
                         'preset',
                         {
@@ -508,7 +571,11 @@
                     </button>{/each}
                 </div>
                 <details class="advanced" bind:open={advanced}>
-                  <summary>Fine-tune the game <span>Timing, hints & scoring</span></summary>
+                  <summary>
+                    Fine-tune the game <span>
+                      {choosingYear ? 'Timing & rounds' : 'Timing, hints & scoring'}
+                    </span>
+                  </summary>
                   <form
                     onsubmit={(event) => {
                       event.preventDefault();
@@ -517,17 +584,17 @@
                     }}
                   >
                     <fieldset {disabled}>
-                      <legend class="sr-only">Game settings</legend><label>
-                        Answer mode<select
-                          bind:value={settings.answerMode}
-                          onchange={edit}
-                          disabled={game.settings.answerMode === undefined}
-                        >
-                          <option value="title">Song title</option><option value="artist">
-                            Artist name
-                          </option>
-                        </select>
-                      </label>
+                      <legend class="sr-only">Game settings</legend>{#if !choosingYear}<label>
+                          Answer mode<select
+                            bind:value={settings.answerMode}
+                            onchange={edit}
+                            disabled={game.settings.answerMode === undefined}
+                          >
+                            <option value="title">Song title</option><option value="artist">
+                              Artist name
+                            </option>
+                          </select>
+                        </label>{/if}
                       <div class="settings-grid">
                         <label>
                           Round seconds<input
@@ -549,32 +616,35 @@
                             bind:value={settings.roundCount}
                             oninput={edit}
                           />
-                        </label><label>
-                          Starting points<input
-                            type="number"
-                            min="100"
-                            max="2000"
-                            step="1"
-                            required
-                            bind:value={settings.maxPoints}
-                            oninput={edit}
-                          />
-                        </label><label>
-                          Minimum points<input
-                            type="number"
-                            min="0"
-                            max={settings.maxPoints}
-                            step="1"
-                            required
-                            bind:value={settings.minPoints}
-                            oninput={edit}
-                          />
-                        </label>
+                        </label>{#if !choosingYear}<label>
+                            Starting points<input
+                              type="number"
+                              min="100"
+                              max="2000"
+                              step="1"
+                              required
+                              bind:value={settings.maxPoints}
+                              oninput={edit}
+                            />
+                          </label><label>
+                            Minimum points<input
+                              type="number"
+                              min="0"
+                              max={settings.maxPoints}
+                              step="1"
+                              required
+                              bind:value={settings.minPoints}
+                              oninput={edit}
+                            />
+                          </label>{/if}
                       </div>
-                      <label class="toggle">
-                        <input type="checkbox" bind:checked={settings.hints} onchange={edit} />Late
-                        hints
-                      </label><button
+                      {#if !choosingYear}<label class="toggle">
+                          <input
+                            type="checkbox"
+                            bind:checked={settings.hints}
+                            onchange={edit}
+                          />Late hints
+                        </label>{/if}<button
                         class="subtle"
                         disabled={disabled || stale || !dirty || !validGameSettings(settings)}
                       >
@@ -592,10 +662,11 @@
                   <span>YOUR SOUNDTRACK</span>
                   <h2>{chosenCategory?.name ?? 'The host’s choice'}</h2>
                   <p>
-                    {settings.roundCount} rounds · {settings.durationSeconds} seconds · {settings.answerMode ===
-                    'artist'
-                      ? 'Name the artist'
-                      : 'Name the song'}
+                    {settings.roundCount} rounds · {settings.durationSeconds} seconds · {choosingYear
+                      ? 'Guess the year'
+                      : settings.answerMode === 'artist'
+                        ? 'Name the artist'
+                        : 'Name the song'}
                   </p>
                 </div>{/if}
               {#if !availability.canStart}<div class="source-status" role="status">
@@ -633,22 +704,53 @@
                 <div>
                   <strong>{settings.roundCount} rounds · {settings.durationSeconds}s each</strong>
                   <p>
-                    {settings.answerMode === 'artist' ? 'Guess the artist' : 'Guess the song'} · {settings.hints
-                      ? 'Late hints on'
-                      : 'No hints'}
+                    {choosingYear
+                      ? 'Guess the year · 100 points less for each year you miss by'
+                      : `${settings.answerMode === 'artist' ? 'Guess the artist' : 'Guess the song'} · ${settings.hints ? 'Late hints on' : 'No hints'}`}
                   </p>
                 </div>
                 {#if view.data?.canManage}<button
                     class="primary"
                     disabled={disabled ||
                       stale ||
+                      finding ||
                       !availability.canStart ||
                       !validGameSettings(settings)}
                     onclick={() => void startGame()}
                   >
-                    {view.busy ? 'Getting ready…' : 'Start game'}<Icon name="play" size={18} />
+                    {view.busy
+                      ? 'Getting ready…'
+                      : finding
+                        ? `Finding songs ${songsReady}/${settings.roundCount}`
+                        : 'Start game'}<Icon name="play" size={18} />
                   </button>{:else}<span class="waiting">Waiting for the host</span>{/if}
               </div>
+            {:else if game.phase === 'round' && round && yearGame}
+              <div class="round-title">
+                <h2 bind:this={stageHeading} tabindex="-1">When did this come out?</h2>
+                <div class={['countdown', { urgent: remaining <= 10 && countdown === 0 }]}>
+                  <strong>{Math.ceil(remaining).toString().padStart(2, '0')}</strong><span>
+                    seconds
+                  </span>
+                </div>
+              </div>
+              <progress
+                aria-label="Round time remaining"
+                max={game.settings.durationSeconds}
+                value={remaining}
+              ></progress>
+              <div class="round-stats">
+                <span>Closest year gets the most points</span><span>
+                  {game.answeredCount}/{players.length} locked in
+                </span>
+              </div>
+              {#key round.roundId}<YearAnswer
+                  locked={view.data?.self.year}
+                  disabled={disabled || remaining <= 0 || countdown > 0}
+                  busy={view.busy}
+                  onlock={(year) => void act('guess', { text: String(year) })}
+                />{/key}
+              {@render roundFooter(round)}
             {:else if game.phase === 'round' && round}
               <div class={['round-visual', { counting: countdown > 0, solved: answered }]}>
                 <div class="record">
@@ -753,24 +855,19 @@
               {#if remaining <= 0}<p role="status" class="notice">
                   Time’s up. Waiting for the reveal…
                 </p>{/if}
-              <div class="round-footer">
-                {#if typeof round.skipVotes === 'number' && typeof round.skipRequired === 'number'}<button
-                    class="text-button"
-                    disabled={disabled ||
-                      view.data?.self.skipVoted ||
-                      remaining <= 0 ||
-                      countdown > 0}
-                    onclick={() => void act('skip')}
-                  >
-                    {view.data?.self.skipVoted ? 'Skip vote counted' : 'Stuck? Vote to skip'} ({round.skipVotes}/{round.skipRequired})
-                  </button>{/if}{#if view.data?.canManage}<button
-                    class="subtle"
-                    {disabled}
-                    onclick={() => void act('reveal')}
-                  >
-                    Reveal answer
-                  </button>{/if}
+              {@render roundFooter(round)}
+            {:else if game.phase === 'reveal' && yearGame}
+              <p class="eyebrow red">IT CAME OUT IN</p>
+              <h2 class="revealed-title" bind:this={stageHeading} tabindex="-1">
+                {round?.answer?.year ?? 'Waiting for the reveal…'}
+              </h2>
+              <p class="artist">{round?.answer?.title} · {round?.answer?.artist}</p>
+              <div class="reveal-summary">
+                <strong>+{view.data?.self.result?.awarded ?? 0}</strong><span>
+                  {yearFeedback}
+                </span>
               </div>
+              {@render nextRound()}
             {:else if game.phase === 'reveal'}
               <div class="reveal-icon" aria-hidden="true"><Icon name="music" size={38} /></div>
               <p class="eyebrow red">
@@ -795,15 +892,7 @@
                   </small>
                 </span>
               </div>
-              {#if view.data?.canManage}<button
-                  class="primary next"
-                  {disabled}
-                  onclick={() => void act('next')}
-                >
-                  {lastRound ? 'Show final scores' : 'Next round'}<Icon name="arrow" />
-                </button>{:else}<p class="waiting">
-                  {lastRound ? 'Final scores coming up…' : 'The host will start the next round.'}
-                </p>{/if}
+              {@render nextRound()}
             {:else if game.phase === 'results'}
               <p class="eyebrow red">THE BRAGGING RIGHTS GO TO</p>
               <h2 bind:this={stageHeading} tabindex="-1">
@@ -857,7 +946,9 @@
               <h2>{game.phase === 'results' ? 'Final standings' : 'The leaderboard'}</h2>
               <span>{players.length}</span>
             </div>
-            <p class="board-intro">Fast ears. Faster answers.</p>
+            <p class="board-intro">
+              {yearGame ? 'The closest year wins the round.' : 'Fast ears. Faster answers.'}
+            </p>
             <ol class="scores">
               {#each players as player (player.id)}<li
                   class={{ self: player.id === view.data?.self.participantId }}
@@ -865,18 +956,22 @@
                   <span class="rank">{String(player.rank).padStart(2, '0')}</span>
                   <div>
                     <strong>{player.nickname}</strong><small>
-                      {player.id === view.data?.self.participantId
-                        ? 'You'
-                        : player.hasAnswered && game.phase === 'round'
-                          ? 'Found it'
-                          : 'In the game'}
+                      {game.phase === 'reveal' && player.year !== undefined
+                        ? `Said ${player.year} · +${player.awarded ?? 0}`
+                        : player.id === view.data?.self.participantId
+                          ? 'You'
+                          : player.hasAnswered && game.phase === 'round'
+                            ? yearGame
+                              ? 'Locked in'
+                              : 'Found it'
+                            : 'In the game'}
                     </small>
                   </div>
                   <b>
                     {player.total.toLocaleString()}
                   </b>{#if player.hasAnswered && game.phase === 'round'}<span
                       class="answered"
-                      aria-label="Answered correctly"
+                      aria-label={yearGame ? 'Locked in' : 'Answered correctly'}
                     >
                       ✓
                     </span>{/if}
@@ -1089,18 +1184,6 @@
   h2:focus {
     outline: none;
   }
-  .how-it-works {
-    display: flex;
-    gap: 38px;
-    margin-top: 32px;
-    font-size: clamp(13px, 0.5vw, 20px);
-    color: var(--muted);
-    flex-wrap: wrap;
-  }
-  .how-it-works b {
-    color: #ff6274;
-    margin-right: 9px;
-  }
   .room-bar {
     display: flex;
     align-items: center;
@@ -1181,6 +1264,9 @@
     line-height: 1.12;
     letter-spacing: -0.045em;
     overflow-wrap: anywhere;
+  }
+  .stage.with-video .revealed-title {
+    margin: 8px 0;
   }
   .stage-intro {
     color: var(--muted);
@@ -1748,6 +1834,25 @@
     }
   }
   @media (min-width: 1200px) {
+    /* The video on the left, the answer beside it, so both are in sight at once. */
+    .stage.with-video {
+      display: grid;
+      grid-template: auto repeat(8, auto) 1fr auto / minmax(0, 1.7fr) minmax(300px, 1fr);
+      column-gap: clamp(28px, 2.4vw, 64px);
+    }
+    .stage.with-video > :global(*) {
+      grid-column: 2;
+    }
+    .stage.with-video > .stage-top,
+    .stage.with-video > .host-tools {
+      grid-column: 1 / -1;
+    }
+    .stage.with-video > .host-tools {
+      grid-row: 11;
+    }
+    .stage.with-video > :global(.year-video) {
+      grid-area: 2 / 1 / 11 / 2;
+    }
     /* The same shape as the music page: a line across, then two equal cards. */
     .welcome {
       max-width: none;
@@ -1765,7 +1870,6 @@
       font-size: clamp(17px, 1.1vw, 28px);
       line-height: 1.55;
     }
-    .welcome .how-it-works,
     .welcome > .notice,
     .entry-grid {
       grid-column: 1 / -1;
@@ -1945,9 +2049,6 @@
     }
     .round-footer {
       flex-wrap: wrap;
-    }
-    .how-it-works {
-      gap: 18px;
     }
   }
   progress::-webkit-progress-bar {
