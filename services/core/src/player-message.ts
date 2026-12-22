@@ -49,6 +49,14 @@ export function playerEmbed(bot: DiscordBot) {
     track = state.current,
     queue: QueueEntry[] = bot.engine.queue ?? [];
   const embed = new EmbedBuilder();
+  if (!track && bot.engine.suspended)
+    return embed
+      .setColor(brand.loading)
+      .setAuthor({ name: 'Afterparty' })
+      .setTitle('Voice connection lost')
+      .setDescription(
+        'The music continues where it stopped when the bot is back, or when you use `/play`. Use `/stop` to end it.',
+      );
   if (!track)
     return embed
       .setColor(brand.idle)
@@ -59,13 +67,15 @@ export function playerEmbed(bot: DiscordBot) {
           ? 'Could not play this track. Try another one with `/play`.'
           : 'The queue is empty. Add something with `/play`.',
       );
-  const status = bot.engine.loading
-    ? 'Loading'
-    : state.buffering
-      ? 'Buffering'
-      : state.playing
-        ? 'Now playing'
-        : 'Paused';
+  const status = bot.engine.waitingForNetwork
+    ? 'Waiting for the network'
+    : bot.engine.loading
+      ? 'Loading'
+      : state.buffering
+        ? 'Buffering'
+        : state.playing
+          ? 'Now playing'
+          : 'Paused';
   embed
     .setColor(
       bot.engine.loading || state.buffering

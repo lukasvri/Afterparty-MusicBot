@@ -13,6 +13,7 @@ import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { Engine } from '../src/engine.ts';
 import { DiscordBot } from '../src/discord.ts';
+import { playerEmbed } from '../src/player-message.ts';
 import type { PcmDecoder, Prepared, Sink } from '../src/audio.ts';
 import type { Track } from '../src/types.ts';
 
@@ -189,7 +190,7 @@ test('an endless outage ends the wait instead of holding forever', async (t) => 
   f.engine.queue = [song(1)];
   f.network.up = false;
   await f.engine.startNext();
-  assert.equal(f.engine.current, null);
+  await until(() => f.engine.current === null, 'the wait ends');
   assert.notEqual(f.engine.lastError, '');
 });
 
@@ -337,6 +338,7 @@ test('Discord dropping the offline bot from the channel is not treated as a kick
   const f = await voice(t);
   const left = { id: 'synthetic-bot', channelId: null, guild: f.guild };
   close(f.bot.connection!, 1006);
+  f.bot.gatewayLost();
   f.bot.voiceState(left as never, left as never);
   assert.equal(f.engine.connected, true, 'recovery continues');
   transition(f.bot.connection!, VoiceConnectionStatus.Ready);
@@ -413,4 +415,162 @@ test('resuming a concert that was paused when voice was lost plays it', async (t
   await until(() => f.starts.length === 1, 'playback starts');
   assert.deepEqual(f.starts, [{ id: concert.entryId, offset: 720 }]);
   assert.equal(f.engine.paused, false);
+});
+
+test('a playing concert gets more tries when the network returns just before the check', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  const prepare = f.engine.prepare.bind(f.engine);
+  let failures = 2;
+  f.engine.prepare = async (...args) => {
+    if (failures-- > 0) throw new Error('Could not load the media source. Try another link.');
+    return prepare(...args);
+  };
+  void f.engine.recoverAudio();
+  await until(() => f.starts.length === 1, 'the concert starts again');
+  assert.deepEqual(f.starts, [{ id: concert.entryId, offset: 720 }]);
+  assert.equal(f.engine.queue.length, 2);
+});
+
+test('a playing song whose source is really gone gives way after a few tries', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  const prepare = f.engine.prepare.bind(f.engine);
+  let failures = 0;
+  f.engine.prepare = async (...args) => {
+    if (args[0].entryId === concert.entryId) {
+      failures++;
+      throw new Error('Video unavailable');
+    }
+    return prepare(...args);
+  };
+  void f.engine.recoverAudio();
+  await until(() => f.starts.length === 1, 'the next song starts');
+  assert.equal(f.starts[0].id, 'queued-1');
+  assert.equal(failures, 4);
+});
+
+test('a command that meets an outage finishes instead of waiting for the network', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  f.engine.networkPollMs = 60000;
+  f.network.up = false;
+  await f.engine.serialize(() => f.engine.skip());
+  assert.equal(f.engine.current?.entryId, 'queued-1');
+  assert.equal(f.engine.waitingForNetwork, true);
+  assert.equal(await f.engine.serialize(() => 'next queue edit'), 'next queue edit');
+});
+
+test('an outage does not use up the radio lookups for the song it holds', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  f.engine.queue = [];
+  f.engine.settings.radio = true;
+  let lookups = 0;
+  f.engine.providers.radio = async () => {
+    lookups++;
+    return null;
+  };
+  f.network.up = false;
+  void f.engine.recoverAudio();
+  await until(() => f.engine.waitingForNetwork, 'the engine waits');
+  f.engine.radioAttempt = concert.entryId;
+  f.engine.radioAttempts = 3;
+  f.engine.tick();
+  assert.equal(lookups, 0);
+  f.network.up = true;
+  await until(() => f.starts.length === 2, 'playback starts again');
+  f.engine.tick();
+  assert.equal(lookups, 1);
+});
+
+test('a returned song is one history entry and the player explains the wait', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  f.engine.tick();
+  f.engine.suspend();
+  const bot = { engine: f.engine, site: '', guildId: 'synthetic' } as unknown as DiscordBot;
+  assert.match(playerEmbed(bot).data.title!, /connection lost/i);
+  f.engine.connected = true;
+  await f.engine.startNext();
+  f.sink.ms = 1000;
+  f.engine.tick();
+  assert.deepEqual(
+    f.engine.historyEntries.map((track) => track.entryId),
+    [concert.entryId],
+  );
+  f.network.up = false;
+  f.engine.waitingForNetwork = true;
+  assert.match(playerEmbed(bot).data.author!.name, /network/i);
+});
+
+test('a bot removed while it reconnects stays away when the gateway works', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  const left = { id: 'synthetic-bot', channelId: null, guild: f.guild };
+  close(f.bot.connection!, 4006);
+  f.bot.voiceState(left as never, left as never);
+  assert.equal(f.engine.connected, false);
+  t.mock.timers.tick(600000);
+  await settle();
+  assert.equal(f.bot.connection, null);
+});
+
+for (const cause of ['voice server removed', 'gateway session dropped'] as const)
+  test(`the bot returns when nobody removed it: ${cause}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = await voice(t),
+      lost = f.bot.connection!;
+    if (cause === 'gateway session dropped') close(lost, 4014);
+    else f.adapters[0].onVoiceServerUpdate({ endpoint: null, guild_id: f.guild.id, token: '' });
+    assert.equal(lost.state.status, VoiceConnectionStatus.Disconnected);
+    t.mock.timers.tick(20000);
+    await settle();
+    t.mock.timers.tick(5000);
+    await settle();
+    assert(f.bot.connection && f.bot.connection !== lost, 'the bot joins again');
+  });
+
+test('a moved bot returns to the channel it was moved to', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  const asked: string[] = [];
+  f.guild.channels.fetch = async (id?: string) => {
+    asked.push(id!);
+    return f.channel;
+  };
+  const moved = { id: 'synthetic-bot', channelId: 'other-channel', guild: f.guild };
+  f.bot.voiceState(moved as never, moved as never);
+  close(f.bot.connection!, 1006);
+  t.mock.timers.tick(20000);
+  await settle();
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual(asked, ['other-channel']);
+});
+
+test('listeners can stop held music, and other controls explain the wait', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  close(f.bot.connection!, 1006);
+  t.mock.timers.tick(20000);
+  await settle();
+  const from = (channelId: string) =>
+    ({
+      user: { id: 'listener' },
+      guild: { members: { fetch: async () => ({ voice: { channel: { id: channelId } } }) } },
+    }) as never;
+  await assert.rejects(f.bot.sameVoice(from('synthetic-channel')), /trying to return.*\/stop/);
+  await assert.rejects(f.bot.sameVoice(from('elsewhere'), { ending: true }), /same voice channel/);
+  await f.bot.sameVoice(from('synthetic-channel'), { ending: true });
+  // Stopped while the bot is already joining again.
+  t.mock.timers.tick(5000);
+  await settle();
+  assert(f.bot.connection);
+  f.engine.stop();
+  transition(f.bot.connection, VoiceConnectionStatus.Ready);
+  await settle();
+  assert.equal(f.bot.connection, null, 'the bot does not sit silently in the channel');
+  assert.deepEqual(f.starts, []);
+  await assert.rejects(f.bot.sameVoice(from('synthetic-channel')), /Start playback with \/play/);
 });

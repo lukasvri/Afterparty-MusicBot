@@ -37,6 +37,7 @@ type Recovery = { track: Track; position: number; paused: boolean };
 const RECOVERED_AFTER_SECONDS = 120;
 const NETWORK_POLL_MS = 5000;
 const NETWORK_WAIT_MS = 600000;
+const START_RETRIES = 3;
 export class Engine extends EventEmitter {
   diagnostics = new AudioDiagnostics();
   recoveryEntry = '';
@@ -84,6 +85,10 @@ export class Engine extends EventEmitter {
   online: () => Promise<boolean> = async () => true;
   networkPollMs = NETWORK_POLL_MS;
   networkWaitMs = NETWORK_WAIT_MS;
+  waitingForNetwork = false;
+  /** A song that was playing, or that an outage stopped from starting. */
+  private heldEntry = '';
+  private startFailures = 0;
   private restoringEntry: string | null = null;
   /** Playback that lost its voice connection. The next start continues it. */
   private suspension: Recovery | null = null;
@@ -163,7 +168,8 @@ export class Engine extends EventEmitter {
       track.entryId !== this.lastEntry
     ) {
       this.lastEntry = track.entryId;
-      this.historyEntries.push(track);
+      // The same entry can start again after a lost voice connection.
+      if (this.historyEntries.at(-1)?.entryId !== track.entryId) this.historyEntries.push(track);
       this.historyEntries = this.historyEntries.slice(-50);
       const video = publicTrack(track);
       if (video)
@@ -180,7 +186,8 @@ export class Engine extends EventEmitter {
     }
     // Discovery needs no audible frames. Use source startup/buffering time to
     // fill the queue too; decoding and the transition remain mixer-owned.
-    if (this.current && this.connected && !this.paused) void this.ensureRadio();
+    if (this.current && this.connected && !this.paused && !this.waitingForNetwork)
+      void this.ensureRadio();
     this.emit('clock');
   }
   // Reconcile the consumed segment before restarting or advancing playback.
@@ -522,6 +529,7 @@ export class Engine extends EventEmitter {
       this.recoveryAttempts = 1;
     }
     this.diagnostics.note('recovery');
+    this.hold(track);
     await this.startTrack(
       track,
       track.live ? 0 : Math.min(position, Math.max(0, track.duration - 1)),
@@ -530,22 +538,59 @@ export class Engine extends EventEmitter {
     );
   }
   /**
-   * After a failed start: true when the network was down and is back, so the same song
-   * can be tried again. Without this a short outage would use up the whole queue.
+   * Decides what a failed start means. An outage holds the song, because a short one would
+   * otherwise use up the whole queue. A song that was already playing gets a few more tries.
    */
-  private async outageEnded(generation: number) {
-    if (await this.online()) return false;
-    if (generation !== this.generation) return false;
-    this.lastError = 'The network connection was lost. The music continues when it returns.';
-    this.diagnostics.note('network-wait');
-    this.changed();
-    const deadline = performance.now() + this.networkWaitMs;
-    while (performance.now() < deadline) {
-      await new Promise<void>((resolve) => setTimeout(resolve, this.networkPollMs).unref());
-      if (generation !== this.generation) return false;
-      if (await this.online()) return generation === this.generation;
+  private async holdAfterFailure(track: Track, offset: number, generation: number, error: unknown) {
+    const online = await this.online();
+    if (generation !== this.generation) return true;
+    const timedOut = error instanceof UserError && error.status === 504;
+    if (this.heldEntry !== track.entryId) {
+      if (online && !timedOut) return false;
+      this.hold(track);
     }
-    return false;
+    if (online && ++this.startFailures > START_RETRIES) return false;
+    // Callers such as a skip or the start of Core must not wait for the network.
+    void this.retryWhenOnline(track, offset, generation, online);
+    return true;
+  }
+  private async retryWhenOnline(track: Track, offset: number, generation: number, online: boolean) {
+    if (!online) {
+      this.waitingForNetwork = true;
+      this.lastError = 'The network connection was lost. The music continues when it returns.';
+      this.diagnostics.note('network-wait');
+      this.changed();
+    }
+    const deadline = performance.now() + this.networkWaitMs;
+    do {
+      await new Promise<void>((resolve) => setTimeout(resolve, this.networkPollMs).unref());
+      if (generation !== this.generation) return;
+      online ||= await this.online();
+      if (generation !== this.generation) return;
+    } while (!online && performance.now() < deadline);
+    if (!online) return this.dropCurrent();
+    if (this.waitingForNetwork) {
+      // Radio lookups that failed during the outage must not end the music later.
+      this.lastError = '';
+      this.radioAttempts = 0;
+      this.radioRetryAt = 0;
+    }
+    await this.startTrack(track, offset, this.paused, 'standard');
+  }
+  private hold(track: Track) {
+    if (this.heldEntry !== track.entryId) this.startFailures = 0;
+    this.heldEntry = track.entryId;
+  }
+  private dropCurrent() {
+    this.waitingForNetwork = false;
+    this.loading = false;
+    this.current = null;
+    this.segments = [];
+    this.emit('playbackFailure', this.lastError);
+    this.persist();
+    this.checkpoint();
+    this.changed();
+    if (this.queue.length) void this.startNext(this.paused);
   }
   async startTrack(
     track: Track,
@@ -557,6 +602,7 @@ export class Engine extends EventEmitter {
     this.bitrate = audioBitrate(this.channelBitrate, this.settings.audioBitrateKbps);
     const generation = ++this.generation;
     this.suspension = null;
+    this.waitingForNetwork = false;
     this.runId = null;
     this.abort?.abort();
     this.mixer?.destroy();
@@ -614,6 +660,7 @@ export class Engine extends EventEmitter {
       mixer.on('error', () => {});
       this.sink.play(encodeOpus(mixer, this.bitrate).stream, this.runId);
       this.loading = false;
+      this.startFailures = 0;
       if (this.paused) this.sink.pause();
       this.changed();
     } catch (error) {
@@ -625,26 +672,17 @@ export class Engine extends EventEmitter {
         }
       } else buffered?.decoder.stop();
       if (generation !== this.generation || signal.aborted) return;
-      if (await this.outageEnded(generation)) {
-        this.lastError = '';
-        await this.startTrack(track, offset, this.paused, 'standard');
-        return;
-      }
-      if (generation !== this.generation) return;
-      this.loading = false;
-      this.current = null;
-      this.segments = [];
+      if (await this.holdAfterFailure(track, offset, generation, error)) return;
       this.lastError = error instanceof Error ? error.message : 'Could not start the song.';
-      this.emit('playbackFailure', this.lastError);
-      this.persist();
-      this.checkpoint();
-      this.changed();
-      if (generation === this.generation && this.queue.length) void this.startNext(this.paused);
+      this.dropCurrent();
     }
   }
   async startNext(paused = false) {
     if (!this.connected) return;
-    if (this.suspension) this.requeue(this.suspension);
+    if (this.suspension) {
+      this.hold(this.suspension.track);
+      this.requeue(this.suspension);
+    }
     this.dropUnsafeRadio(this.radioSeed ?? this.current);
     const next = this.queue.shift();
     if (!next) {
@@ -854,6 +892,7 @@ export class Engine extends EventEmitter {
     this.loading = false;
     this.paused = false;
     this.lastEntry = '';
+    this.waitingForNetwork = false;
     if (clear) {
       this.suspension = null;
       this.restoringEntry = null;

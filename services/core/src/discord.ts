@@ -59,15 +59,9 @@ function adapterUnavailable({ state }: VoiceConnection) {
     state.reason === VoiceConnectionDisconnectReason.AdapterUnavailable
   );
 }
-/** The connection broke by itself. A person removing the bot gives a WebSocket close instead. */
-function voiceOutage(connection: VoiceConnection) {
-  return (
-    connection.state.status !== VoiceConnectionStatus.Ready &&
-    (connection.state.status !== VoiceConnectionStatus.Disconnected ||
-      adapterUnavailable(connection))
-  );
-}
 const VOICE_REJOIN_MS = 2000;
+/** How long after a gateway outage Discord may still report that it removed the bot. */
+const GATEWAY_OUTAGE_MS = 120000;
 /** About five minutes, for a router restart or a short provider outage. */
 const VOICE_RETURN_DELAYS_MS = [5000, 10000, 15000, 30000, 60000, 60000, 60000, 60000];
 export class DiscordBot {
@@ -78,6 +72,7 @@ export class DiscordBot {
   stateListener: (() => void) | null = null;
   joining = false;
   private returning: AbortController | null = null;
+  private gatewayLostAt = -Infinity;
   private voiceJoin: { channelId: string; task: Promise<void> } | null = null;
   client: Client;
   engine: Engine;
@@ -136,6 +131,7 @@ export class DiscordBot {
         engine.ready = true;
         engine.changed();
       });
+      this.client.on(Events.ShardReconnecting, () => this.gatewayLost());
       this.client.on(Events.VoiceStateUpdate, (before, after) => this.voiceState(before, after));
     }
     engine.on(
@@ -205,16 +201,26 @@ export class DiscordBot {
       if (timeout) clearTimeout(timeout);
     }
   }
+  gatewayLost() {
+    this.gatewayLostAt = performance.now();
+  }
   voiceState(before: VoiceState, after: VoiceState) {
     if (after.guild.id !== this.guildId || !this.connection) return;
     const channelId = this.connection.joinConfig.channelId;
     if (after.id === this.client.user?.id && !after.channelId) {
-      // Discord also removes a bot whose network went away. A person removing it
-      // closes a working connection, which reports code 4014.
-      if (voiceOutage(this.connection)) return;
+      // Discord also removes a bot whose network went away, and reports it once the gateway
+      // is back. With a working gateway a person removed the bot.
+      if (
+        this.connection.state.status !== VoiceConnectionStatus.Ready &&
+        performance.now() - this.gatewayLostAt < GATEWAY_OUTAGE_MS
+      )
+        return;
       this.disconnect();
       return;
     }
+    // Someone moved the bot. A later return or restart belongs in the new channel.
+    if (after.id === this.client.user?.id && after.channelId)
+      this.engine.store.set('voice-channel', after.channelId);
     const channel = channelId ? after.guild.channels.cache.get(channelId) : undefined;
     if (
       !this.testing &&
@@ -268,6 +274,11 @@ export class DiscordBot {
       this.engine.lastError = 'Could not restore the voice connection. Use /play to try again.';
       this.engine.changed();
       return true;
+    }
+    // A listener can stop the music while the bot is on its way back.
+    if (this.returning && !this.engine.suspended && !this.engine.current) {
+      this.disconnect();
+      return false;
     }
     await this.engine.startNext(recovery?.paused === true);
     return false;
@@ -389,8 +400,8 @@ export class DiscordBot {
     });
   }
   /** Discord or the network ended the connection. Hold the song and try to come back. */
-  private loseVoice(removed: boolean) {
-    const hold = !removed && !this.testing && Boolean(this.engine.current);
+  private loseVoice() {
+    const hold = !this.testing && Boolean(this.engine.current);
     if (hold) this.engine.suspend();
     this.disconnect();
     if (hold) void this.returnToVoice();
@@ -445,7 +456,7 @@ export class DiscordBot {
           this.engine.lastError =
             'The Discord voice connection was closed. Use /play to try again.';
           this.engine.diagnostics.note('voice-error');
-          this.loseVoice(false);
+          this.loseVoice();
         }
         return;
       }
@@ -476,7 +487,7 @@ export class DiscordBot {
           'Could not restore the Discord voice connection. Use /play to try again.';
         this.engine.diagnostics.note('voice-error');
         clearDeadline();
-        this.loseVoice(!voiceOutage(connection));
+        this.loseVoice();
       }, 20000);
       deadline.unref();
     });
@@ -504,14 +515,25 @@ export class DiscordBot {
     this.engine.ducking = false;
     this.engine.setConnection(false);
   }
-  async sameVoice(interaction: ChatInputCommandInteraction | ButtonInteraction, join = false) {
+  async sameVoice(
+    interaction: ChatInputCommandInteraction | ButtonInteraction,
+    { join = false, ending = false } = {},
+  ) {
     const member = await interaction.guild!.members.fetch(interaction.user.id),
       channel = member.voice.channel;
     if (!channel) throw new UserError('Join a voice channel first.');
     if (this.connection && channel.id !== this.connection.joinConfig.channelId)
       throw new UserError('You must be in the same voice channel as the bot.');
     if (join) await this.join(channel);
-    else if (!this.connection) throw new UserError('Start playback with /play first.');
+    else if (!this.connection) {
+      if (!this.engine.suspended) throw new UserError('Start playback with /play first.');
+      if (channel.id !== this.engine.store.get<string | null>('voice-channel', null))
+        throw new UserError('You must be in the same voice channel as the bot.');
+      if (!ending)
+        throw new UserError(
+          'The bot lost its voice connection and is trying to return. Use `/stop` to end playback.',
+        );
+    }
     return member;
   }
   async manager(interaction: ChatInputCommandInteraction) {
@@ -523,8 +545,8 @@ export class DiscordBot {
     try {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       if (interaction.isButton()) {
-        await this.sameVoice(interaction);
         const id = playerAction(interaction.customId);
+        await this.sameVoice(interaction, { ending: id === 'stop' });
         const e = this.engine;
         if (id === 'more') {
           await interaction.editReply({
@@ -586,7 +608,7 @@ export class DiscordBot {
       if (['play', 'play-next', 'play-advanced'].includes(name)) {
         if (boolean('split'))
           throw new UserError('Chapter splitting is not supported. Leave split off and try again.');
-        await this.sameVoice(interaction, true);
+        await this.sameVoice(interaction, { join: true });
         if (!this.musicChannelId && interaction.guild) {
           const target =
             interaction.guild!.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ??
@@ -630,7 +652,7 @@ export class DiscordBot {
         if (link) {
           const id = youtubeId(link);
           if (!id) throw new UserError('Use a valid YouTube URL.');
-          await this.sameVoice(interaction, true);
+          await this.sameVoice(interaction, { join: true });
           const count = await this.commands.add(id, interaction.user.id, { concert: true });
           await this.playerMessage.confirmQueue(count, true);
           await this.updateMessage(true);
@@ -674,7 +696,7 @@ export class DiscordBot {
         }
         const favorite = favorites.find((f) => f.name === text('name', true));
         if (!favorite) throw new UserError('Favorite not found.');
-        await this.sameVoice(interaction, true);
+        await this.sameVoice(interaction, { join: true });
         const count = await this.commands.add(favorite.query, interaction.user.id, {
           next: boolean('immediate') || boolean('skip'),
           immediate: boolean('skip'),
@@ -715,7 +737,9 @@ export class DiscordBot {
         await interaction.deleteReply();
         return;
       }
-      const member = await this.sameVoice(interaction);
+      const member = await this.sameVoice(interaction, {
+        ending: name === 'stop' || name === 'disconnect',
+      });
       if (name === 'vote-skip') {
         if (!e.current) throw new UserError('No track is playing.');
         const sub = interaction.options.getSubcommand();

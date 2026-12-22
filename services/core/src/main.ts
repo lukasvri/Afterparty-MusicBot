@@ -120,6 +120,9 @@ client.on(Events.InteractionCreate, (i) => {
 client.on(Events.VoiceStateUpdate, (before, after) =>
   guilds.sessions.get(after.guild.id)?.bot.voiceState(before, after),
 );
+client.on(Events.ShardReconnecting, () => {
+  for (const s of guilds.sessions.values()) s.bot.gatewayLost();
+});
 client.on(Events.GuildCreate, (g) => {
   void ensure(g.id).catch(() => console.warn('En Discord-server kunne ikke startes.'));
 });

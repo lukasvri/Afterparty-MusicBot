@@ -35,12 +35,14 @@ condition instead of pretending that local settings control Discord.
   start a new set of attempts.
 - Before Core gives up on a song, it checks whether the host can reach YouTube at all. During
   an outage it holds the song at its position and checks every five seconds for up to ten
-  minutes, so a short outage cannot use up the queue. A song that fails while the network
-  works is still dropped at once.
+  minutes, so the queue stays. Commands and other servers do not wait for it. A song that was
+  already playing gets three more tries, five seconds apart, once the network works. A new
+  song that fails while the network works is dropped at once.
 - A voice connection has 20 seconds to recover. After that, Core keeps the song and its
-  position, and tries to rejoin the channel for about five minutes while a listener is there.
-  Removing the bot, stopping playback or an empty channel ends this. A new `/play` or a Core
-  restart also continues the held song.
+  position, and tries for about five minutes to rejoin the channel it was last in, while a
+  listener is there. `/stop`, `/disconnect`, removing the bot or an empty channel ends this.
+  `/play` or a Core restart also continues the held song. If the first join after a restart
+  fails, the song waits for `/play`.
 - Buffering freezes the reported authoritative audio position without reporting an explicit
   pause. The browser retains its player during the stall, then uses normal sustained-drift
   correction after recovery. Explicit pause remains immediate.
