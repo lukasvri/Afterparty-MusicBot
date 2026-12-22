@@ -70,6 +70,17 @@ const OWN_LEAVE_MS = 10000;
 const GATEWAY_OUTAGE_MS = 120000;
 /** About five minutes, for a router restart or a short provider outage. */
 const VOICE_RETURN_DELAYS_MS = [5000, 10000, 15000, 30000, 60000, 60000, 60000, 60000];
+/** Discord drops suggestions after three seconds, and the answer needs time to travel. */
+const SUGGESTIONS_MS = 2400;
+/** Shortest time between two searches for one listener. */
+const SEARCH_GAP_MS = 1000;
+const OWN_SUGGESTIONS = 5;
+/** Names the command and the kind of error. Messages can hold links and song requests. */
+function logFailure(action: string, error: unknown) {
+  if (error instanceof UserError) return;
+  const { name, code } = Object(error) as { name?: string; code?: string | number };
+  console.warn(`Discord action ${action} failed: ${name ?? 'unknown'} ${code ?? ''}`.trim());
+}
 export class DiscordBot {
   metrics: Metrics;
   ownsClient: boolean;
@@ -99,6 +110,7 @@ export class DiscordBot {
   talking = new Set<string>();
   idleSince = Date.now();
   autocompleteAt = new Map<string, number>();
+  autocompleteLatest = new Map<string, AutocompleteInteraction>();
   testing = false;
   admitVoice: (() => void) | null = null;
   constructor(
@@ -200,6 +212,7 @@ export class DiscordBot {
       }
       await interaction.editReply(queueView(this, Number(page), Number(size)));
     } catch (error) {
+      logFailure(action, error);
       // Redraw first: a refused choice usually means the list is out of date.
       await interaction.editReply(queueView(this, Number(page), Number(size))).catch(() => {});
       await interaction
@@ -213,11 +226,13 @@ export class DiscordBot {
         .catch(() => {});
     }
   }
-  /** Favorites and recent songs to choose from before anything is typed. */
+  /** The listener's favorites and recent songs with every typed word in their name. */
   private suggestions(author: string, query: string) {
-    const wanted = query.toLocaleLowerCase(),
-      matches = (value: string, name: string) =>
-        value.length <= 100 && name.toLocaleLowerCase().includes(wanted),
+    const words = query.toLocaleLowerCase().split(/\s+/),
+      matches = (value: string, name: string) => {
+        const text = name.toLocaleLowerCase();
+        return value.length <= 100 && words.every((word) => text.includes(word));
+      },
       choices = new Map<string, string>();
     // Leave room for recent songs below a long list of favorites.
     for (const f of this.engine.store
@@ -225,15 +240,17 @@ export class DiscordBot {
       .filter((f) => matches(f.query, f.name))
       .slice(0, 10))
       choices.set(f.query, '⭐ ' + f.name);
+    const videos = new Set([...choices.keys()].map(youtubeId));
     for (const { video } of this.engine.store.history(50)) {
       const link = video.url ?? 'https://www.youtube.com/watch?v=' + video.id,
         name = video.artist + ' · ' + video.title;
-      if (!choices.has(link) && matches(link, name)) choices.set(link, name);
+      if (videos.has(video.id) || !matches(link, name)) continue;
+      videos.add(video.id);
+      choices.set(link, name);
     }
     return [...choices].slice(0, 25).map(([value, name]) => ({ name: cut(name, 100), value }));
   }
   async autocomplete(interaction: AutocompleteInteraction) {
-    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const focused = interaction.options.getFocused(true),
         query = String(focused.value).trim();
@@ -253,34 +270,54 @@ export class DiscordBot {
         await interaction.respond([]);
         return;
       }
-      if (query.length < 3) {
-        await interaction.respond(this.suggestions(interaction.user.id, query));
+      const own = this.suggestions(interaction.user.id, query);
+      // A pasted link is already the answer.
+      if (query.length < 3 || /^https?:\/\//i.test(query)) {
+        await interaction.respond(own);
         return;
       }
-      const now = Date.now(),
-        last = this.autocompleteAt.get(interaction.user.id) ?? 0;
-      if (now - last < 1000) {
-        await interaction.respond([]);
-        return;
-      }
-      if (this.autocompleteAt.size > 1000) this.autocompleteAt.clear();
-      this.autocompleteAt.set(interaction.user.id, now);
-      const tracks = await Promise.race([
-        this.engine.providers.search(query, 5),
-        new Promise<Track[]>((resolve) => {
-          timeout = setTimeout(() => resolve([]), 2000);
-        }),
-      ]);
-      await interaction.respond(
-        tracks.map((t) => ({
-          name: cut(t.artist + ' · ' + t.title, 100),
-          value: 'https://www.youtube.com/watch?v=' + t.id,
-        })),
-      );
+      const choices = own.slice(0, OWN_SUGGESTIONS),
+        known = new Set(choices.map((choice) => youtubeId(choice.value))),
+        tracks = await this.searchWhileTyping(interaction, query).catch(() => []);
+      for (const t of tracks)
+        if (!known.has(t.id))
+          choices.push({
+            name: cut(t.artist + ' · ' + t.title, 100),
+            value: 'https://www.youtube.com/watch?v=' + t.id,
+          });
+      await interaction.respond(choices);
     } catch {
       if (!interaction.responded) await interaction.respond([]).catch(() => {});
+    }
+  }
+  /** Searches at most once a second, for the text the listener stopped at. */
+  private async searchWhileTyping(
+    interaction: AutocompleteInteraction,
+    query: string,
+  ): Promise<Track[]> {
+    const author = interaction.user.id,
+      started = Date.now(),
+      last = this.autocompleteAt.get(author) ?? 0,
+      // The clock can be set back, which must not make anyone wait longer.
+      wait = Math.min(SEARCH_GAP_MS, last + SEARCH_GAP_MS - started);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    this.autocompleteLatest.set(author, interaction);
+    try {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      if (this.autocompleteLatest.get(author) !== interaction) return [];
+      const now = Date.now();
+      if (this.autocompleteAt.size > 1000) this.autocompleteAt.clear();
+      this.autocompleteAt.set(author, now);
+      return await Promise.race([
+        this.engine.providers.search(query, 5),
+        new Promise<Track[]>((resolve) => {
+          timeout = setTimeout(() => resolve([]), SUGGESTIONS_MS - (now - started));
+        }),
+      ]);
     } finally {
-      if (timeout) clearTimeout(timeout);
+      clearTimeout(timeout);
+      if (this.autocompleteLatest.get(author) === interaction)
+        this.autocompleteLatest.delete(author);
     }
   }
   gatewayLost() {
@@ -984,6 +1021,10 @@ export class DiscordBot {
           (playing ? ` Now playing **${plain(playing.title, 100)}**.` : ''),
       );
     } catch (error) {
+      logFailure(
+        interaction.isButton() ? playerAction(interaction.customId) : interaction.commandName,
+        error,
+      );
       const message =
         error instanceof UserError
           ? error.message

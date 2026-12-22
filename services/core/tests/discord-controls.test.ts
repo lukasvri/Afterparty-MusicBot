@@ -31,6 +31,7 @@ function favoriteFixture() {
       },
     },
     autocompleteAt: new Map<string, number>(),
+    autocompleteLatest: new Map<string, unknown>(),
     sameVoice: async () => {
       voiceChecks++;
     },
@@ -162,7 +163,88 @@ test('favorite autocomplete caps saved choices at the Discord limit without prov
   }
 });
 
-test('music autocomplete remains bounded, throttles searches, and recovers provider failures', async (context) => {
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test('fast typing searches once a second and answers for the last text', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const t = favoriteFixture();
+  const searches: string[] = [];
+  try {
+    t.bot.engine.providers.search = async (query: string) => {
+      searches.push(query);
+      return [{ id: 'abcdefghijk', artist: 'Artist', title: query }] as never;
+    };
+    const type = (value: string) => {
+      const call = autocompleteInteraction('play', 'query', value);
+      t.bot.handleInteraction(call.interaction as never);
+      return call;
+    };
+    const first = type('Exa');
+    await first.responded;
+    context.mock.timers.tick(200);
+    const passed = type('Examp');
+    context.mock.timers.tick(200);
+    const last = type('Example song');
+    await settle();
+    assert.deepEqual(last.replies, [], 'the last text waits for its turn instead of going empty');
+    context.mock.timers.tick(600);
+    await Promise.all([passed.responded, last.responded]);
+    assert.deepEqual(searches, ['Exa', 'Example song']);
+    assert.deepEqual(passed.replies, [[]]);
+    assert.deepEqual(last.replies, [
+      [{ name: 'Artist · Example song', value: 'https://www.youtube.com/watch?v=abcdefghijk' }],
+    ]);
+    assert.equal(t.bot.autocompleteLatest.size, 0);
+  } finally {
+    t.close();
+  }
+});
+
+test('typed text finds own favorites and recent songs beside, or instead of, the search', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10_000 });
+  const t = favoriteFixture();
+  const link = (id: string) => 'https://www.youtube.com/watch?v=' + id;
+  const track = (id: string, artist: string, title: string) =>
+    ({ id, artist, title, duration: 200, image: '', source: 'youtube' }) as never;
+  try {
+    t.store.favorite('listener', 'Queen · Bohemian Rhapsody', 'https://youtu.be/favorite001');
+    t.store.record('one', track('favorite001', 'Queen', 'Bohemian Rhapsody'), 1);
+    t.store.record('two', track('recent00001', 'Queen', 'Bohemian Live'), 2);
+    const own = [
+      { name: '⭐ Queen · Bohemian Rhapsody', value: 'https://youtu.be/favorite001' },
+      { name: 'Queen · Bohemian Live', value: link('recent00001') },
+    ];
+    const ask = async (value: string, pass = 0) => {
+      const call = autocompleteInteraction('play', 'query', value);
+      t.bot.handleInteraction(call.interaction as never);
+      await settle();
+      if (pass) context.mock.timers.tick(pass);
+      await call.responded;
+      context.mock.timers.tick(5000);
+      return call.replies[0];
+    };
+    t.bot.engine.providers.search = async () =>
+      [track('favorite001', 'Queen', 'Bohemian'), track('found000001', 'Queen', 'New')] as never;
+    assert.deepEqual(await ask('bohemian queen'), [
+      ...own,
+      { name: 'Queen · New', value: link('found000001') },
+    ]);
+    t.bot.engine.providers.search = async () => {
+      throw Error('Provider unavailable');
+    };
+    assert.deepEqual(await ask('bohemian queen'), own);
+    t.bot.engine.providers.search = () => new Promise(() => {});
+    assert.deepEqual(await ask('bohemian queen', 2400), own, 'in time for the three seconds');
+    t.bot.engine.providers.search = async () => {
+      throw Error('Unexpected provider search');
+    };
+    assert.deepEqual(await ask(link('found000001')), [], 'a pasted link is already an answer');
+  } finally {
+    t.close();
+  }
+});
+
+test('music autocomplete remains bounded and recovers provider failures', async (context) => {
   const t = favoriteFixture();
   let now = 10_000,
     searches = 0;
@@ -179,11 +261,6 @@ test('music autocomplete remains bounded, throttles searches, and recovers provi
     assert.deepEqual(first.replies[0], [
       { name: 'Artist · Example song', value: 'https://www.youtube.com/watch?v=abcdefghijk' },
     ]);
-    const throttled = autocompleteInteraction('play', 'query', 'Example song');
-    t.bot.handleInteraction(throttled.interaction as never);
-    await throttled.responded;
-    assert.deepEqual(throttled.replies[0], []);
-    assert.equal(searches, 1);
     now += 1000;
     const failed = autocompleteInteraction('play-next', 'query', 'Another');
     t.bot.handleInteraction(failed.interaction as never);
@@ -331,6 +408,55 @@ test('unskip preserves explicitly replayed radio tracks and their private or con
     } finally {
       t.close();
     }
+  }
+});
+
+test('going back again reaches earlier songs instead of returning to the one just left', async () => {
+  const t = replayFixture();
+  try {
+    const [first, second, third] = ['A', 'B', 'C'].map((name) =>
+      t.song('song000000' + name, 'Song ' + name),
+    );
+    const back = () => t.commands.execute({ action: 'unskip' }, 'discord', 'listener');
+    // Repeating a song plays the same recording under a new entry.
+    const repeated = { ...third, entryId: 'repeated' };
+    t.engine.current = repeated;
+    t.engine.historyEntries = [first, second, third, repeated];
+    const heard = () => t.engine.historyEntries.push(t.engine.current!);
+    await back();
+    assert.equal(t.engine.current?.id, second.id);
+    heard();
+    await back();
+    assert.equal(t.engine.current?.id, first.id);
+    // Not audible yet, so it is not in the history when the next press comes.
+    await assert.rejects(back(), /no previous song/);
+    assert.equal(t.engine.current?.id, first.id);
+    assert.deepEqual(
+      t.engine.queue.map((song) => song.id),
+      [second.id, third.id],
+      'the way forward is still there',
+    );
+  } finally {
+    t.close();
+  }
+});
+
+test('an unexpected command failure is logged without its private text', async (context) => {
+  const t = favoriteFixture();
+  const warn = context.mock.method(console, 'warn', () => {});
+  try {
+    t.bot.sameVoice = async () => {
+      throw Object.assign(Error('secret words'), { code: 50013 });
+    };
+    await t.bot.interaction(t.interaction('use') as never);
+    assert.match(t.replies.at(-1)!, /could not be completed/);
+    const line = warn.mock.calls.map((call) => call.arguments.join(' ')).join();
+    assert.match(line, /favorites.*Error.*50013/);
+    assert.doesNotMatch(line, /secret|listener|Evening/);
+    await t.bot.interaction(t.interaction('use', 'Missing') as never);
+    assert.equal(warn.mock.callCount(), 1, 'an expected refusal is not an error');
+  } finally {
+    t.close();
   }
 });
 

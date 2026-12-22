@@ -44,6 +44,7 @@ function fixture(count = 0) {
     engine,
     commands: new Commands(engine),
     autocompleteAt: new Map<string, number>(),
+    autocompleteLatest: new Map<string, unknown>(),
     // The bot plays in the channel called 'voice'.
     connection: { joinConfig: { channelId: 'voice' } },
   }) as DiscordBot;
