@@ -1347,7 +1347,7 @@ export class Providers {
       .slice(0, 5)) {
       if ((this.emptyMixes.get(entry.id) ?? 0) > now) continue;
       const known = now - (mix(entry.id)?.at ?? -Infinity) < RADIO_MIX_CACHE_MS;
-      let found: Track[] = [];
+      let found: Track[];
       try {
         found = await this.youtubeMix(entry, eligible);
         if (!known && !mix(entry.id)) this.emptyMixes.set(entry.id, now + 3600000);

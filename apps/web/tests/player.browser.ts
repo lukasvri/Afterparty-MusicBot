@@ -142,7 +142,7 @@ async function fixture(
         video('queued00002', 'City after dark', 'Night Bus'),
       ];
   let heldMutation: Promise<void> | null = null;
-  const openedAt = Date.now();
+  let openedAt = Date.now();
   const snapshot = (isHost: boolean): Room => ({
     code,
     version,
@@ -464,6 +464,7 @@ async function fixture(
       else if (input.action === 'play') playing = true;
       else if (input.action === 'seek') {
         position = input.position;
+        openedAt = Date.now();
         if (scheduledSeek) {
           playbackKey = `seek-instance-${version}`;
           startsAt = playing ? Date.now() + 1500 : undefined;
@@ -706,6 +707,11 @@ for (const wait of [0, 300, 900])
         'the video stays where the host put it',
       );
       assert(lead.load === undefined || Math.abs(lead.load - 0.25) < 0.3, JSON.stringify(lead));
+      release();
+      await f.page
+        .locator('.player-status')
+        .filter({ hasText: 'Updating shared playback' })
+        .waitFor({ state: 'detached' });
       assert.deepEqual(f.errors, []);
     } finally {
       release();
