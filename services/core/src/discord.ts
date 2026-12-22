@@ -341,6 +341,7 @@ export class DiscordBot {
         performance.now() - this.gatewayLostAt < GATEWAY_OUTAGE_MS
       )
         return;
+      this.commands.cancelSleep();
       this.disconnect();
       return;
     }
@@ -365,8 +366,10 @@ export class DiscordBot {
     }
     const timer = setTimeout(() => {
       // Discord does not report who came back while its gateway was away, so look again.
-      if (this.engine.settings.leaveIfNoListeners && this.alone(guild)) this.leaveEmptyChannel();
-      else this.listenerReturned();
+      if (this.engine.settings.leaveIfNoListeners && this.alone(guild)) {
+        this.commands.cancelSleep();
+        this.leaveEmptyChannel();
+      } else this.listenerReturned();
     }, EMPTY_CHANNEL_MS);
     timer.unref();
     this.emptyChannel = timer;
@@ -409,10 +412,13 @@ export class DiscordBot {
         if (
           this.engine.settings.secondsToWaitAfterQueueEmpties > 0 &&
           Date.now() - this.idleSince > this.engine.settings.secondsToWaitAfterQueueEmpties * 1000
-        )
+        ) {
+          this.commands.cancelSleep();
           this.disconnect();
+        }
       } else this.idleSince = Date.now();
     }, 3000);
+    this.commands.restoreSleep();
     await this.restore(guild);
     if (this.engine.current)
       await this.playerMessage

@@ -54,6 +54,9 @@ condition instead of pretending that local settings control Discord.
   bot follows. `/stop` and `/disconnect` work from the new channel too.
 - An explicit stop clears the queue, but the player offers the stopped songs back, at the same
   position, until something else is queued. This is in memory only and ends with a Core restart.
+- The sleep timer is a saved moment. It holds through an outage or a Core restart, and a moment
+  that passed while Core was down stops the saved music. Stopping, disconnecting or leaving an
+  empty or finished channel ends it, so it never cuts off a later session.
 - Core keeps up to 20 seconds of decoded music in front of the mixer to outlast a network
   interruption, and only about a third of a second after it. A new volume and ducking therefore reach
   listeners in under a second, gliding instead of jumping. After an interruption long enough to
