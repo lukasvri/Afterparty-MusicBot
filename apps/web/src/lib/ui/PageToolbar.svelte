@@ -23,7 +23,9 @@
     <h1 {id}>{title}</h1>
     {#if description && !compact}<p class="page-description">{description}</p>{/if}
   </div>
-  {#if actions}<div class="page-actions" aria-label="Page actions">{@render actions()}</div>{/if}
+  {#if actions}<div class="page-actions" role="group" aria-label="Page actions">
+      {@render actions()}
+    </div>{/if}
 </header>
 
 <style>

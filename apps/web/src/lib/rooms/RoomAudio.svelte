@@ -25,6 +25,7 @@
   } from '../../../../../lib/playback-sync.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
+  import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   import {
     confirmsPlayerIntent,
@@ -62,6 +63,7 @@
     syncMode = $state<SyncMode>(DEFAULT_SYNC_MODE),
     playerEpoch = $state(0);
   let stage: HTMLDivElement;
+  let exitButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let fullscreenFallback = $state(false);
   let diagnostics = $state<ReturnType<typeof playerDiagnostics> | null>(null);
@@ -92,7 +94,8 @@
       /* Iframe RPC can briefly disappear while a source is replaced. */
     }
   }
-  async function toggleFullscreen() {
+  /** Fills the screen with only the video. */
+  export async function toggleFullscreen() {
     try {
       if (fullscreen) {
         await leaveFullscreen(stage);
@@ -106,6 +109,17 @@
       message = 'Fullscreen is unavailable in this browser.';
     }
   }
+  // Move the keyboard along when the button that filled the screen is now hidden behind it.
+  $effect(() => {
+    if (!fullscreen) return;
+    const before = document.activeElement;
+    if (!(before instanceof HTMLElement) || before === document.body || stage.contains(before))
+      return;
+    exitButton?.focus({ preventScroll: true });
+    return () => {
+      if (before.isConnected) before.focus({ preventScroll: true });
+    };
+  });
   onMount(() => {
     const read = () => {
       audio = readAudioPreferences(
@@ -198,6 +212,8 @@
     onPlaybackError?: (failed: boolean) => void;
   } = $props();
   let container = $state<HTMLDivElement>();
+  const cover = $derived(coverSource(room.current?.image ?? ''));
+  let brokenCover = $state('');
   let player: Player | null = null;
   let ready = $state(false),
     loading = $state(false),
@@ -893,6 +909,7 @@
   {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
   {#if fullscreen}<button
       class="button secondary exit-fullscreen"
+      bind:this={exitButton}
       onclick={() => {
         void toggleFullscreen();
       }}
@@ -901,6 +918,16 @@
     </button>{/if}
   {#if !enabled}
     <div class="audio-prompt">
+      {#if cover && brokenCover !== cover}
+        <img
+          class="backdrop"
+          src={cover}
+          alt=""
+          decoding="async"
+          referrerpolicy="no-referrer"
+          onerror={() => (brokenCover = cover)}
+        />
+      {/if}
       <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
       <button class="button primary" onclick={activate} disabled={loading}>
         <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
@@ -1043,6 +1070,22 @@
 {/if}
 
 <style>
+  .audio-prompt {
+    overflow: hidden;
+  }
+  .audio-prompt > :global(*) {
+    position: relative;
+  }
+  .audio-prompt > .backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    /* Dark enough for the text above it, whatever the cover looks like. */
+    filter: blur(28px) brightness(0.28);
+    transform: scale(1.15);
+  }
   .player-status {
     display: flex;
     align-items: center;

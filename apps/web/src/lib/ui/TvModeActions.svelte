@@ -1,0 +1,81 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    enterFullscreen,
+    fullscreenElement,
+    leaveFullscreen,
+  } from '../../../../../lib/fullscreen.ts';
+  let {
+    active,
+    onToggle,
+    onVideoOnly,
+  }: {
+    active: boolean;
+    onToggle: () => void;
+    /** Fills the screen with only the video. Absent while nothing plays. */
+    onVideoOnly?: (() => void) | undefined;
+  } = $props();
+  let fullscreen = $state(false);
+  let refused = $state(false);
+  let gone = false;
+
+  async function fill() {
+    const filled = await enterFullscreen(document.documentElement);
+    // The answer can arrive after TV mode or the room was left.
+    if (gone || !active) await leaveFullscreen(document.documentElement);
+    return filled;
+  }
+  function toggle() {
+    refused = false;
+    const entering = !active;
+    onToggle();
+    // A browser that refuses full screen, such as on some phones, still gets the TV layout.
+    if (entering) void fill();
+    else void leaveFullscreen(document.documentElement);
+  }
+  onMount(() => {
+    const changed = () => (fullscreen = fullscreenElement(document) !== null);
+    changed();
+    document.addEventListener('fullscreenchange', changed);
+    document.addEventListener('webkitfullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+      document.removeEventListener('webkitfullscreenchange', changed);
+      gone = true;
+      // Leaving the room ends the TV view it filled the screen with.
+      void leaveFullscreen(document.documentElement);
+    };
+  });
+</script>
+
+{#if active && !fullscreen}
+  <span class="refused" role="status">
+    {refused ? 'Full screen is not available in this browser.' : ''}
+  </span>
+  {#if !refused}
+    <button class="button secondary" onclick={async () => (refused = !(await fill()))}>
+      Full screen
+    </button>
+  {/if}
+{/if}
+{#if active && onVideoOnly}
+  <button class="button secondary" onclick={onVideoOnly}>Video only</button>
+{/if}
+<button
+  class="button secondary"
+  aria-pressed={active}
+  title={active ? undefined : 'Full screen with the video, a QR code and the next songs'}
+  onclick={toggle}
+>
+  {active ? 'Exit TV mode' : 'TV mode'}
+</button>
+
+<style>
+  .refused {
+    align-self: center;
+    color: var(--muted);
+  }
+  .refused:empty {
+    display: none;
+  }
+</style>

@@ -292,6 +292,27 @@ test('older polling snapshots preserve the newer clock while updating permission
   f.client.destroy();
 });
 
+test('a failed first read says whether trying again can help', async () => {
+  for (const [status, retrying] of [
+    [503, true],
+    [429, true],
+    [404, false],
+    [403, false],
+  ] as const) {
+    let failing = true;
+    const f = fixture(async () =>
+      failing ? json({ error: 'Synthetic failure' }, status) : json(room()),
+    );
+    assert.equal(await f.client.join('ROOM0001'), false);
+    assert.equal(f.state.retrying, retrying, String(status));
+    failing = false;
+    await f.client.refresh();
+    assert.equal(f.state.connection, 'connected');
+    assert.equal(f.state.retrying, false);
+    f.client.destroy();
+  }
+});
+
 test('seek sends server position and revision; read failures stop local playback without transport commands', async () => {
   let reads = 0;
   const f = fixture(async (_path, init) => {
@@ -547,6 +568,7 @@ test('leave cancels reads, searches and polling, clears the view and preserves o
     room: null,
     connection: 'idle',
     busy: false,
+    retrying: false,
     error: '',
     searching: false,
     searchIncomplete: false,

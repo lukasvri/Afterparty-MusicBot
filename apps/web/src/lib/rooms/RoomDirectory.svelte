@@ -168,8 +168,8 @@
   </div>
   <footer class="directory-footer">
     <div>
-      <strong>Have a soundtrack in mind?</strong>
-      <p>Start a room and make it your own.</p>
+      <strong>Listening in Discord instead?</strong>
+      <p>Follow a server’s shared concert here on the web.</p>
     </div>
     <div class="room-actions">
       <a class="button secondary" href="/discord">

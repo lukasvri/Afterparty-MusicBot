@@ -1,6 +1,7 @@
 <script lang="ts">
   import AppTheme from '#lib/ui/AppTheme.svelte';
   import { onMount, type Snippet } from 'svelte';
+  import { page } from '$app/state';
   import { initializeErrorReporting } from '../../../../lib/error-reporting.ts';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import { motionEnabled, motionKey } from '#lib/ui/motion.ts';
@@ -16,6 +17,16 @@
     return browserStorage.subscribe(motionKey, apply);
   });
 </script>
+
+<svelte:head>
+  <meta property="og:site_name" content="Afterparty" />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content={`${page.url.origin}/afterparty-share.png`} />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Afterparty. Good music needs good company." />
+  <meta name="twitter:card" content="summary_large_image" />
+</svelte:head>
 
 <AppTheme />
 {@render children()}

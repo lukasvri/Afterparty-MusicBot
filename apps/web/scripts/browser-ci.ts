@@ -59,6 +59,7 @@ export const BROWSER_GROUPS: readonly (readonly string[])[] = [
     'tests/scenery.browser.ts',
     'tests/directory.browser.ts',
     'tests/audio-settings.browser.ts',
+    'tests/room-view.browser.ts',
   ],
   [],
 ];

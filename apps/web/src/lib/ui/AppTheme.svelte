@@ -6,8 +6,17 @@
       font-weight: 100 900;
       font-display: swap;
     }
+    /* Arial with Inter's proportions, so text keeps its place when Inter arrives. */
+    @font-face {
+      font-family: 'Inter Fallback';
+      src: local('Arial');
+      ascent-override: 90.49%;
+      descent-override: 22.56%;
+      line-gap-override: 0%;
+      size-adjust: 107.06%;
+    }
     :root {
-      font-family: Inter, Arial, sans-serif;
+      font-family: Inter, 'Inter Fallback', Arial, sans-serif;
       color: #f4f3ef;
       background: #0c0d10;
       font-synthesis: none;
@@ -399,6 +408,10 @@
     }
     .invite {
       flex-shrink: 0;
+    }
+    .button.invite .room-code {
+      color: inherit;
+      border-color: currentColor;
     }
     .room-code {
       font-family: monospace;

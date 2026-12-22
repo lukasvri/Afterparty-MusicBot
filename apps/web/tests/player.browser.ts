@@ -876,10 +876,12 @@ for (const width of [3840, 2560, 1920, 390]) {
       const thumbnails = page.locator('.search-results .track-thumbnail');
       assert.equal(await thumbnails.count(), 3);
       await page.waitForFunction(() => {
-        const image = document.querySelector<HTMLImageElement>('.track-thumbnail img');
+        const image = document.querySelector<HTMLImageElement>(
+          '.search-results .track-thumbnail img',
+        );
         return image?.complete && image.naturalWidth > 0;
       });
-      await page.locator('.track-thumbnail[data-state="missing"]').nth(1).waitFor();
+      await page.locator('.search-results .track-thumbnail[data-state="missing"]').nth(1).waitFor();
       assert.equal(await thumbnails.locator('img').count(), 1);
       assert.equal(await thumbnails.locator('img').getAttribute('referrerpolicy'), 'no-referrer');
 

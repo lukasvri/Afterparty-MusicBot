@@ -168,6 +168,7 @@ for (const [width, height] of [
         'toolbar invitations cannot issue concert commands',
       );
       await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+      await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
       await page.getByAltText('QR code to join this listening room').waitFor();
       assert.equal(
         await page.getByRole('textbox', { name: 'Public room invitation link' }).inputValue(),
@@ -195,7 +196,10 @@ for (const [width, height] of [
         path: `/tmp/afterparty-native-concert-tv-${width}.png`,
         fullPage: true,
       });
+      // This concert has no video in the browser, so there is nothing to show alone.
+      assert.equal(await page.getByRole('button', { name: 'Video only' }).count(), 0);
       await page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
+      await page.waitForFunction(() => !document.fullscreenElement);
       assert.equal(writes.length, commandsBeforeTV, 'TV invitations cannot issue concert commands');
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
