@@ -13,6 +13,7 @@ import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { Engine } from '../src/engine.ts';
 import { DiscordBot } from '../src/discord.ts';
+import { Commands } from '../src/commands.ts';
 import { playerEmbed } from '../src/player-message.ts';
 import type { PcmDecoder, Prepared, Sink } from '../src/audio.ts';
 import type { Track } from '../src/types.ts';
@@ -573,4 +574,151 @@ test('listeners can stop held music, and other controls explain the wait', async
   assert.equal(f.bot.connection, null, 'the bot does not sit silently in the channel');
   assert.deepEqual(f.starts, []);
   await assert.rejects(f.bot.sameVoice(from('synthetic-channel')), /Start playback with \/play/);
+});
+
+/** Everyone but the bot leaves, or somebody comes back. */
+function people(f: Awaited<ReturnType<typeof voice>>, count: number) {
+  f.listeners.splice(
+    0,
+    Infinity,
+    ...Array.from({ length: count }, () => ({ user: { bot: false } })),
+  );
+  f.guild.channels.cache.set(f.channel.id, f.channel);
+  const change = { id: 'synthetic-listener', channelId: null, guild: f.guild };
+  f.bot.voiceState(change as never, change as never);
+}
+/** Records the lines shown above the player. */
+function notices(f: Awaited<ReturnType<typeof voice>>) {
+  const lines: string[] = [];
+  f.bot.playerMessage = { tell: async (text: string) => void lines.push(text) } as never;
+  return lines;
+}
+
+test('an empty channel pauses the music, and a quick return continues it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t),
+    lines = notices(f),
+    connection = f.bot.connection;
+  people(f, 0);
+  assert.equal(f.engine.paused, true);
+  assert.match(lines[0], /channel is empty/);
+  t.mock.timers.tick(59000);
+  people(f, 1);
+  assert.equal(f.engine.paused, false);
+  assert.equal(lines.at(-1), '', 'the message goes away');
+  t.mock.timers.tick(600000);
+  assert.equal(f.bot.connection, connection, 'the earlier countdown is gone');
+  assert.equal(f.engine.current?.entryId, concert.entryId);
+});
+
+test('a song somebody paused stays paused when a listener returns', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t),
+    lines = notices(f);
+  f.engine.pause();
+  people(f, 0);
+  people(f, 1);
+  assert.equal(f.engine.paused, true);
+  assert.deepEqual(lines, []);
+});
+
+test('the bot leaves an empty channel after a minute and keeps the song where it stopped', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  people(f, 0);
+  t.mock.timers.tick(60000);
+  assert.equal(f.bot.connection, null);
+  assert.deepEqual(
+    f.engine.queue.map((track) => [track.entryId, track.offset]),
+    [
+      [concert.entryId, 720],
+      ['queued-1', undefined],
+      ['queued-2', undefined],
+    ],
+  );
+  assert.equal(f.store.get<{ paused: boolean } | null>('recovery', null)?.paused, false);
+});
+
+test('one lonely song does not delay the next evening, but can still be brought back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  f.engine.queue = [{ ...song(1), radio: true }];
+  people(f, 0);
+  t.mock.timers.tick(60000);
+  assert.deepEqual(f.engine.queue, []);
+  assert.deepEqual(
+    f.engine.cleared.map((track) => [track.id, track.offset]),
+    [[concert.id, 720]],
+  );
+});
+
+test('a server that turned the setting off keeps playing to an empty channel', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  f.engine.settings.leaveIfNoListeners = false;
+  people(f, 0);
+  t.mock.timers.tick(600000);
+  assert.equal(f.engine.paused, false);
+  assert(f.bot.connection);
+});
+
+test('losing voice while the channel is empty does not turn the wait into a lasting pause', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = await voice(t);
+  notices(f);
+  people(f, 0);
+  close(f.bot.connection!, 1006);
+  t.mock.timers.tick(20000);
+  assert.equal(f.engine.suspended, true);
+  people(f, 1);
+  t.mock.timers.tick(5000);
+  await settle();
+  transition(f.bot.connection!, VoiceConnectionStatus.Ready);
+  await settle();
+  assert.equal(f.engine.paused, false);
+});
+
+test('a mistaken stop can be undone with the queue and position intact', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  f.engine.queue.push({ ...song(3), radio: true });
+  const commands = new Commands(f.engine);
+  await commands.execute({ action: 'stop' }, 'discord');
+  assert.equal(f.engine.queue.length, 0);
+  // Leaving the channel afterwards must not empty the memory.
+  f.engine.setConnection(false);
+  f.engine.setConnection(true);
+  await commands.execute({ action: 'restore-cleared' }, 'discord');
+  await until(() => f.starts.length > 0, 'the song starts again');
+  assert.equal(f.starts[0].offset, 720);
+  assert.equal(f.engine.snapshot().current?.id, concert.id);
+  assert.deepEqual(
+    f.engine.queue.map((track) => track.id),
+    [song(1).id, song(2).id],
+    'radio picks are not brought back',
+  );
+  await assert.rejects(commands.execute({ action: 'restore-cleared' }, 'discord'), /no stopped/);
+});
+
+test('new music makes an older stop final', async (t) => {
+  const f = setup(t);
+  playing(f.engine, f.sink);
+  f.engine.stop();
+  assert.equal(f.engine.cleared.length, 3);
+  f.engine.enqueue([song(5)]);
+  assert.deepEqual(f.engine.cleared, []);
+});
+
+test('a dropped song is reported with its own name', async (t) => {
+  const f = setup(t),
+    dropped: (string | undefined)[] = [];
+  f.engine.on('playbackFailure', (track: Track | null) => dropped.push(track?.entryId));
+  f.engine.prepare = async () => {
+    throw new Error('Could not load the media source.');
+  };
+  await f.engine.startTrack(song(7));
+  assert.deepEqual(dropped, ['queued-7']);
 });

@@ -43,6 +43,13 @@ condition instead of pretending that local settings control Discord.
   listener is there. `/stop`, `/disconnect`, removing the bot or an empty channel ends this.
   `/play` or a Core restart also continues the held song. If the first join after a restart
   fails, the song waits for `/play`.
+- With "Leave when no listeners remain" on, an empty voice channel pauses the music for one
+  minute. A returning listener continues it, unless somebody had paused it before. After the
+  minute Core leaves. With requested songs waiting, the interrupted song goes back to the front
+  of the queue at its position. Otherwise it can only be brought back from the player, so it
+  does not delay the next `/play`.
+- An explicit stop clears the queue, but the player offers the stopped songs back, at the same
+  position, until something else is queued. This is in memory only and ends with a Core restart.
 - Buffering freezes the reported authoritative audio position without reporting an explicit
   pause. The browser retains its player during the stall, then uses normal sustained-drift
   correction after recovery. Explicit pause remains immediate.

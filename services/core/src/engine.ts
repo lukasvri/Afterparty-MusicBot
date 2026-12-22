@@ -23,6 +23,14 @@ import {
   type Settings,
 } from './types.ts';
 export type Segment = { track: Track; startFrame: number; offset: number };
+/** The same song, starting where it was left. */
+function resumeAt(track: Track, position: number): Track {
+  const reached = Number.isFinite(position) ? Math.max(0, position) : 0;
+  return {
+    ...track,
+    offset: track.live ? 0 : Math.min(reached, Math.max(0, track.duration - 1)),
+  };
+}
 export function positionFromSegments(segments: Segment[], duration: number) {
   const frame = Math.floor(duration / 20);
   const active = segments.findLast((s) => s.startFrame <= frame) ?? segments[0];
@@ -132,15 +140,7 @@ export class Engine extends EventEmitter {
     // A crossfade's consumed entry can still be in the persisted queue.
     // Recovery owns its exact offset and must precede ordinary queued music.
     this.queue = this.queue.filter((t) => t.entryId !== track.entryId);
-    this.queue.unshift({
-      ...track,
-      offset: track.live
-        ? 0
-        : Math.min(
-            Number.isFinite(position) ? Math.max(0, position) : 0,
-            Math.max(0, track.duration - 1),
-          ),
-    });
+    this.queue.unshift(resumeAt(track, position));
   }
   serialize<T>(fn: () => Promise<T> | T): Promise<T> {
     const job = this.mutationTail.catch(() => {}).then(fn);
@@ -363,6 +363,7 @@ export class Engine extends EventEmitter {
       throw new UserError('The queue is full.');
     this.queue = next ? [...fresh, ...queued] : [...queued, ...fresh];
     this.lastAdded = fresh.length === 1 ? fresh[0] : null;
+    this.cleared = [];
     this.mixer?.invalidateNext();
     this.persist();
     this.changed();
@@ -587,11 +588,12 @@ export class Engine extends EventEmitter {
     this.heldEntry = track.entryId;
   }
   private dropCurrent() {
+    const dropped = this.current;
     this.waitingForNetwork = false;
     this.loading = false;
     this.current = null;
     this.segments = [];
-    this.emit('playbackFailure', this.lastError);
+    this.emit('playbackFailure', dropped);
     this.persist();
     this.checkpoint();
     this.changed();
@@ -833,8 +835,13 @@ export class Engine extends EventEmitter {
     const queued = audible
       ? this.queue.filter((track) => track.entryId !== audible.entryId).length
       : this.queue.length;
-    if (!Number.isInteger(count) || count < 1 || count > queued + 1)
-      throw new UserError('Invalid number of songs.');
+    if (!Number.isInteger(count) || count < 1) throw new UserError('Invalid number of songs.');
+    if (count > queued + 1)
+      throw new UserError(
+        queued
+          ? `You can skip at most ${queued + 1} songs, because ${queued} ${queued === 1 ? 'is' : 'are'} waiting.`
+          : 'No songs are waiting, so only the current one can be skipped.',
+      );
     if (audible) this.adoptTrack(audible);
     // Capture the user's requested target before removing old unsafe entries.
     // Filtering must never shift a numbered skip onto a later manual song.
@@ -883,7 +890,34 @@ export class Engine extends EventEmitter {
       throw error;
     }
   }
+  /** Everything the latest stop threw away, so a slip can be undone until new music starts. */
+  cleared: Track[] = [];
+  private interrupted(): Recovery | null {
+    const { track, position } = this.playbackClock(),
+      playing = track ?? this.current;
+    return this.suspension ?? (playing && { track: playing, position, paused: this.paused });
+  }
+  /** Keeps the interrupted song for a later return, without letting it delay other music. */
+  setAside() {
+    const held = this.interrupted();
+    if (this.queue.some((t) => !t.radio)) {
+      if (held && !held.track.radio) this.requeue(held);
+    } else {
+      this.rememberCleared();
+      this.queue = [];
+      this.store.set('recovery', null);
+    }
+  }
+  private rememberCleared() {
+    const held = this.interrupted();
+    const left = [
+      ...(held ? [resumeAt(held.track, held.position)] : []),
+      ...this.queue.filter((t) => t.entryId !== held?.track.entryId),
+    ].filter((t) => !t.radio);
+    if (left.length) this.cleared = left;
+  }
   stop(clear = true) {
+    if (clear) this.rememberCleared();
     this.generation++;
     if (clear) this.queueGeneration++;
     this.runId = null;
@@ -911,14 +945,10 @@ export class Engine extends EventEmitter {
   }
   async seek(seconds: number) {
     const track = this.playbackClock().track ?? this.current;
-    if (
-      !track ||
-      track.live ||
-      !Number.isFinite(seconds) ||
-      seconds < 0 ||
-      seconds >= track.duration
-    )
+    if (!track || track.live || !Number.isFinite(seconds) || seconds < 0)
       throw new UserError('Invalid position.');
+    if (seconds >= track.duration)
+      throw new UserError('That is past the end of the song. Choose an earlier time.');
     this.adoptTrack(track);
     await this.startTrack(track, seconds, this.paused, 'seek');
   }

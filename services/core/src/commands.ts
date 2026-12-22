@@ -193,6 +193,10 @@ export class Commands {
       case 'stop':
         e.stop();
         break;
+      case 'restore-cleared':
+        if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
+        e.enqueue(e.cleared.slice(0, e.settings.playlistLimit).map(replayTrack));
+        break;
       case 'disconnect':
         e.stop();
         this.disconnect?.();

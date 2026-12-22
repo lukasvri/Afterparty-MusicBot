@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as settle } from 'node:timers/promises';
+import { Collection } from 'discord.js';
 import { DiscordBot } from '../src/discord.ts';
 import { Commands } from '../src/commands.ts';
 import { Engine } from '../src/engine.ts';
@@ -394,6 +395,120 @@ test('an old failure is forgotten once a later song is heard', () => {
     sink.duration = () => 1;
     t.engine.tick();
     assert.equal(t.engine.lastError, '');
+  } finally {
+    t.close();
+  }
+});
+
+test('stopping offers the whole queue back on the card, and the button restores it', async () => {
+  const t = fixture(3);
+  try {
+    t.engine.current = song(9);
+    const c = card(t.engine);
+    await c.player.update(true, true);
+    t.engine.stop();
+    await c.player.update(true, true);
+    const button = c.posts.at(-1)!.components[0].toJSON().components[0];
+    assert.equal(button.label, 'Bring back 4 songs');
+    assert.match(playerEmbed(c.bot as never).toJSON().description!, /can be brought back/);
+    t.engine.startTrack = async (track) => {
+      t.engine.adoptTrack(track);
+    };
+    await pressCard(t.bot, button.custom_id);
+    assert.deepEqual(
+      [t.engine.current, ...t.engine.queue].map((s) => (s as Track | null)?.title),
+      ['Song 9', 'Song 1', 'Song 2', 'Song 3'],
+    );
+  } finally {
+    t.close();
+  }
+});
+
+/** A bot built the way Core builds it, without a Discord login. */
+function wholeBot(t: ReturnType<typeof fixture>) {
+  const bot = new DiscordBot(
+    t.engine,
+    t.bot.commands,
+    t.engine.sink as never,
+    { DISCORD_GUILD_ID: 'guild' },
+    { isReady: () => false, user: { id: 'bot' } } as never,
+    { close() {} } as never,
+  );
+  bot.connection = t.bot.connection;
+  const lines: string[] = [];
+  bot.playerMessage.tell = async (text) => void lines.push(text);
+  return { bot, lines };
+}
+/** Runs a slash command from a listener in the bot's channel and returns the private reply. */
+async function slash(bot: DiscordBot, commandName: string, sub = '', number?: number) {
+  const replies: string[] = [],
+    who = listener();
+  const members = new Collection([
+    ['listener', { user: { bot: false } }],
+    ['friend', { user: { bot: false } }],
+  ]);
+  await bot.interaction({
+    ...who,
+    guild: {
+      members: { fetch: async () => ({ voice: { channel: { id: 'voice', members } } }) },
+    },
+    commandName,
+    isButton: () => false,
+    deferReply: async () => {},
+    deferred: true,
+    options: { getSubcommand: () => sub, getInteger: () => number ?? null },
+    editReply: async (text: string) => replies.push(text),
+  } as never);
+  return replies.join();
+}
+
+test('the channel hears about a requested song that was skipped, but not about radio picks', async () => {
+  const t = fixture();
+  try {
+    const { bot, lines } = wholeBot(t);
+    t.engine.emit('playbackFailure', song(1, { title: 'Broken *song*' }));
+    t.engine.emit('playbackFailure', song(2, { radio: true }));
+    t.engine.emit('playbackFailure', null);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /Skipped \*\*Broken \\\*song\\\*\*\*/);
+    bot.disconnect = () => {};
+    await bot.close();
+    t.engine.emit('playbackFailure', song(3));
+    assert.equal(lines.length, 1, 'a closed bot no longer listens');
+  } finally {
+    t.close();
+  }
+});
+
+test('a vote to skip is visible to everyone who can add theirs', async () => {
+  const t = fixture(1);
+  try {
+    t.engine.current = song(9);
+    const { bot, lines } = wholeBot(t);
+    assert.equal(await slash(bot, 'vote-skip', 'status'), '0/2 votes to skip.');
+    assert.deepEqual(lines, []);
+    assert.equal(await slash(bot, 'vote-skip', 'vote'), '1/2 votes to skip.');
+    assert.match(lines[0], /1 of 2 votes/);
+  } finally {
+    t.close();
+  }
+});
+
+test('skip and cleanup say what actually happened', async () => {
+  const t = fixture(2);
+  try {
+    t.engine.current = song(9);
+    t.engine.startTrack = async (track) => {
+      t.engine.current = track;
+    };
+    const { bot } = wholeBot(t);
+    assert.equal(await slash(bot, 'skip'), 'Skipped. Now playing **Song 1**.');
+    assert.match(await slash(bot, 'skip', '', 5), /at most 2 songs/);
+    t.engine.queue.push({ ...song(2), entryId: 'copy' });
+    assert.equal(await slash(bot, 'cleanup', 'duplicates'), 'Removed 1 song from the queue.');
+    assert.match(await slash(bot, 'cleanup', 'duplicates'), /Nothing to clean up/);
+    t.engine.queue = [];
+    assert.equal(await slash(bot, 'skip'), 'Skipped.');
   } finally {
     t.close();
   }

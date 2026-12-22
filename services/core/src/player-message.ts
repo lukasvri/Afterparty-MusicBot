@@ -71,6 +71,9 @@ export function playerEmbed(bot: DiscordBot) {
         [
           last ? `Last song: **${plain(last.title, 100)}**` : '',
           bot.engine.lastError ? 'Could not play the latest track.' : '',
+          !queue.length && bot.engine.cleared?.length
+            ? 'The stopped songs can be brought back until something else plays.'
+            : '',
           queue.length
             ? `${queueSummary(queue)} waiting. Press **Continue** or use \`/play\`.`
             : `The queue is empty. Add something with \`/play\`.`,
@@ -298,6 +301,7 @@ const icons: Record<string, string> = {
   favorite: '⭐',
   again: '🔁',
   continue: '▶️',
+  restore: '↩️',
 };
 const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
   new ButtonBuilder()
@@ -331,6 +335,13 @@ export function playerComponents(bot: DiscordBot) {
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
+  const cleared = bot.engine.cleared?.length ?? 0;
+  if (cleared && !bot.engine.suspended && !bot.engine.queue.length)
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`),
+      ),
+    ];
   const waiting = bot.engine.queue.length > 0;
   if (bot.engine.suspended || (!waiting && !bot.engine.historyEntries?.length)) return [];
   return [
@@ -374,6 +385,12 @@ export class PlayerMessage {
   }
   private notice = '';
   private noticeUntil = 0;
+  /** A short public line above the player. An empty text takes the current one away. */
+  tell(text: string, ms = 30000) {
+    this.notice = text;
+    this.noticeUntil = text ? Date.now() + ms : 0;
+    return this.update(true).catch(() => {});
+  }
   async confirmQueue(count: number, concert: boolean): Promise<void> {
     const { lastAdded: song, queue } = this.bot.engine;
     // The card already shows a song that starts at once, so only a waiting one has a number.
