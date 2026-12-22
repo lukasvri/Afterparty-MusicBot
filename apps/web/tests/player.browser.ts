@@ -1674,6 +1674,38 @@ for (const [scheduled, wasPlaying] of [
     });
   }
 
+test('a scrub without a player event is shared when the room clock updates before the next position sample', async (t) => {
+  const f = await fixture(t, 390, { initial: true, manualSampling: true });
+  try {
+    const { page } = f;
+    await videoReady(page);
+    const native = page.frameLocator('.audio-stage iframe');
+    const seek = native.getByRole('button', { name: 'Seek video', exact: true });
+    await seek.waitFor();
+    // Let the start settle, so that the next clock update may correct drift.
+    await page.waitForTimeout(3500);
+    await page.evaluate(() => {
+      const view = window as unknown as { samplePlayer: () => void; __audioCalls: unknown[] };
+      view.samplePlayer();
+      view.__audioCalls.length = 0;
+    });
+    await seek.click();
+    await page.waitForFunction(() =>
+      (window as unknown as { __audioCalls: { action: string }[] }).__audioCalls.some((call) =>
+        ['post-seek', 'seek'].includes(call.action),
+      ),
+    );
+    assert.deepEqual(
+      f.writes.map(({ action, position }) => ({ action, position })),
+      [{ action: 'seek', position: 42 }],
+      'the scrub is submitted, not corrected away as drift',
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
+
 test('native pause, seek and queue-next dispatch without position polling or an acknowledgement delay', async (t) => {
   const f = await fixture(t, 390, { initial: true, manualSampling: true });
   try {

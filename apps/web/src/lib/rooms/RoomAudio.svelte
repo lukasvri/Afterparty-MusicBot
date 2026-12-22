@@ -666,6 +666,13 @@
           )
         : shouldCorrect(localPosition, player.getCurrentTime(), now, correctedAt, force, syncMode))
     ) {
+      // The viewer may have scrubbed since the last position sample. Share that
+      // jump before treating it as drift. A forced sync follows the room instead.
+      const scrub = force ? null : native.time(observation());
+      if (scrub) {
+        void nativeIntent(scrub);
+        return;
+      }
       // seekTo starts playback from a cued state. Re-cue a paused target so a
       // clock correction never masquerades as a deliberate native Play action.
       if (!audible && player.getPlayerState() !== 2) {

@@ -15,6 +15,7 @@ See [release policy](docs/RELEASING.md).
 - Precise alignment is the default on devices without a saved choice, and a muted video closes small delays with a brief speed change instead of a jump. Stable connection remains available in playback settings.
 - Search prefers full sets for concerts and the original song over loops, sound-altered edits and lyric channels. Spotify songs with edition notes or featured artists match better, and playlist imports keep songs whose availability YouTube does not report.
 - The Discord player, queue, history and help have a clearer layout, and commands confirm what changed. This remains a preview release.
+- Skipping to another point inside a room video is shared with everyone, instead of now and then jumping back.
 
 ## v3.0.0-alpha.4: Smoother shared video playback
 
