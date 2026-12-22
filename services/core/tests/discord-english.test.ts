@@ -367,6 +367,7 @@ test('guild startup submits the English definitions to a synthetic guild without
     },
     engine: { current: null },
     restore: async () => {},
+    commands: { restoreSleep() {} },
     messageTimer: null as ReturnType<typeof setInterval> | null,
   };
   try {

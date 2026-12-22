@@ -137,6 +137,34 @@ export class Commands {
       this.pendingAdds--;
     }
   }
+  /** Stops the music at a moment that also holds when the bot restarts before it. */
+  private sleepAt(until: number) {
+    if (this.sleep) clearTimeout(this.sleep);
+    this.sleepUntil = until;
+    this.engine.store.set('sleep-until', until);
+    this.sleep = setTimeout(
+      () => {
+        this.cancelSleep();
+        this.engine.stop();
+      },
+      Math.max(0, until - Date.now()),
+    );
+  }
+  cancelSleep() {
+    if (this.sleep) clearTimeout(this.sleep);
+    this.sleep = null;
+    if (this.sleepUntil === null) return;
+    this.sleepUntil = null;
+    this.engine.store.set('sleep-until', null);
+  }
+  /** Call before saved playback continues. A moment that has passed stops it here. */
+  restoreSleep() {
+    const until = this.engine.store.get<number | null>('sleep-until', null);
+    if (until === null) return;
+    if (until > Date.now()) return this.sleepAt(until);
+    this.engine.store.set('sleep-until', null);
+    this.engine.stop();
+  }
   async execute(
     input: Record<string, unknown>,
     scope: 'public' | 'admin' | 'discord' = 'admin',
@@ -191,6 +219,7 @@ export class Commands {
         await e.skip(Number(input.number ?? 1));
         break;
       case 'stop':
+        this.cancelSleep();
         e.stop();
         break;
       case 'restore-cleared':
@@ -198,6 +227,7 @@ export class Commands {
         e.enqueue(e.cleared.slice(0, e.settings.playlistLimit).map(replayTrack));
         break;
       case 'disconnect':
+        this.cancelSleep();
         e.stop();
         this.disconnect?.();
         break;
@@ -256,20 +286,12 @@ export class Commands {
         const minutes = Number(input.minutes);
         if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440)
           throw new UserError('Choose a stop timer from 1 to 1440 minutes.');
-        if (this.sleep) clearTimeout(this.sleep);
-        this.sleepUntil = Date.now() + minutes * 60000;
-        this.sleep = setTimeout(() => {
-          e.stop();
-          this.sleep = null;
-          this.sleepUntil = null;
-        }, minutes * 60000);
+        this.sleepAt(Date.now() + minutes * 60000);
         break;
       }
       case 'cancel-sleep-timer':
       case 'sleep-cancel':
-        if (this.sleep) clearTimeout(this.sleep);
-        this.sleep = null;
-        this.sleepUntil = null;
+        this.cancelSleep();
         break;
       case 'snapshot-save': {
         const snapshots = e.store.get<SavedQueue[]>('snapshots', []);

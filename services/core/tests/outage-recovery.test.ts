@@ -252,8 +252,11 @@ async function voice(t: TestContext) {
     permissionsFor: () => ({ has: () => true }),
   };
   const player = createAudioPlayer();
+  const commands = new Commands(f.engine);
+  f.cleanup.push(() => commands.close());
   const bot = Object.assign(Object.create(DiscordBot.prototype), {
     engine: f.engine,
+    commands,
     guildId: guild.id,
     connection: null,
     voiceJoin: null,
@@ -652,6 +655,34 @@ test('one lonely song does not delay the next evening, but can still be brought 
     f.engine.cleared.map((track) => [track.id, track.offset]),
     [[concert.id, 720]],
   );
+});
+
+test('a stop timer ends with the party, but not with a lost connection', async (t) => {
+  for (const [reason, kept] of [
+    ['empty', false],
+    ['removed', false],
+    ['outage', true],
+  ] as const)
+    await t.test(reason, async (t) => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const f = await voice(t);
+      notices(f);
+      await f.bot.commands.execute({ action: 'sleep-timer', minutes: 60 });
+      if (reason === 'empty') {
+        people(f, 0);
+        t.mock.timers.tick(60000);
+      } else if (reason === 'removed') {
+        const left = { id: 'synthetic-bot', channelId: null, guild: f.guild };
+        f.bot.voiceState(left as never, left as never);
+      } else {
+        f.shard.ready = false;
+        close(f.bot.connection!, 1006);
+        t.mock.timers.tick(20000);
+      }
+      await settle();
+      assert.equal(f.bot.connection, null);
+      assert.equal(f.bot.commands.sleepUntil !== null, kept);
+    });
 });
 
 test('a server that turned the setting off keeps playing to an empty channel', async (t) => {

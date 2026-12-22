@@ -275,7 +275,9 @@ test('music autocomplete remains bounded and recovers provider failures', async 
 test('invalid sleep replacement leaves the previous deadline and timer operational', async (context) => {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
   let stopped = 0;
+  const store = new Store(':memory:');
   const commands = new Commands({
+    store,
     stop: () => {
       stopped++;
     },
@@ -291,6 +293,57 @@ test('invalid sleep replacement leaves the previous deadline and timer operation
     assert.equal(commands.sleep, null);
   } finally {
     commands.close();
+    store.close();
+  }
+});
+
+test('the stop timer survives a restart and stops nothing after the music was ended', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
+  const store = new Store(':memory:');
+  let stopped = 0;
+  const start = () => {
+    const commands = new Commands({ store, stop: () => stopped++ } as never);
+    commands.restoreSleep();
+    return commands;
+  };
+  const running: Commands[] = [];
+  const restart = () => {
+    running.at(-1)?.close();
+    running.push(start());
+    return running.at(-1)!;
+  };
+  try {
+    await restart().execute({ action: 'sleep-timer', minutes: 10 });
+    context.mock.timers.tick(4 * 60_000);
+    assert.equal(restart().sleepUntil, 601_000, 'the same moment, not ten new minutes');
+    context.mock.timers.tick(6 * 60_000 - 1);
+    assert.equal(stopped, 0);
+    context.mock.timers.tick(1);
+    assert.equal(stopped, 1);
+    assert.equal(restart().sleepUntil, null, 'a used timer is gone');
+    assert.equal(stopped, 1);
+
+    // The moment passed while the bot was down, so the saved music must not start again.
+    await running.at(-1)!.execute({ action: 'sleep-timer', minutes: 1 });
+    running.at(-1)!.close();
+    context.mock.timers.tick(120_000);
+    assert.equal(stopped, 1);
+    assert.equal(restart().sleepUntil, null);
+    assert.equal(stopped, 2);
+
+    for (const action of ['stop', 'disconnect', 'cancel-sleep-timer']) {
+      const commands = running.at(-1)!;
+      await commands.execute({ action: 'sleep-timer', minutes: 5 });
+      await commands.execute({ action });
+      const before: number = stopped;
+      assert.equal(commands.sleepUntil, null, action);
+      context.mock.timers.tick(600_000);
+      restart();
+      assert.equal(stopped, before, action);
+    }
+  } finally {
+    running.at(-1)?.close();
+    store.close();
   }
 });
 
