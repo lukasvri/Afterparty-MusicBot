@@ -35,15 +35,9 @@ export function plain(text: string, max = 80, song = true) {
   return short.replace(/([\\*_`~|[\]])/g, '\\$1');
 }
 const trackUrl = (track: { source?: string; url?: string; id: string }) =>
-  !onYouTube(track)
-    ? track.url
-    : track.url || `https://www.youtube.com/watch?v=${track.id}`;
+  !onYouTube(track) ? track.url : track.url || `https://www.youtube.com/watch?v=${track.id}`;
 const sourceName = (track: { source?: string }) =>
-  track.source === 'soundcloud'
-    ? 'SoundCloud'
-    : track.source === 'audius'
-      ? 'Audius'
-      : 'YouTube';
+  track.source === 'soundcloud' ? 'SoundCloud' : track.source === 'audius' ? 'Audius' : 'YouTube';
 type QueueEntry = {
   title: string;
   artist?: string;

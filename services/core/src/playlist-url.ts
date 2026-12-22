@@ -1,4 +1,6 @@
-export type PlaylistUrl = { url: string; source: 'youtube' | 'spotify' };
+import { appleRef } from './apple-music.ts';
+
+export type PlaylistUrl = { url: string; source: 'youtube' | 'spotify' | 'apple' };
 
 const invalid = () => new Error('The playlist URL is invalid.');
 const youtubeHosts = new Set([
@@ -45,6 +47,8 @@ export function normalizePlaylistUrl(input: string): PlaylistUrl {
     if (!match) throw invalid();
     return { url: `https://open.spotify.com/${match[1]}/${match[2]}`, source: 'spotify' };
   }
+  if (appleRef(value)?.kind === 'album')
+    return { url: parsed.origin + parsed.pathname, source: 'apple' };
   if (parsed.hostname === 'spotify.link' && /^\/[A-Za-z0-9_-]{1,100}$/.test(parsed.pathname)) {
     return { url: 'https://spotify.link' + parsed.pathname, source: 'spotify' };
   }

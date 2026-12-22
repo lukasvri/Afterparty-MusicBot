@@ -14,6 +14,7 @@
   import Icon from '#lib/ui/Icon.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
@@ -21,6 +22,7 @@
   import SongProgress from '#lib/rooms/SongProgress.svelte';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import { time } from '../../../../lib/types.ts';
+  import { loadYoutube } from '../../../../lib/youtube-player.ts';
   import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
 
   // The server knows from the address what is being opened, so a shared link never
@@ -128,6 +130,8 @@
     const initialUrl = new URL(location.href);
     const initial = initialUrl.searchParams.get('room');
     welcomeScene = !initial;
+    // The player's own script takes as long as the room. Fetch both at once.
+    if (initial) void loadYoutube().catch(() => {});
     const access = new URLSearchParams(initialUrl.hash.slice(1));
     const invitation = access.get('host') ?? undefined;
     const credential = access.get('access');
@@ -270,6 +274,7 @@
   <meta property="og:title" content={sharedTitle} />
   <meta property="og:description" content={sharedText} />
   <meta name="robots" content="noindex, nofollow" />
+  {#if openedRoom}<link rel="preconnect" href="https://www.youtube.com" />{/if}
 </svelte:head>
 
 <a class="skip-link" href="#main">Skip to music</a>
@@ -459,6 +464,11 @@
               </ol>
             </section>
           {/if}
+          {#if tvLayout}{#key room.code}<ReactionBar
+                {room}
+                subscribe={client?.onReaction}
+                tv
+              />{/key}{/if}
         </div>
         {#snippet roomControls()}
           <section class="room-settings" aria-labelledby="settings-title">
@@ -497,6 +507,18 @@
                     });
                   }}
                 /> Approve guest requests
+              </label>
+              <label class="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={room.voteOrder === true}
+                  disabled={view.busy || view.connection !== 'connected'}
+                  onchange={(event) => {
+                    void client?.action('vote-order', {
+                      enabled: event.currentTarget.checked,
+                    });
+                  }}
+                /> Play the songs with most votes first
               </label>
               {#if room.isOwner}<label class="checkbox-label">
                   <input
@@ -707,6 +729,10 @@
                 <summary>Room settings</summary>{@render roomControls()}
               </details>
             {/if}
+            {#if !tvLayout}{#key room.code}<ReactionBar
+                  {room}
+                  subscribe={client?.onReaction}
+                />{/key}{/if}
             <div class="player-extras">
               {#key room.code}<RoomSocial {room} />{/key}
             </div>

@@ -30,6 +30,8 @@ export type RoomPlayback = {
   radioSeed?: RoomVideo;
   radioHistory?: RoomVideo[];
   approvalRequired?: boolean;
+  /** The songs with most votes play first. */
+  voteOrder?: boolean;
   requests?: RoomVideo[];
   history?: RoomVideo[];
   votes?: Record<string, string[]>;
@@ -100,6 +102,7 @@ export function publicPlayback(state: RoomPlayback) {
     playbackKey: state.playbackKey,
     radio: state.radio,
     approvalRequired: state.approvalRequired ?? false,
+    voteOrder: state.voteOrder ?? false,
     requests: (state.requests ?? []).map(publicVideo),
     history: (state.history ?? []).map(publicVideo),
     voteCounts: Object.fromEntries(
@@ -207,6 +210,12 @@ export function changeRoom(
     delete state.radioRetryAt;
     if (state.current && state.votes) delete state.votes[state.current.id];
   };
+  /** Equal songs keep their order, and a radio suggestion never passes a chosen song. */
+  const sortByVotes = () => {
+    if (!state.voteOrder) return;
+    const rank = (track: RoomVideo) => (track.radio ? -1 : (state.votes?.[track.id]?.length ?? 0));
+    state.queue.sort((a, b) => rank(b) - rank(a));
+  };
   if (action === 'add' || action === 'play-video') {
     if (!valid(video))
       throw new UserError('This video cannot be played here. Choose another one.', 422);
@@ -269,7 +278,11 @@ export function changeRoom(
       state.queue.push({ ...recommended, radio: true, radioContentChecked: RADIO_CONTENT_VERSION });
     state.radioRetryAt = Number(input.now ?? 0) + 15000;
   } else if (action === 'next') advance();
-  else if (action === 'radio' || action === 'approval') {
+  else if (action === 'vote-order') {
+    if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
+    state.voteOrder = input.enabled;
+    sortByVotes();
+  } else if (action === 'radio' || action === 'approval') {
     if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
     if (action === 'radio') {
       state.radio = input.enabled;
@@ -369,6 +382,7 @@ export function changeRoom(
       if (voters.length >= 128) throw new UserError('The voter list is full.');
       voters.push(actor);
     }
+    if (action === 'vote') sortByVotes();
     // One vote per browser participant. A host can always skip immediately.
     if (action === 'skip-vote' && voters.length >= 3) advance();
   } else throw new UserError('Unknown room action.');
@@ -392,6 +406,8 @@ export function changeRoom(
           // played it. A new or never-started video still needs the full barrier.
           (state.playbackKey === previous.playbackKey && previous.position > 0
             ? ROOM_RESUME_LEAD_MS
-            : ROOM_START_LEAD_MS);
+            : typeof input.startLeadMs === 'number'
+              ? input.startLeadMs
+              : ROOM_START_LEAD_MS);
   return state;
 }

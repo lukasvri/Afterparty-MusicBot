@@ -168,10 +168,7 @@ export class SpotifyCatalog {
       type: 'track',
       limit: '10',
     });
-    const found = await this.api<{ tracks?: { items?: SpotifySong[] } }>(
-      `search?${query}`,
-      signal,
-    );
+    const found = await this.api<{ tracks?: { items?: SpotifySong[] } }>(`search?${query}`, signal);
     const seen = new Set<string>();
     const items = (found.tracks?.items ?? [])
       .filter((song) => song?.artists?.some((credit) => credit.id === id))

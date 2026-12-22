@@ -1,11 +1,12 @@
 import type { Video } from '../../../../../lib/types.ts';
+import type { SpotifySong } from './spotify-connect.ts';
 import { normalizePlaylistUrl } from '../../../../../services/core/src/playlist-url.ts';
 
 export type PlaylistJob = {
   id: string;
   token?: string;
   status: 'processing' | 'done' | 'failed' | 'cancelled';
-  source: 'youtube' | 'spotify';
+  source: 'youtube' | 'spotify' | 'apple';
   videos: Video[];
   total?: number;
   skipped: number;
@@ -39,7 +40,7 @@ export function playlistJob(raw: unknown): PlaylistJob {
     (job.token !== undefined &&
       (typeof job.token !== 'string' || !/^[A-Za-z0-9_-]{32,128}$/.test(job.token))) ||
     !['processing', 'done', 'failed', 'cancelled'].includes(String(job.status)) ||
-    !['youtube', 'spotify'].includes(String(job.source)) ||
+    !['youtube', 'spotify', 'apple'].includes(String(job.source)) ||
     !Array.isArray(job.videos) ||
     job.videos.length > 500 ||
     !job.videos.every(
@@ -129,6 +130,77 @@ export function createPlaylistImport(
     if (capability) cancelRemote(capability);
     capability = null;
   };
+  async function begin(sourceUrl: string, start: { url: string } | { songs: SpotifySong[] }) {
+    const version = generation;
+    let readFailures = 0;
+    publish({ loading: true, job: null, error: '', notice: '', sourceUrl });
+    const run = async (body: {
+      action: string;
+      id?: string;
+      token?: string;
+      url?: string;
+      songs?: SpotifySong[];
+    }) => {
+      const active = new AbortController();
+      controller = active;
+      try {
+        const next = await request(body, active.signal);
+        if (destroyed || version !== generation || active.signal.aborted || controller !== active) {
+          if (body.action === 'start' && next.token)
+            cancelRemote({ id: next.id, token: next.token });
+          return;
+        }
+        if (body.id && next.id !== body.id) throw new Error(failure);
+        readFailures = 0;
+        if (next.token) capability = { id: next.id, token: next.token };
+        if (next.status === 'processing' && !capability) throw new Error(failure);
+        publish({
+          job: next,
+          loading: next.status === 'processing',
+          error: next.status === 'failed' ? next.error || failure : '',
+          notice: next.status === 'cancelled' ? 'Playlist loading cancelled.' : '',
+        });
+        if (next.status !== 'processing') {
+          capability = null;
+          poll = null;
+        } else if (!hidden()) timer = schedule(() => poll?.(), 1500);
+      } catch (error) {
+        if (destroyed || version !== generation || active.signal.aborted) return;
+        // Only a read can be safely repeated. A lost start response may already
+        // have allocated a job, and queue mutations never belong to this client.
+        if (
+          body.action === 'read' &&
+          capability &&
+          error instanceof PlaylistRequestError &&
+          error.retryable &&
+          ++readFailures <= 3
+        ) {
+          publish({
+            loading: true,
+            error: '',
+            notice: 'Connection interrupted. Retrying playlist loading…',
+          });
+          if (!hidden()) timer = schedule(() => poll?.(), 1500 * 2 ** readFailures);
+          return;
+        }
+        if (capability) cancelRemote(capability);
+        capability = null;
+        poll = null;
+        publish({
+          loading: false,
+          notice: '',
+          error: error instanceof Error ? error.message : failure,
+        });
+      } finally {
+        if (controller === active) controller = null;
+      }
+    };
+    poll = () => {
+      if (version !== generation || destroyed || hidden() || controller || !capability) return;
+      void run({ action: 'read', ...capability });
+    };
+    await run({ action: 'start', ...start });
+  }
   return {
     subscribe(listener: (value: PlaylistState) => void) {
       listeners.add(listener);
@@ -140,8 +212,6 @@ export function createPlaylistImport(
     async load(value: string) {
       if (destroyed) return;
       invalidate();
-      const version = generation;
-      let readFailures = 0;
       let url: string;
       try {
         url = normalizePlaylistUrl(value.trim()).url;
@@ -149,78 +219,18 @@ export function createPlaylistImport(
         publish({
           loading: false,
           job: null,
-          error: 'Paste a YouTube or Spotify playlist link.',
+          error: 'Paste a YouTube or Spotify playlist link, or an Apple Music album.',
           notice: '',
           sourceUrl: '',
         });
         return;
       }
-      publish({ loading: true, job: null, error: '', notice: '', sourceUrl: url });
-      const run = async (body: { action: string; id?: string; token?: string; url?: string }) => {
-        const active = new AbortController();
-        controller = active;
-        try {
-          const next = await request(body, active.signal);
-          if (
-            destroyed ||
-            version !== generation ||
-            active.signal.aborted ||
-            controller !== active
-          ) {
-            if (body.action === 'start' && next.token)
-              cancelRemote({ id: next.id, token: next.token });
-            return;
-          }
-          if (body.id && next.id !== body.id) throw new Error(failure);
-          readFailures = 0;
-          if (next.token) capability = { id: next.id, token: next.token };
-          if (next.status === 'processing' && !capability) throw new Error(failure);
-          publish({
-            job: next,
-            loading: next.status === 'processing',
-            error: next.status === 'failed' ? next.error || failure : '',
-            notice: next.status === 'cancelled' ? 'Playlist loading cancelled.' : '',
-          });
-          if (next.status !== 'processing') {
-            capability = null;
-            poll = null;
-          } else if (!hidden()) timer = schedule(() => poll?.(), 1500);
-        } catch (error) {
-          if (destroyed || version !== generation || active.signal.aborted) return;
-          // Only a read can be safely repeated. A lost start response may already
-          // have allocated a job, and queue mutations never belong to this client.
-          if (
-            body.action === 'read' &&
-            capability &&
-            error instanceof PlaylistRequestError &&
-            error.retryable &&
-            ++readFailures <= 3
-          ) {
-            publish({
-              loading: true,
-              error: '',
-              notice: 'Connection interrupted. Retrying playlist loading…',
-            });
-            if (!hidden()) timer = schedule(() => poll?.(), 1500 * 2 ** readFailures);
-            return;
-          }
-          if (capability) cancelRemote(capability);
-          capability = null;
-          poll = null;
-          publish({
-            loading: false,
-            notice: '',
-            error: error instanceof Error ? error.message : failure,
-          });
-        } finally {
-          if (controller === active) controller = null;
-        }
-      };
-      poll = () => {
-        if (version !== generation || destroyed || hidden() || controller || !capability) return;
-        void run({ action: 'read', ...capability });
-      };
-      await run({ action: 'start', url });
+      await begin(url, { url });
+    },
+    async loadSongs(songs: SpotifySong[], sourceUrl: string) {
+      if (destroyed) return;
+      invalidate();
+      await begin(sourceUrl, { songs });
     },
     visibility() {
       if (destroyed) return;

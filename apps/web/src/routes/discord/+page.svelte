@@ -17,11 +17,12 @@
   import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
 
-  let client: ReturnType<typeof createDiscordClient> | undefined;
+  let client = $state<ReturnType<typeof createDiscordClient>>();
   let view = $state<ConcertView>({
     guildId: undefined,
     state: null,
@@ -358,9 +359,10 @@
               voice channel.
             </p>
             {#if view.audioRoom?.current && view.audioLive}
-              {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}<RoomSocial
-                  room={view.audioRoom}
-                />{/key}
+              {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}
+                <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} {tv} />
+                {#if !tv}<RoomSocial room={view.audioRoom} />{/if}
+              {/key}
             {/if}
           {:else}
             <div class="empty-stage">

@@ -56,13 +56,15 @@ The native SvelteKit website in `apps/web` is the only interface. Shared API han
 | Concert links and legacy room resolution | `services/core/src/concert-links.ts`, `apps/web/src/lib/server/legacy-concert.ts` | Explicit guild URLs and bounded, exact-room compatibility redirects |
 | Shared bridge checkpoint wire contract | `services/core/src/bridge-checkpoint.ts` | Core publisher and Worker presence negotiation, intent validation and bounded authority reads; no runtime services or credentials |
 | Shared social messages and validation | `services/core/src/social-protocol.ts` | Browser-safe; no database, token signing or Node imports |
-| Device-local reaction expiry | `lib/social-reactions.ts` | Used by the native social client |
+| Device-local reaction expiry | `lib/social-reactions.ts` | Used by the reaction bar and the native social client |
 | Discord/Core startup | `services/core/src/` | `main.ts`, `guilds.ts`, `server.ts` |
 | Playback and source extraction | `services/core/src/` | `engine.ts`, `audio.ts`, `providers.ts`, `extractor.ts` |
 | User search relevance | `services/core/src/music-search.ts` | One bounded title/artist and recording-format ranking policy, with canonical positive/empty cache bounds shared by Core search and Worker fallback; Core radio retains fresh empty-result retries and its separate admission/ranking pipeline |
 | YouTube search | `services/core/src/youtube-search.ts` | Finds videos on the public result page, remembers them for five minutes and shares one small request allowance across the process, with searches ahead of radio and radio ahead of suggestions, because playback uses the same address. A refusal pauses it for 30 minutes, doubling up to four hours. `providers.ts` verifies details and falls back to the Data API, then the extractor unless YouTube has refused. Playlist matching never uses the page. `youtube-page.ts` is the bounded page reader shared with the disclosure check |
 | Festival sets in `/play` | `services/core/src/festival-sets.ts` | Suggests full sets without a search. `set-words.ts` decides which words tell sets apart, for the bot and the website's library alike. `festival-sets.json` is a compact copy of `lib/concert-catalog.ts`, because the bot's image contains only `services/core`; run `npm run festival:sync` after changing the catalog |
 | Continue a long set | `services/core/src/places.ts` | Remembers where recordings over 20 minutes were left, and reads the start time in a YouTube link |
+| Other music sources | `services/core/src/` | `audius.ts` (search, links and audio), `apple-music.ts` (links and an artist's top songs), `spotify.ts` (names from links) |
+| Related artists and songs for radio | `services/core/src/open-catalog.ts` | ListenBrainz and MusicBrainz, ranked by genre and shared listeners; `recommendations.ts` caches the answers and falls back to Deezer |
 | Shared provider work | `services/core/src/provider-work.ts` | Core and Worker search/metadata deadlines and independent subscriber cancellation; existing providers retain batching, cache and fallback ownership |
 | Shared room-radio queue selection and existence checks | `services/core/src/room-radio.ts` | One lazy selection policy for Core and website fallback; `room-state.ts` owns command/prefetch eligibility |
 | YouTube radio disclosure verification | `services/core/src/youtube-content.ts` | Bounded public watch-page identity/disclosure checks and shared cache; `radio-pipeline.ts` verifies winners and preferred video uploads; private versioned queue markers prevent unchecked pending suggestions from starting |
@@ -83,7 +85,7 @@ The v3 feature folders keep each component beside its client and behavior helper
 | `concert/` | Public Discord concert client, scoped search/additions, protected seek, session history and shared-clock audio adapter |
 | `games/` | Guess the Song: the game with Discord voice (`VoiceGame.svelte`), and the room game's client, presets, ranking, audio and YouTube player (`YearVideo.svelte`) |
 | `library/` | Favorites/evenings, playlist import and festival catalog |
-| `social/` | Reactions and shared moments |
+| `social/` | `ReactionBar.svelte` with `reaction-sender.ts` (reactions for everybody, received on the live stream) and shared moments (`RoomSocial.svelte`, `room-social-client.ts`) |
 | `admin/` | Server-scoped administration client, DJ desk and pure cue/transition rules |
 | `server/` | Native API dispatch and host-transition guard |
 | `ui/` | Root-rendered global theme, shared `AppHeader.svelte`/`AppNavigation.svelte`, `PageToolbar.svelte`, `AppFooter.svelte`, device-local `TheaterToggle.svelte` (tab-sized video, exit/focus/scroll lifecycle), `TvModeActions.svelte` (full screen for rooms and concerts), persistent music workspace, shared icons, public-page frame, saved motion preference, decorative concert scenery, shared search thumbnails and copyright form |

@@ -2,6 +2,8 @@
   import Icon from '#lib/ui/Icon.svelte';
   import { ROOM_QUEUE_LIMIT } from '../../../../../services/core/src/protocol.ts';
   import { onMount } from 'svelte';
+  import { page as site } from '$app/state';
+  import SpotifyConnect from './SpotifyConnect.svelte';
   import { createPlaylistImport, type PlaylistState } from '#lib/library/playlist-import-client.ts';
   let {
     busy,
@@ -84,7 +86,10 @@
 
 <section class="playlist" aria-label="Import a playlist" aria-busy={view.loading || adding}>
   <h2 id="playlist-import-title">Bring your playlist</h2>
-  <p>Load a YouTube or Spotify playlist, then choose the songs for this room.</p>
+  <p>
+    Load a YouTube or Spotify playlist, or an Apple Music album, then choose the songs for this
+    room.
+  </p>
   <form
     onsubmit={(event) => {
       event.preventDefault();
@@ -115,6 +120,19 @@
       {#if view.loading}<button type="button" onclick={() => client?.cancel()}>Cancel</button>{/if}
     </div>
   </form>
+  {#if site.data.spotifyClientId}
+    <SpotifyConnect
+      clientId={site.data.spotifyClientId}
+      disabled={adding || view.loading}
+      onSongs={(songs, url) => {
+        query = '';
+        selected = [];
+        page = 0;
+        addError = '';
+        void client?.loadSongs(songs, url);
+      }}
+    />
+  {/if}
   <p class="note">
     Spotify metadata is matched to available playback sources. Spotify audio is not streamed.
   </p>

@@ -37,6 +37,7 @@ export type Room = {
   commandReceipt?: import("../services/core/src/protocol.ts").RoomCommandReceipt;
   isOwner?: boolean;
   approvalRequired?: boolean;
+  voteOrder?: boolean;
   requests?: Video[];
   history?: Video[];
   voteCounts?: Record<string, number>;

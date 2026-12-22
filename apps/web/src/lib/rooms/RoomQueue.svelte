@@ -76,7 +76,14 @@
                 aria-label={`Track options for ${video.title}`}
                 onkeydown={closeMenu}
               >
-                <QueueTrack {video} {index} /><Icon name="more" />
+                <QueueTrack {video} {index} />
+                <span class="host-end">
+                  {#if room.voteCounts?.[video.id]}<span class="votes">
+                      <Icon name="up" size={14} />{room.voteCounts[video.id]}<span class="sr-only">
+                        votes
+                      </span>
+                    </span>{/if}<Icon name="more" />
+                </span>
               </summary>
               <div class="track-menu" role="group" aria-label={`Actions for ${video.title}`}>
                 <button
@@ -86,6 +93,16 @@
                     void act(event, video, index, () => client?.playVideo(video.id))}
                 >
                   Play now
+                </button>
+                <button
+                  disabled={disabled || !client}
+                  onkeydown={closeMenu}
+                  onclick={(event) =>
+                    void act(event, video, index, () =>
+                      client?.action('vote', { videoId: video.id }),
+                    )}
+                >
+                  Vote
                 </button>
                 <button
                   disabled={disabled || !client || index === 0}
@@ -129,7 +146,9 @@
     </div>
   {/if}
   <div class="queue-footer">
-    <span class="status-dot online"></span>One queue. Everyone in sync.
+    <span class="status-dot online"></span>{room.voteOrder
+      ? 'Vote for a song to move it up.'
+      : 'One queue. Everyone in sync.'}
   </div>
 </section>
 
@@ -148,6 +167,16 @@
     min-height: 72px;
     padding: 12px 0;
     align-items: center;
+  }
+  .host-end,
+  .votes {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .votes {
+    color: var(--muted);
+    font-size: 13px;
   }
   .queue-size {
     display: flex;

@@ -18,7 +18,12 @@ import {
 } from './extractor.ts';
 export { runJson } from './extractor.ts';
 import { randomUUID } from 'node:crypto';
-import { SpotifyCatalog, spotifyRef, expandSpotifyLink } from './spotify.ts';
+import {
+  SpotifyCatalog,
+  spotifyRef,
+  expandSpotifyLink,
+  type SpotifyLoadSummary,
+} from './spotify.ts';
 import { normalizePlaylistUrl } from './playlist-url.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { verifyRadioContent } from './youtube-content.ts';
@@ -34,6 +39,7 @@ import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Audius, audiusStream, audiusUrl } from './audius.ts';
 import { appleRef, isAppleMusic, loadApple } from './apple-music.ts';
 import { OpenCatalog } from './open-catalog.ts';
+import type { ListedSong } from './playlist-songs.ts';
 import { Recommendations } from './recommendations.ts';
 import {
   catalogTitle,
@@ -819,9 +825,57 @@ export class Providers {
       ),
     ].slice(0, count);
   }
-  /** Metadata-only import. Its 500-entry budget is independent of ordinary queue settings. */
-  async importPlaylist(input: string, signal: AbortSignal): Promise<PlaylistImportResult> {
+  private async importSongs(
+    source: SpotifyLoadSummary,
+    signal: AbortSignal,
+  ): Promise<PlaylistImportResult> {
     signal.throwIfAborted();
+    const items = source.items.slice(0, 500),
+      results = new Array<Track | undefined>(items.length);
+    let next = 0;
+    // Await all raw work before returning, even if a dependency ignores cancellation.
+    await Promise.all(
+      Array.from({ length: Math.min(3, items.length) }, async () => {
+        while (!signal.aborted && next < items.length) {
+          const index = next++;
+          try {
+            signal.throwIfAborted();
+            const found = await this.matchSong(items[index]);
+            signal.throwIfAborted();
+            if (
+              validSearchTrack(found) &&
+              found.embeddable &&
+              (found.source === undefined || found.source === 'youtube')
+            )
+              results[index] = copySearchTrack(found);
+          } catch {
+            if (signal.aborted) return;
+          }
+        }
+      }),
+    );
+    signal.throwIfAborted();
+    const seen = new Set<string>(),
+      videos = results.filter((track): track is Track => {
+        if (!track || seen.has(track.id)) return false;
+        seen.add(track.id);
+        return true;
+      });
+    return {
+      videos,
+      ...(source.total !== undefined ? { total: source.total } : {}),
+      skipped: source.skipped + items.length - videos.length,
+      limited: source.limited || source.items.length > 500,
+    };
+  }
+  /** Metadata-only import. Its 500-entry budget is independent of ordinary queue settings. */
+  async importPlaylist(
+    input: string | ListedSong[],
+    signal: AbortSignal,
+  ): Promise<PlaylistImportResult> {
+    signal.throwIfAborted();
+    if (typeof input !== 'string')
+      return this.importSongs({ items: input, skipped: 0, limited: false }, signal);
     let ref = normalizePlaylistUrl(input);
     if (new URL(ref.url).hostname === 'spotify.link') {
       const expanded = await expandSpotifyLink(ref.url, fetch, signal);
@@ -830,54 +884,18 @@ export class Providers {
       if (ref.source !== 'spotify' || new URL(ref.url).hostname !== 'open.spotify.com')
         throw new UserError('Invalid Spotify playlist URL.');
     }
+    if (ref.source === 'apple') {
+      const items = await loadApple(appleRef(ref.url)!, 200);
+      return this.importSongs({ items, total: items.length, skipped: 0, limited: false }, signal);
+    }
     if (ref.source === 'spotify') {
       const spotify = spotifyRef(ref.url);
       if (!spotify || !['playlist', 'album'].includes(spotify.kind))
         throw new UserError('Invalid Spotify playlist URL.');
-      const source = await this.spotifyCatalog.loadWithSummary(
-        spotify.kind,
-        spotify.id,
-        500,
+      return this.importSongs(
+        await this.spotifyCatalog.loadWithSummary(spotify.kind, spotify.id, 500, signal),
         signal,
       );
-      signal.throwIfAborted();
-      const items = source.items.slice(0, 500),
-        results = new Array<Track | undefined>(items.length);
-      let next = 0;
-      // Await all raw work before returning, even if a dependency ignores cancellation.
-      await Promise.all(
-        Array.from({ length: Math.min(3, items.length) }, async () => {
-          while (!signal.aborted && next < items.length) {
-            const index = next++;
-            try {
-              signal.throwIfAborted();
-              const found = await this.matchSong(items[index]);
-              signal.throwIfAborted();
-              if (
-                validSearchTrack(found) &&
-                found.embeddable &&
-                (found.source === undefined || found.source === 'youtube')
-              )
-                results[index] = copySearchTrack(found);
-            } catch {
-              if (signal.aborted) return;
-            }
-          }
-        }),
-      );
-      signal.throwIfAborted();
-      const seen = new Set<string>(),
-        videos = results.filter((track): track is Track => {
-          if (!track || seen.has(track.id)) return false;
-          seen.add(track.id);
-          return true;
-        });
-      return {
-        videos,
-        ...(source.total !== undefined ? { total: source.total } : {}),
-        skipped: source.skipped + items.length - videos.length,
-        limited: source.limited || source.items.length > 500,
-      };
     }
     const ids: string[] = [],
       seen = new Set<string>();

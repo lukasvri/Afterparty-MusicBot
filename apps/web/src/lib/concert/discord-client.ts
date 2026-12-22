@@ -1,6 +1,7 @@
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import type { DiscordState, MusicSearchResponse, Room, Video } from '../../../../../lib/types.ts';
+import type { LiveReaction } from '../../../../../services/core/src/social-protocol.ts';
 import { createConcertAudio, type ConcertAudioOptions } from './concert-audio.ts';
 
 export type ConcertState = DiscordState & { playbackKey?: string | null };
@@ -75,6 +76,7 @@ export function createDiscordClient(options: Options = {}) {
     results: [],
     history: [],
   });
+  const reactionListeners = new Set<(reaction: LiveReaction) => void>();
   let view = empty();
   let session: Session | null = null;
   let audio: ReturnType<typeof createConcertAudio> | null = null;
@@ -260,7 +262,12 @@ export function createDiscordClient(options: Options = {}) {
         ...(clearError || recovering ? { error: '' } : {}),
       });
       if (resolvedGuild && !audio) {
-        audio = createConcertAudio(resolvedGuild, target.selectedGuildId, options.audio);
+        audio = createConcertAudio(resolvedGuild, target.selectedGuildId, {
+          ...options.audio,
+          onReaction: (reaction) => {
+            for (const listener of reactionListeners) listener(reaction);
+          },
+        });
         audio.subscribe((value) => {
           if (current(target))
             publish({
@@ -351,6 +358,12 @@ export function createDiscordClient(options: Options = {}) {
       listener(view);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onReaction(listener: (reaction: LiveReaction) => void) {
+      reactionListeners.add(listener);
+      return () => {
+        reactionListeners.delete(listener);
       };
     },
     async connect(guildId?: string) {

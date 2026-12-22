@@ -2,7 +2,13 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { Store } from './store.ts';
 import { UserError } from './types.ts';
-import { ROOM_LEASE_MS, readRoomTimeline, type RoomTimeline, type RoomVideo } from './protocol.ts';
+import {
+  ROOM_LEASE_MS,
+  ROOM_START_LEAD_MS,
+  readRoomTimeline,
+  type RoomTimeline,
+  type RoomVideo,
+} from './protocol.ts';
 import { roomRecommendation, playableRoomQueue } from './room-radio.ts';
 import { verifyRadioContent } from './youtube-content.ts';
 import type { RadioCatalog } from './radio-pipeline.ts';
@@ -20,6 +26,7 @@ import {
   type RoomPlayback,
 } from './room-state.ts';
 
+export const ROOM_CHECK_MS = 500;
 type Saved = {
   code: string;
   name: string;
@@ -36,6 +43,9 @@ export class Rooms extends EventEmitter {
   readonly epoch = randomUUID();
   search: ((query: string) => Promise<RoomVideo[]>) | null = null;
   radioCatalog: () => RadioCatalog = () => ({});
+  /** How long a new video has to wait for the devices in this room. */
+  startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
+  private endings = new Set<ReturnType<typeof setTimeout>>();
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
   private skipping = new Set<string>();
@@ -207,7 +217,7 @@ export class Rooms extends EventEmitter {
     const now = this.now();
     const state = changeRoom(
       room.state,
-      { ...input, now },
+      { ...input, now, startLeadMs: this.startLead(code) },
       input.actorHash === room.ownerHash,
       this.position(room, now),
       recommended,
@@ -230,6 +240,7 @@ export class Rooms extends EventEmitter {
     await Promise.all(
       rows.map(async (value) => {
         const room = JSON.parse(String(value.data)) as Saved;
+        this.expectEnding(room);
         if (
           this.advancing.has(room.code) ||
           !(
@@ -260,8 +271,23 @@ export class Rooms extends EventEmitter {
       }),
     );
   }
+  /** The regular check comes twice a second. A song that ends before the next one is timed. */
+  private expectEnding(room: Saved) {
+    const { current } = room.state;
+    if (!current || current.live || !current.duration) return;
+    const left = (current.duration - this.position(room, this.now())) * 1000;
+    if (left <= 0 || left >= ROOM_CHECK_MS) return;
+    const ending = setTimeout(() => {
+      this.endings.delete(ending);
+      void this.tick().catch(() => {});
+    }, left + 5);
+    ending.unref();
+    this.endings.add(ending);
+  }
   dispose() {
     this.stopped = true;
+    for (const ending of this.endings) clearTimeout(ending);
+    this.endings.clear();
     this.removeAllListeners();
   }
   close(code: string) {

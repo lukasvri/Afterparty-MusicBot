@@ -14,7 +14,7 @@ Only install or administer the bot where you have permission. Server administrat
 
 ## Content and acceptable use
 
-Only request or share content you are entitled to use. The service grants no rights to music, videos, artwork or other third-party content. Respect the terms and restrictions of Discord, YouTube, Spotify, SoundCloud and any other source you use.
+Only request or share content you are entitled to use. The service grants no rights to music, videos, artwork or other third-party content. Respect the terms and restrictions of Discord, YouTube, Spotify, SoundCloud, Apple Music, Audius and any other source you use.
 
 Do not use the service for unlawful content, harassment, spam, unauthorized access, bypassing platform restrictions or disrupting other users. Do not attempt to extract private server information, interfere with playback across servers or evade rate limits.
 

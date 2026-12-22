@@ -373,7 +373,7 @@
             >
               <label class="sr-only" for="admin-query">Song or link</label><input
                 id="admin-query"
-                placeholder="Song, Spotify or SoundCloud link. sc: for SoundCloud"
+                placeholder="Song, or a Spotify, Apple Music, SoundCloud or Audius link"
                 bind:value={query}
                 maxlength="2000"
                 required

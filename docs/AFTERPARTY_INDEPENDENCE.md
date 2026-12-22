@@ -11,7 +11,7 @@ implementation. Inventory recorded before refactoring.
 | Website playback | Official YouTube embed; startup, muted fallback, pause/resume, seek, volume/mute, fullscreen, immersive controls, synchronization mode/offset. Behavior and simulated Chromium tests. |
 | Rooms | Create, join, host token, public/private listing, guests, queue, radio, shared clock, ended-video hold during delayed/failed radio lookup. D1 handler, Core room and browser tests. |
 | Discord | Existing slash command definitions, player message, both button rows, private extra controls, queue, repeat, shuffle, favorites, saved queues, permissions and voice recovery. Core command/player tests. |
-| Core playback | YouTube, SoundCloud, Spotify matching, radio recommendations, FFmpeg/Opus, seek, crossfade, per-server storage, queue revisions and stale-command protection. Core suites including real synthetic audio. |
+| Core playback | YouTube, SoundCloud, Audius, Spotify and Apple Music matching, radio recommendations, FFmpeg/Opus, seek, crossfade, per-server storage, queue revisions and stale-command protection. Core suites including real synthetic audio. |
 | Integration | Discord OAuth and owner access boundaries, bridge commands/results, realtime transport, public concert feed isolation. Existing server/guild tests. |
 | Persistence | Browser host tokens, visitor identity, motion, sync and audio preferences; existing SQLite queues/settings/favorites; optional import of old exported data. Migration regression tests. |
 | UI and operations | Music, rooms, admin, patch notes, language switch, Core static assets, local deployment and recovery tools. Typechecks, build and deployment recovery suite. |

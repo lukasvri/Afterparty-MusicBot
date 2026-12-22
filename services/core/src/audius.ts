@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { UserError, type Track } from './types.ts';
 import { metadataAiGenerated } from './music-content.ts';
 import { metadataGenres } from './radio.ts';
@@ -62,7 +61,7 @@ export function audiusTrack(value: unknown): Track | null {
       metadataAiGenerated(title, artist, text(data.description, 2000)) === true;
   return {
     id,
-    entryId: randomUUID(),
+    entryId: crypto.randomUUID(),
     title,
     artist,
     image: image.startsWith('https://') ? image : '',
@@ -113,14 +112,6 @@ export class Audius {
       { query: query.slice(0, 200), limit: String(Math.min(20, count * 2)) },
       signal,
     );
-    return this.tracks(found).slice(0, count);
-  }
-  /** What people on Audius play most this week, in one of its own genres or in all. */
-  async trending(genre: string, count: number): Promise<Track[]> {
-    const found = await this.read('tracks/trending', {
-      time: 'week',
-      ...(genre ? { genre } : {}),
-    });
     return this.tracks(found).slice(0, count);
   }
   async resolve(link: string, limit: number): Promise<Track[]> {

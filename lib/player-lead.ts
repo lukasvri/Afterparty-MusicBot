@@ -25,6 +25,8 @@ export function createPlayerLead(saved: string | null = null) {
   }
   return {
     seconds: (kind: LeadKind) => lead[kind],
+    /** Whether this device has measured itself, or only has the usual value. */
+    knows: (kind: LeadKind) => measured.has(kind),
     seekKind: (distance: number): LeadKind => (Math.abs(distance) > FAR_SECONDS ? 'far' : 'seek'),
     /** `ahead` is how far the video was ahead of the shared clock once it played. */
     learn(kind: LeadKind, ahead: number) {

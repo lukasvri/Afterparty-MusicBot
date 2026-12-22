@@ -1,5 +1,10 @@
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
+import { createPlayerLead, PLAYER_LEAD_KEY } from '../../../../../lib/player-lead.ts';
+import {
+  validReaction,
+  type LiveReaction,
+} from '../../../../../services/core/src/social-protocol.ts';
 import { LiveClock } from '../../../../../lib/live-clock.ts';
 import {
   ROOM_QUEUE_LIMIT,
@@ -31,6 +36,7 @@ export type RoomAction =
   | 'undo'
   | 'radio'
   | 'approval'
+  | 'vote-order'
   | 'approve'
   | 'reject'
   | 'vote'
@@ -163,6 +169,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         : (url: string) => new EventSource(url)
       : options.eventSource;
   const listeners = new Set<(state: RoomClientState) => void>();
+  const reactionListeners = new Set<(reaction: LiveReaction) => void>();
   let state: RoomClientState = {
     room: null,
     connection: 'idle',
@@ -404,7 +411,11 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (!activeStream() || !eventSource) return;
       let source: RoomStream;
       try {
-        source = eventSource(`/api/realtime/stream?room=${target.code}`);
+        const lead = createPlayerLead(storage.get(PLAYER_LEAD_KEY));
+        source = eventSource(
+          `/api/realtime/stream?room=${target.code}` +
+            (lead.knows('load') ? `&lead=${Math.round(lead.seconds('load') * 1000)}` : ''),
+        );
       } catch {
         live.retry = schedule(connect, 10000);
         return;
@@ -424,6 +435,10 @@ export function createRoomClient(options: RoomClientOptions = {}) {
           return;
         try {
           const message = JSON.parse((event as MessageEvent<string>).data);
+          if (message.type === 'reaction' && validReaction(message.reaction)) {
+            for (const listener of reactionListeners) listener(message.reaction);
+            return;
+          }
           const timeline = message.type === 'room' ? readRoomTimeline(message.room) : null;
           const previous = state.room;
           if (
@@ -775,6 +790,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       listener(state);
       return () => {
         listeners.delete(listener);
+      };
+    },
+    onReaction(listener: (reaction: LiveReaction) => void) {
+      reactionListeners.add(listener);
+      return () => {
+        reactionListeners.delete(listener);
       };
     },
     async create(name: string, isPublic = false) {

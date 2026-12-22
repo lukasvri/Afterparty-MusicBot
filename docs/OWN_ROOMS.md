@@ -8,7 +8,7 @@ Create a browser room from the welcome screen, search for music and share its li
 
 The creator receives a private host credential. Keep it safe: a room code identifies the room, but does not grant host control. Normal shared links and QR codes contain the room code only.
 
-Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
+Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
 
 Host credentials and preferences are saved locally. When browser storage is blocked, the current page keeps them in memory and offers a private recovery-link download. Keep that link to recover control after a reload. Invitation and recovery links contain private credentials; ordinary room links do not.
 
@@ -16,11 +16,23 @@ Host credentials and preferences are saved locally. When browser storage is bloc
 
 Core owns room progression when connected. It can advance finished videos even if every browser disconnects. Without Core, the website fallback advances expired tracks when a room is read; it does not provide unattended progression without requests. Live streams require an explicit skip.
 
-Manually queued tracks take priority over radio. Radio is enabled by default, can be switched off by a host, and prepares an embeddable recommendation while the current track plays. Rooms use the same related-song catalog (Deezer) as Discord radio, so radio can move to other artists that suit the original song. Explicit genre metadata also helps selection; when neither applies, selection falls back to the original artist. Recent room history helps avoid repeats. Provider availability can leave the room without a suitable recommendation.
+Manually queued tracks take priority over radio. Radio is enabled by default, can be switched off by a host, and prepares an embeddable recommendation while the current track plays. Rooms use the same related-song catalogs as Discord radio, so radio can move to other artists that suit the original song. Explicit genre metadata also helps selection; when neither applies, selection falls back to the original artist. Recent room history helps avoid repeats. Provider availability can leave the room without a suitable recommendation.
 
 The original manually selected song remains the radio seed across automatic tracks and service restarts. A newly selected manual song replaces it when it becomes current. Broad genre labels alone cannot justify unrelated artists. Searches and saved automatic suggestions share the instructional-video filter. See [radio selection](RADIO.md) for the exact lifecycle and provider evidence.
 
 Early skips share an in-flight radio lookup instead of starting a duplicate search. Failed or empty lookups use a cooldown before retrying. A failed skip keeps the current track intact; failed automatic radio ends a completed track cleanly. Every asynchronous result checks the room revision, so a newer pause, queue edit or radio toggle wins.
+
+## Fast starts
+
+A press on play, pause or next reaches Core in one request. A new video waits until everybody can hear its first
+second: every device tells the live stream how late its own player starts (`lead`, in milliseconds), and Core waits
+for the slowest one plus the time the news needs, between 0.6 and 1.5 seconds. One device without a measurement
+means the full time. A song that ends between Core's half-second checks is followed by a timer.
+
+## Reactions
+
+Reactions arrive on the live stream every listener already has, without a name. Only the first press asks for a
+short-lived pass. They float beside the video and never on it.
 
 ## Start video and sound
 

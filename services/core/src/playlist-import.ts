@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { normalizePlaylistUrl } from './playlist-url.ts';
+import { listedSongs, type ListedSong } from './playlist-songs.ts';
 import { publicTrack, UserError, type PublicTrack, type Track } from './types.ts';
 
 export type PlaylistMetadata = {
@@ -12,13 +13,18 @@ export type PlaylistImportResult = {
   id: string;
   token?: string;
   status: 'processing' | 'done' | 'failed' | 'cancelled';
-  source: 'youtube' | 'spotify';
+  source: 'youtube' | 'spotify' | 'apple';
   videos: PublicTrack[];
   total?: number;
   skipped: number;
   limited: boolean;
   error?: string;
 };
+/** A public address, or songs that a listener picked from their own Spotify account. */
+type ResolvePlaylist = (
+  input: string | ListedSong[],
+  signal: AbortSignal,
+) => Promise<PlaylistMetadata>;
 type Job = {
   result: PlaylistImportResult;
   digest: Buffer;
@@ -93,8 +99,8 @@ export class PlaylistImports {
   private readonly jobs = new Map<string, Job>();
   private running = 0;
   private closed = false;
-  private readonly resolve: (url: string, signal: AbortSignal) => Promise<PlaylistMetadata>;
-  constructor(resolve: (url: string, signal: AbortSignal) => Promise<PlaylistMetadata>) {
+  private readonly resolve: ResolvePlaylist;
+  constructor(resolve: ResolvePlaylist) {
     this.resolve = resolve;
   }
   private prune() {
@@ -117,12 +123,19 @@ export class PlaylistImports {
   }
   start(value: unknown): PlaylistImportResult {
     if (this.closed) throw new UserError('The playlist importer is closed.', 503);
-    let normalized: ReturnType<typeof normalizePlaylistUrl>;
-    try {
-      if (typeof value !== 'string') throw Error();
-      normalized = normalizePlaylistUrl(value);
-    } catch {
-      throw new UserError('Enter a valid YouTube or Spotify playlist URL.');
+    let input: string | ListedSong[], source: PlaylistImportResult['source'];
+    if (Array.isArray(value)) {
+      const songs = listedSongs(value);
+      if (!songs) throw new UserError('This list could not be read.');
+      input = songs;
+      source = 'spotify';
+    } else {
+      try {
+        if (typeof value !== 'string') throw Error();
+        ({ url: input, source } = normalizePlaylistUrl(value));
+      } catch {
+        throw new UserError('Enter a valid YouTube, Spotify or Apple Music URL.');
+      }
     }
     this.prune();
     if (this.jobs.size >= CAPACITY || this.running >= CONCURRENCY)
@@ -133,7 +146,7 @@ export class PlaylistImports {
     const result: PlaylistImportResult = {
       id,
       status: 'processing',
-      source: normalized.source,
+      source,
       videos: [],
       skipped: 0,
       limited: false,
@@ -170,7 +183,7 @@ export class PlaylistImports {
     void Promise.resolve()
       .then(() => {
         controller.signal.throwIfAborted();
-        return this.resolve(normalized.url, controller.signal);
+        return this.resolve(input, controller.signal);
       })
       .then((metadata) => {
         if (
@@ -203,7 +216,7 @@ export class PlaylistImports {
           ...(metadata.total !== undefined ? { total: metadata.total } : {}),
         };
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (
           !this.closed &&
           !controller.signal.aborted &&
@@ -213,7 +226,11 @@ export class PlaylistImports {
           job.result = {
             ...result,
             status: 'failed',
-            error: 'The playlist could not be imported. It may be private or unavailable.',
+            // A full allowance says when to come back. Other causes stay general.
+            error:
+              error instanceof UserError && error.status === 429
+                ? error.message
+                : 'The playlist could not be imported. It may be private or unavailable.',
           };
       })
       .finally(() => {

@@ -4,19 +4,21 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { Engine } from './engine.ts';
 import { Commands } from './commands.ts';
 import { UserError, publicTrack } from './types.ts';
-import { Rooms } from './rooms.ts';
+import { ROOM_CHECK_MS, Rooms } from './rooms.ts';
 import { GuessHttp } from './guess-http.ts';
 import { PlaylistImports } from './playlist-import.ts';
+import { PLAYLIST_REQUEST_BYTES } from './playlist-songs.ts';
 import type { GuessCatalog } from './guess-catalog.ts';
 import type { GuessMediaSource } from './guess-media.ts';
 import type { YearSongs } from './guess-year.ts';
 import type { GuessSourceState } from './guess-source-manager.ts';
 import { Social } from './social.ts';
+import type { LiveReaction } from './social-protocol.ts';
 import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
 import { QuizHttp } from './quiz-http.ts';
 import { verifyTicket } from './tickets.ts';
-import { LIVE_SNAPSHOT_INTERVAL_MS } from './protocol.ts';
+import { LIVE_SNAPSHOT_INTERVAL_MS, readRoomLead, roomStartLead } from './protocol.ts';
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(
     createHash('sha256').update(a).digest(),
@@ -66,12 +68,13 @@ type Options = {
 export async function createServers(engine: Engine, commands: Commands, options: Options) {
   if (!options.key) throw new Error('The bridge connection is missing a secret.');
   const rooms = new Rooms(engine.store);
-  const playlists = new PlaylistImports((url, signal) =>
-    engine.providers.importPlaylist(url, signal),
+  const playlists = new PlaylistImports((input, signal) =>
+    engine.providers.importPlaylist(input, signal),
   );
   const social = new Social(engine.store, options.key);
   const socialClients = new Map<ServerResponse, { key: string; host: boolean }>();
   social.on('change', (key, state, reaction) => {
+    if (reaction) shareReaction(key, state.reactions.at(-1)!);
     const payload = JSON.stringify({ social: state });
     for (const [client, access] of socialClients) {
       if (access.key !== key) continue;
@@ -89,10 +92,26 @@ export async function createServers(engine: Engine, commands: Commands, options:
   rooms.search = (query) => engine.providers.search(query, 20, true);
   rooms.radioCatalog = () => engine.providers.radioCatalog();
   const roomClients = new Map<ServerResponse, string>();
+  const roomLeads = new Map<ServerResponse, number | null>();
+  rooms.startLead = (room) =>
+    roomStartLead(
+      [...roomClients].flatMap(([client, code]) =>
+        code === room ? [roomLeads.get(client) ?? null] : [],
+      ),
+    );
   const roomState = (code: string, joining = false) => ({
     ...rooms.snapshot(code),
     viewers: [...roomClients.values()].filter((value) => value === code).length + (joining ? 1 : 0),
   });
+  /** Everybody already has a live stream open, so a reaction arrives there. It names nobody. */
+  const shareReaction = (key: string, reaction: LiveReaction) => {
+    const payload = 'data: ' + JSON.stringify({ type: 'reaction', reaction }) + '\n\n';
+    const [scope, id] = key.split(':');
+    for (const [client, target] of scope === 'room' ? roomClients : eventGuilds)
+      // The music is more important: a slow connection goes without the reaction.
+      if (target === id && !client.destroyed && client.writableLength < 16384)
+        client.write(payload);
+  };
   const rate = new Map<string, { until: number; count: number }>();
   const socialUnauthorized = new Map<string, { until: number; count: number }>();
   let rejectedUpgrades = 0;
@@ -194,11 +213,14 @@ export async function createServers(engine: Engine, commands: Commands, options:
         authenticate(request);
         if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
         limit('playlist:' + request.socket.remoteAddress, 180);
-        const input = await body(request, 4096);
+        const input = await body(request, PLAYLIST_REQUEST_BYTES);
         if (input.action === 'start') {
-          if (Object.keys(input).some((key) => !['action', 'url'].includes(key)))
+          if (
+            Object.keys(input).some((key) => !['action', 'url', 'songs'].includes(key)) ||
+            (input.url === undefined) === (input.songs === undefined)
+          )
             throw new UserError('Invalid playlist request.');
-          json(response, 202, playlists.start(input.url));
+          json(response, 202, playlists.start(input.songs ?? input.url));
         } else if (input.action === 'read' || input.action === 'cancel') {
           if (Object.keys(input).some((key) => !['action', 'id', 'token'].includes(key)))
             throw new UserError('Invalid playlist request.');
@@ -260,8 +282,10 @@ export async function createServers(engine: Engine, commands: Commands, options:
           'X-Content-Type-Options': 'nosniff',
         });
         response.flushHeaders();
-        if (code) roomClients.set(response, code);
-        else {
+        if (code) {
+          roomClients.set(response, code);
+          roomLeads.set(response, readRoomLead(url.searchParams.get('lead')));
+        } else {
           eventClients.add(response);
           eventGuilds.set(response, target!.id);
         }
@@ -270,6 +294,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           eventClients.delete(response);
           eventGuilds.delete(response);
           roomClients.delete(response);
+          roomLeads.delete(response);
         });
         return;
       }
@@ -552,7 +577,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           limit('social-rejected:' + request.socket.remoteAddress, 120);
           throw error;
         }
-        limit('social-global', 120);
+        limit('social-global', 300);
         limit('public:' + request.socket.remoteAddress, 600);
         const result = { ...social.apply(input, playback, host), canManage: host };
         if (input.action === 'stream') {
@@ -808,7 +833,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
   const roomClock = setInterval(roomBroadcast, LIVE_SNAPSHOT_INTERVAL_MS);
   const roomAdvance = setInterval(() => {
     void rooms.tick().catch(() => {});
-  }, 500);
+  }, ROOM_CHECK_MS);
   const subscriptions = new Map<Engine, { state: () => void; clock: () => void }>();
   const subscribe = (source: Engine, id = '') => {
     let last = performance.now();

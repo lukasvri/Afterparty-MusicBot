@@ -3,6 +3,7 @@ import test from 'node:test';
 import { appleRef, loadApple } from '../src/apple-music.ts';
 import { Audius, audiusStream, audiusTrack, audiusUrl } from '../src/audius.ts';
 import { OpenCatalog } from '../src/open-catalog.ts';
+import { listedSongs } from '../src/playlist-songs.ts';
 import { Providers } from '../src/providers.ts';
 import { favoriteRecording } from '../src/recommendation-ranking.ts';
 import { SpotifyCatalog, spotifyRef } from '../src/spotify.ts';
@@ -89,22 +90,18 @@ test('Apple Music links to songs and albums give names to match', async () => {
   assert.equal(appleRef('https://music.apple.com/no/song/levels/1440787349')?.kind, 'track');
   assert.equal(appleRef('https://music.apple.com/no/playlist/x/pl.abc'), null);
   assert.equal(appleRef('https://music.apple.com.evil.test/no/album/x/1'), null);
-  const songs = await loadApple(
-    { country: 'no', id: '1', kind: 'album' },
-    2,
-    (async () =>
-      Response.json({
-        results: [
-          { wrapperType: 'collection', artistName: 'Aster' },
-          ...['One', 'Two', 'Three'].map((trackName) => ({
-            kind: 'song',
-            trackName,
-            artistName: 'Aster',
-            trackTimeMillis: 200_400,
-          })),
-        ],
-      })) as typeof fetch,
-  );
+  const songs = await loadApple({ country: 'no', id: '1', kind: 'album' }, 2, (async () =>
+    Response.json({
+      results: [
+        { wrapperType: 'collection', artistName: 'Aster' },
+        ...['One', 'Two', 'Three'].map((trackName) => ({
+          kind: 'song',
+          trackName,
+          artistName: 'Aster',
+          trackTimeMillis: 200_400,
+        })),
+      ],
+    })) as typeof fetch);
   assert.deepEqual(songs, [
     { title: 'One', artist: 'Aster', duration: 200.4 },
     { title: 'Two', artist: 'Aster', duration: 200.4 },
@@ -188,8 +185,7 @@ test('Spotify artist links give their songs, and a used-up allowance is respecte
     if (url.hostname === 'accounts.spotify.com')
       return Response.json({ access_token: 't', expires_in: 3600 });
     calls++;
-    if (status === 429)
-      return new Response('{}', { status, headers: { 'retry-after': '7200' } });
+    if (status === 429) return new Response('{}', { status, headers: { 'retry-after': '7200' } });
     if (url.pathname === `/v1/artists/${id}`) return Response.json({ name: 'Aster' });
     assert.equal(url.pathname, '/v1/search');
     const credit = (name: string, artist: string) => ({
@@ -256,4 +252,33 @@ test('a song YouTube does not have is taken from the artist page on Audius only'
   } finally {
     store.close();
   }
+});
+
+test('songs from a listener’s own Spotify list are matched without asking Spotify', async () => {
+  const store = new Store(':memory:'),
+    providers = new Providers(store, {});
+  providers.spotifyCatalog.enrich = async () => assert.fail('no Spotify request is needed');
+  providers.search = async (query) =>
+    query.includes('NOABC2000001') ? [upload('Aster - First')] : [];
+  const good = {
+    id: 'A'.repeat(22),
+    isrc: 'NOABC2000001',
+    title: 'First',
+    artist: 'Aster',
+    artists: ['Aster'],
+    duration: 200,
+  };
+  try {
+    const songs = listedSongs([good, { ...good, title: '' }, null, { ...good, artists: 'Aster' }])!;
+    assert.deepEqual(songs, [good]);
+    const result = await providers.importPlaylist(songs, new AbortController().signal);
+    assert.deepEqual(
+      result.videos.map((video) => video.title),
+      ['Aster - First'],
+    );
+  } finally {
+    store.close();
+  }
+  assert.equal(listedSongs(Array(201).fill(good)), null);
+  assert.equal(listedSongs('x'), null);
 });

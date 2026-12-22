@@ -40,7 +40,7 @@ If Discord audio briefly speeds up, slows down or stutters, note the time and se
 
 ## Audio and data
 
-YouTube and SoundCloud supply playable audio. Spotify links provide metadata used to find a playable match. FFmpeg handles decoding, crossfades and Opus output. See [music sources](docs/music-sources.md) for matching, radio and quality limits.
+YouTube, SoundCloud and Audius supply playable audio. Spotify and Apple Music links provide metadata used to find a playable match. FFmpeg handles decoding, crossfades and Opus output. See [music sources](docs/music-sources.md) for matching, radio and quality limits.
 
 Compose mounts the named `core-data` volume at `/data`. The initial owner server uses `/data/core.sqlite`; additional servers use `/data/guilds/<server-id>/core.sqlite`. Each server has its own queue, settings, favorites and saved queues. Ordinary Discord music stays out of public concert state.
 

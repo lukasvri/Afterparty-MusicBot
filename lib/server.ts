@@ -469,35 +469,37 @@ export async function publicRoom(
   const actorHash = await hash(bearer(request));
   const owner = actorHash === value.owner_hash;
   const host = owner || (state.cohostHashes ?? []).includes(actorHash);
-  if (heartbeat && actor && /^[a-f0-9-]{32,40}$/.test(actor))
-    await db()
-      .prepare(
-        visitorSQL.heartbeat,
-      )
-      .bind(`${value.code}:${actor}`, value.code, now + 45000, now + 30000)
-      .run();
-  const viewers = await db()
-    .prepare(visitorSQL.count)
-    .bind(value.code, now)
-    .first<{ n: number }>();
+  const countViewers = async () => {
+    if (heartbeat && actor && /^[a-f0-9-]{32,40}$/.test(actor))
+      await db()
+        .prepare(
+          visitorSQL.heartbeat,
+        )
+        .bind(`${value.code}:${actor}`, value.code, now + 45000, now + 30000)
+        .run();
+    return db()
+      .prepare(visitorSQL.count)
+      .bind(value.code, now)
+      .first<{ n: number }>();
+  };
   if (!discord && coreUrl()) {
-    try {
-      const data = await coreRequest<{ room: Room }>("/v1/rooms", "POST", {
+    const [data, viewers] = await Promise.all([
+      coreRequest<{ room: Room }>("/v1/rooms", "POST", {
         operation: "import",
         ...value,
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
-      });
-      return {
-        ...data.room,
-        isPublic: value.is_public === 1,
-        viewers: viewers?.n ?? 0,
-        isHost: host,
-        isOwner: owner,
-      };
-    } catch {
-      fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.");
-    }
+      }).catch(() => fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.")),
+      countViewers(),
+    ]);
+    return {
+      ...data.room,
+      isPublic: value.is_public === 1,
+      viewers: viewers?.n ?? 0,
+      isHost: host,
+      isOwner: owner,
+    };
   }
+  const viewers = await countViewers();
   if (!discord && (finished(state, value.updated_at, now) || (allowRadioPrefetch && prefetchDue(state, value.updated_at, now)))) {
     const action = finished(state, value.updated_at, now) ? "next" : "radio-prefetch";
     let recommended: Video | null = null;
@@ -585,7 +587,7 @@ export async function createRoom(
       code,
       name,
       await hash(token),
-      JSON.stringify({ current: null, queue: [], playing: false, position: 0 }),
+      JSON.stringify({ current: null, queue: [], playing: false, position: 0, voteOrder: true }),
       now,
       now + 172800000,
       isPublic ? 1 : 0,
@@ -618,10 +620,9 @@ export async function mutate(
   code: string,
   input: Record<string, unknown>,
 ) {
-  const value = await row(code);
+  const [value] = await Promise.all([row(code), limit(request, "room-actions", 60, 60000)]);
   if (code === "DISCORD1" || value.guild_id)
     fail(403, "Discord-rommet styres fra boten eller adminpanelet.");
-  await limit(request, "room-actions", 60, 60000);
   const state = JSON.parse(value.state) as RoomState;
   const actorHash = await hash(bearer(request)),
     owner = actorHash === value.owner_hash;
@@ -701,9 +702,9 @@ export async function mutate(
   }
   if (!host && !guestActions.has(action))
     fail(403, "Bare verten eller medverten kan styre avspillingen.");
-  let live: Room | undefined;
-  if (coreUrl())
-    live = (
+  const live = coreUrl() !== null;
+  const importRoom = async () =>
+    (
       await coreRequest<{ room: Room }>("/v1/rooms", "POST", {
         operation: "import",
         ...value,
@@ -711,7 +712,7 @@ export async function mutate(
       })
     ).room;
   if (action === "played") {
-    const current = live ?? state;
+    const current = live ? await importRoom() : state;
     if (
       !host ||
       !current.playing ||
@@ -727,7 +728,8 @@ export async function mutate(
     );
     return { ok: true };
   }
-  if (input.commandId === undefined && input.version !== (live?.version ?? value.version))
+  // Core compares the revision itself. Asking it first would double the wait for every press.
+  if (!live && input.commandId === undefined && input.version !== value.version)
     fail(409, "Rommet er endret. Prøv igjen med den nye køen.");
   let video: Video | undefined;
   if (action === "add" || action === "play-video") {
@@ -754,10 +756,17 @@ export async function mutate(
     actorHash: host ? engineOwner : participantHash,
   };
   if (live) {
-    const result = await coreRequest<{ room: Room }>("/v1/rooms", "POST", {
-      ...command,
-      operation: "mutate",
-      code,
+    const send = () =>
+      coreRequest<{ room: Room }>("/v1/rooms", "POST", {
+        ...command,
+        operation: "mutate",
+        code,
+      });
+    const result = await send().catch(async (error: Error & { status?: number }) => {
+      // Only a room that Core has never seen has to be handed over first.
+      if (error.status !== 404) throw error;
+      await importRoom();
+      return send();
     });
     return {
       room: {
