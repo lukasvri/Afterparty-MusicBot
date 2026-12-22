@@ -125,6 +125,7 @@ export function rankMusicSearch<T extends SearchRecording>(
       const label = `${title} ${artist}`;
       const availableWords = new Set(label.split(' '));
       const covers = (word: string) => availableWords.has(word) || nearWord(word, availableWords);
+      const typos = words.filter((word) => !availableWords.has(word) && covers(word)).length;
       const coverage = words.filter(
         (word, i) =>
           covers(word) ||
@@ -226,6 +227,7 @@ export function rankMusicSearch<T extends SearchRecording>(
           track,
           index,
           coverage,
+          typos,
           exact,
           unwantedFormats,
           requested,
@@ -244,6 +246,8 @@ export function rankMusicSearch<T extends SearchRecording>(
         b.requested - a.requested ||
         a.unwantedFormats - b.unwantedFormats ||
         b.official - a.official ||
+        // "Fated" is a song of its own, not only "Faded" with a typing mistake.
+        a.typos - b.typos ||
         a.index - b.index,
     )
     .map((item) => item.track);

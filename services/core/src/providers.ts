@@ -179,10 +179,13 @@ export type PlaylistImportResult = {
   skipped: number;
   limited: boolean;
 };
+/** Failed lookups in a row before the rest of a list is left alone. */
+const LIST_FAILURES = 6;
 /** What is known about a long list before all of it is matched. */
 export type ListProgress = {
   first?: (track: Track) => void;
-  skipped?: ((count: number) => void) | undefined;
+  /** Songs without a fitting upload, and songs that could not be looked up. */
+  skipped?: ((without: number, unchecked: number) => void) | undefined;
 };
 type SearchResult = {
   tracks: Track[];
@@ -1327,24 +1330,36 @@ export class Providers {
       ? this.video(ids, true, AbortSignal.timeout(RADIO_MIX_DETAILS_DEADLINE_MS), true)
       : [];
   }
-  /** Related-song discovery shared by Discord radio and website rooms. */
+  /** Neighbours without a usable mix, and until when they are left alone. */
+  private emptyMixes = new Map<string, number>();
   /**
    * The mixes of the first songs in the chosen song's own mix. One hop and never further,
    * and at most one new lookup for each pick.
    */
   private async widerMix(seed: Track, eligible: (entry: Track) => boolean): Promise<Track[]> {
     const mix = (id: string) =>
-      this.store.get<{ entries: Track[] } | null>('radio-mix:v1:' + id, null);
+        this.store.get<{ at: number; entries: Track[] } | null>('radio-mix:v1:' + id, null),
+      now = Date.now();
+    if (this.emptyMixes.size > 500) this.emptyMixes.clear();
     const skips = this.store.get<Record<string, number>>('radio-skips', {});
     for (const entry of (mix(seed.id)?.entries ?? [])
       .filter((item) => !skips[item.id])
       .slice(0, 5)) {
-      const known = Boolean(mix(entry.id)),
+      if ((this.emptyMixes.get(entry.id) ?? 0) > now) continue;
+      const known = now - (mix(entry.id)?.at ?? -Infinity) < RADIO_MIX_CACHE_MS;
+      let found: Track[] = [];
+      try {
         found = await this.youtubeMix(entry, eligible);
+        if (!known && !mix(entry.id)) this.emptyMixes.set(entry.id, now + 3600000);
+      } catch (error) {
+        this.emptyMixes.set(entry.id, now + 600000);
+        throw error;
+      }
       if (found.length || !known) return found;
     }
     return [];
   }
+  /** Related-song discovery shared by Discord radio and website rooms. */
   radioCatalog(): RadioCatalog {
     return {
       mix: (original, eligible) => this.youtubeMix(original, eligible),
@@ -1376,19 +1391,33 @@ export class Providers {
   private async matchList(items: CatalogSong[], onList?: ListProgress): Promise<Track[]> {
     // One song may ask the result page, which costs no daily search. A long list may not.
     if (items.length === 1) return [await this.matchSong(items[0], 'link')];
-    let failure: unknown;
+    let failure: unknown,
+      outage: unknown,
+      without = 0,
+      failuresInRow = 0;
     const found = await mapLimited(items, 3, async (item) => {
+      // A source that is down does not get the rest of a long list as well.
+      if (failuresInRow >= LIST_FAILURES) return;
       try {
         const track = await this.matchSong(item);
+        failuresInRow = 0;
         if (item === items[0]) onList?.first?.(track);
         return track;
       } catch (error) {
-        failure ??= error;
+        if (error instanceof NoMatchError) {
+          without++;
+          failuresInRow = 0;
+          failure ??= error;
+        } else {
+          failuresInRow++;
+          outage ??= error;
+        }
       }
     });
     const tracks = found.filter((track) => track !== undefined);
-    if (!tracks.length && failure) throw failure;
-    if (tracks.length < items.length) onList?.skipped?.(items.length - tracks.length);
+    if (!tracks.length && (outage ?? failure)) throw outage ?? failure;
+    if (tracks.length < items.length)
+      onList?.skipped?.(without, items.length - tracks.length - without);
     return tracks;
   }
   /** Radio only takes uploads that also pass its own recording check. */

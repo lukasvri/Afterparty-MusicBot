@@ -42,7 +42,7 @@ function fixture() {
   providers.resolve = async (_query, _start, _signal, onList) => {
     onList?.first?.(song('one'));
     const tracks = await rest.promise;
-    onList?.skipped?.(2);
+    onList?.skipped?.(2, 3);
     return tracks;
   };
   return {
@@ -73,6 +73,7 @@ test('the first song of a long list plays while the others are still being match
     f.rest.resolve([song('one'), song('two'), song('three')]);
     assert.equal(await adding, 3);
     assert.equal(f.engine.lastMissing, 2);
+    assert.equal(f.engine.lastUnchecked, 3);
     assert.deepEqual(f.order(), ['one', 'two', 'three']);
     assert.equal(f.engine.queue.find((track) => track.id === 'two')?.requestedBy, 'listener');
     f.engine.tick();

@@ -399,6 +399,13 @@ export function playerComponents(bot: DiscordBot) {
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
+  if (bot.engine.radioWaiting && !bot.engine.queue.length)
+    return [
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        ...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []),
+        control('stop', 'Stop', ButtonStyle.Danger),
+      ),
+    ];
   const cleared = bot.engine.cleared?.length ?? 0;
   if (cleared && !bot.engine.suspended && !bot.engine.queue.length)
     return [
@@ -467,7 +474,12 @@ export class PlayerMessage {
     return this.update(true).catch(() => {});
   }
   async confirmQueue(count: number, concert: boolean): Promise<void> {
-    const { lastAdded: song, lastMissing: missing, queue } = this.bot.engine;
+    const {
+      lastAdded: song,
+      lastMissing: missing,
+      lastUnchecked: unchecked,
+      queue,
+    } = this.bot.engine;
     // The card already shows a song that starts at once, so only a waiting one has a number.
     const place = song ? queue.findIndex((t) => t.entryId === song.entryId) + 1 : 0;
     this.notice =
@@ -476,6 +488,8 @@ export class PlayerMessage {
         : `✓ Added ${count} ${concert ? 'concert' : 'track'}${count === 1 ? '' : 's'} to the queue.`;
     if (missing)
       this.notice += ` ${missing} ${missing === 1 ? 'song has' : 'songs have'} no matching upload on YouTube.`;
+    if (unchecked)
+      this.notice += ` ${unchecked} could not be looked up now. Add the list again later to get the rest.`;
     this.noticeUntil = Date.now() + 15000;
     this.noticeKind = '';
     await this.update(true, true);

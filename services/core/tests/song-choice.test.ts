@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Providers } from '../src/providers.ts';
 import { rankMusicSearch } from '../src/music-search.ts';
 import { Store } from '../src/store.ts';
-import { UserError, type Track } from '../src/types.ts';
+import { NoMatchError, UserError, type Track } from '../src/types.ts';
 
 // Which upload is chosen among realistic, awkward ones. A candidate is written as
 // key|title|channel|seconds, in the order YouTube gives them, with ¦ for a | in a title.
@@ -1021,6 +1021,54 @@ test('an upload that is declared as made by AI comes last', async () => {
       duration: 212,
     });
     assert.equal(found.artist, 'Alan Walker - Topic');
+  } finally {
+    store.close();
+  }
+});
+
+test('a title that is spelled right wins over a neighbour that is one letter away', () => {
+  const tracks = [
+    candidate('near|Faded|Alan Walker - Topic|212'),
+    candidate('right|Fated|Nosaj Thing - Topic|200'),
+  ];
+  assert.equal(rankMusicSearch('fated', tracks as never)[0].title, 'Fated');
+  assert.equal(rankMusicSearch('faded', tracks as never)[0].title, 'Faded');
+});
+
+test('an outage in the middle of a list is not reported as songs without an upload', async () => {
+  const store = new Store(':memory:'),
+    providers = new Providers(store, {});
+  try {
+    let asked = 0,
+      report: number[] = [];
+    providers.matchSong = async (item) => {
+      asked++;
+      if (item.title === 't1') throw new NoMatchError('No upload.');
+      if (Number(item.title.slice(1)) > 3)
+        throw new UserError('YouTube search needs a break.', 503);
+      return {
+        ...candidate(`${item.title}|${item.title}|A|200`),
+        entryId: item.title,
+        image: '',
+      };
+    };
+    const items = Array.from({ length: 50 }, (_, i) => ({
+      title: 't' + i,
+      artist: 'A',
+      duration: 200,
+    }));
+    const match = (list: typeof items) =>
+      (
+        providers as unknown as {
+          matchList: (list: typeof items, on: object) => Promise<Track[]>;
+        }
+      ).matchList(list, {
+        skipped: (without: number, unchecked: number) => (report = [without, unchecked]),
+      });
+    assert.equal((await match(items)).length, 3);
+    assert.deepEqual(report, [1, 46]);
+    assert(asked < 15, `${asked} lookups against a source that is down`);
+    await assert.rejects(match([items[1], ...items.slice(10)]), /needs a break/);
   } finally {
     store.close();
   }

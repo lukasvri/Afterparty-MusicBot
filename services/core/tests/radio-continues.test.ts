@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { selectConcertRadio } from '../src/concert-radio.ts';
+import { DiscordBot } from '../src/discord.ts';
 import { Engine } from '../src/engine.ts';
 import { Providers } from '../src/providers.ts';
 import { selectRadio, type RadioInput } from '../src/radio-pipeline.ts';
@@ -154,6 +155,153 @@ test('a source that refuses every song is asked ever more rarely', async (t) => 
   await s.engine.skip();
   await s.wait(600);
   assert(s.starts.length >= 4 && s.starts.length <= 10, String(s.starts.length));
+});
+
+test('slow refusals and sound that fails after the start count as broken too', async (t) => {
+  for (const audio of [false, true]) {
+    const s = session(t);
+    s.engine.sink.advancing = () => false;
+    s.radio(async () => pick('Artist' + number, s.seed));
+    s.engine.prepare = async (track) => {
+      s.starts.push(track.id);
+      // The next pick has every chance to be found while this one still loads.
+      if (!audio) {
+        for (let i = 0; i < 3; i++) {
+          s.engine.tick();
+          await settle();
+        }
+        throw new Error('This video is not available.');
+      }
+      setImmediate(() => void s.engine.recoverAudio());
+      return new Promise(() => {});
+    };
+    await s.engine.skip();
+    await s.wait(600);
+    // Sound that fails gets two more tries each time.
+    const picks = new Set(s.starts).size;
+    assert(picks >= 4 && picks <= 10, `${picks} picks`);
+    assert(s.lookups.length <= 11, `${s.lookups.length} lookups`);
+    assert.deepEqual(s.store.get('radio-skipped-tracks', []), [], 'nobody disliked them');
+    t.mock.restoreAll();
+  }
+});
+
+test('silence after an outage in a long song is a new chance for radio', async (t) => {
+  const s = session(t);
+  // Longer is a set, which only other sets may follow.
+  s.seed.duration = 1190;
+  let works = false;
+  const next = pick('Birch', s.seed);
+  s.radio(async () => {
+    if (!works) throw new Error('offline');
+    return next;
+  });
+  await s.wait(1180);
+  assert.equal(s.lookups.length, 8);
+  works = true;
+  await s.engine.skip();
+  await s.wait(20);
+  assert.equal(s.order(), next.id);
+});
+
+test('radio says that it is looking only while it is', async (t) => {
+  for (const change of [
+    (e: Engine) => (e.loop = true),
+    (e: Engine) => (e.loopQueue = true),
+    (e: Engine) => e.setSettings({ radio: false }),
+    (e: Engine) => (e.current!.live = true),
+  ]) {
+    const s = session(t);
+    s.radio(async () => null);
+    change(s.engine);
+    await s.engine.skip();
+    assert.equal(s.engine.radioWaiting, false, String(change));
+    t.mock.restoreAll();
+  }
+  const s = session(t);
+  s.radio(async () => null);
+  await s.engine.skip();
+  await s.wait(5);
+  assert.equal(s.engine.radioWaiting, true);
+  await s.wait(3600);
+  assert.equal(s.lookups.length, 8);
+  assert.equal(s.engine.radioWaiting, false, 'it gave up');
+  // A loop that is switched on ends the wait for good, also when it is switched off again.
+  const later = session(t);
+  later.radio(async () => null);
+  await later.engine.skip();
+  later.engine.loop = true;
+  await later.wait(1);
+  later.engine.loop = false;
+  later.radio(async () => pick('Birch', later.seed));
+  await later.wait(60);
+  assert.equal(later.engine.current, null);
+});
+
+test('a paused song that cannot start again leaves nothing running or stuck', async (t) => {
+  const s = session(t);
+  s.radio(async () => pick('Birch', s.seed));
+  s.broken.add(s.seed.id);
+  await s.engine.startTrack(s.seed, 0, true);
+  await s.wait(60);
+  assert.equal(s.engine.current, null);
+  assert.equal(s.engine.paused, false);
+  assert.equal(s.engine.radioWaiting, false);
+});
+
+test('radio waits for listeners, and goes on when somebody returns', async (t) => {
+  const s = session(t),
+    found = deferred<Track | null>(),
+    next = pick('Birch', s.seed);
+  const bot = Object.assign(Object.create(DiscordBot.prototype), {
+    engine: s.engine,
+    emptyChannel: null,
+    playerMessage: { tell: async () => {} },
+  }) as { waitForListener(): void; listenerReturned(): void };
+  s.radio(() => found.promise);
+  const ending = s.engine.naturalNext();
+  await settle();
+  bot.waitForListener();
+  found.resolve(null);
+  await ending;
+  s.radio(async () => next);
+  await s.wait(50);
+  assert.equal(s.engine.current, null, 'nothing starts for nobody');
+  bot.listenerReturned();
+  await s.wait(20);
+  assert.equal(s.order(), next.id);
+  assert.equal(s.engine.paused, false);
+});
+
+test('a neighbour without a mix does not block the others', async (t) => {
+  const s = session(t),
+    providers = s.engine.providers as unknown as {
+      extract: (args: string[]) => Promise<{ entries: object[] }>;
+      video: (ids: string[]) => Promise<Track[]>;
+      widerMix: (seed: Track, eligible: () => boolean) => Promise<Track[]>;
+    },
+    neighbours = ['Birch', 'Cedar', 'Dahlia'].map((artist) => upload(artist, artist + ' Song')),
+    asked: string[] = [];
+  s.store.set('radio-mix:v1:' + s.seed.id, { at: Date.now(), entries: neighbours });
+  providers.extract = async (args) => {
+    const at = neighbours.findIndex((track) => args.at(-1)!.includes('v=' + track.id));
+    asked.push(neighbours[at].artist);
+    if (at === 0) return { entries: [] };
+    if (at === 1) throw new Error('offline');
+    return { entries: [{ id: 'elderelder1', title: 'Elder Song', channel: 'Elder' }] };
+  };
+  providers.video = async (ids) => ids.map((id) => ({ ...upload('Elder', 'Elder Song'), id }));
+  assert.deepEqual(await providers.widerMix(s.seed, () => true), []);
+  await assert.rejects(
+    providers.widerMix(s.seed, () => true),
+    /offline/,
+  );
+  assert.equal((await providers.widerMix(s.seed, () => true)).length, 1);
+  assert.equal((await providers.widerMix(s.seed, () => true)).length, 1);
+  assert.deepEqual(
+    asked,
+    neighbours.map((track) => track.artist),
+  );
 });
 
 test('radio tries again later in a long song, with a limit', async (t) => {

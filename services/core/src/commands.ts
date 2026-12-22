@@ -82,7 +82,8 @@ export class Commands {
     };
     if (startup) e.on('state', abortStopped);
     let prime: (() => void) | undefined;
-    let missing = 0;
+    let missing = 0,
+      unchecked = 0;
     let open!: (first?: Track) => void;
     const opening = new Promise<Track | undefined>((resolve) => (open = resolve));
     const found = e.providers
@@ -94,7 +95,13 @@ export class Commands {
             }
           : undefined,
         startup?.signal,
-        { first: open, skipped: (count) => (missing = count) },
+        {
+          first: open,
+          skipped: (without, untried) => {
+            missing = without;
+            unchecked = untried;
+          },
+        },
       )
       .finally(() => open())
       .then(
@@ -155,6 +162,7 @@ export class Commands {
               ? tracks.length
               : e.enqueue(tracks, options.next, options.immediate, prime);
         e.lastMissing = missing;
+        e.lastUnchecked = unchecked;
         this.note(
           options.concert ? 'Added a concert to Discord and Afterparty' : 'Added music to Discord',
         );

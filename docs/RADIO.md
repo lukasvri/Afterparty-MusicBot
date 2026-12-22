@@ -303,8 +303,11 @@ Ordinary CI uses controlled metadata, providers, databases and audio. Separately
 Discord radio looks for the next song early. A failed or empty lookup is retried after 15
 seconds twice, then after 1, 2, 4 and at most 5 minutes, with at most eight lookups for one
 song and one more when it ends. If the music stops because nothing was ready, for example
-after two quick skips, the next pick starts by itself. It does not start after Stop, in an
-empty channel, or while a requested song is being found. A pick that never gives sound is
-excluded without counting as a skip of its artist. Repeated broken picks wait from 15
-seconds up to 5 minutes, so a music source that refuses everything is not asked in a loop.
+after two quick skips, radio gets eight new lookups and the next pick starts by itself. It
+does not start after Stop, in an empty channel, or while a requested song is being found,
+and it does not follow a live stream or a loop. The Discord card says that radio is looking
+only while it is. A pick that never gives sound is excluded without counting as a skip of
+its artist. After one, the next pick is found only when the current one is heard, and
+repeated broken picks wait from 15 seconds up to 5 minutes, so a music source that refuses
+everything is not asked in a loop.
 A new manual song removes waiting picks that belong to the previous one.

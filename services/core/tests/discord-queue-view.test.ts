@@ -5,7 +5,7 @@ import { ChannelType, Collection } from 'discord.js';
 import { DiscordBot } from '../src/discord.ts';
 import { Commands } from '../src/commands.ts';
 import { Engine } from '../src/engine.ts';
-import { PlayerMessage, playerEmbed } from '../src/player-message.ts';
+import { finishedComponents, PlayerMessage, playerEmbed } from '../src/player-message.ts';
 import { Providers } from '../src/providers.ts';
 import { Store } from '../src/store.ts';
 import type { Track } from '../src/types.ts';
@@ -270,6 +270,10 @@ test('the card says that radio is still looking instead of calling the queue fin
     assert.equal(playerEmbed(bot as never).toJSON().title, 'Playback finished');
     t.engine.radioWaiting = true;
     assert.match(playerEmbed(bot as never).toJSON().title!, /Radio is looking/);
+    const labels = finishedComponents(bot as never)[0]
+      .toJSON()
+      .components.map((c) => ('label' in c ? c.label : ''));
+    assert.deepEqual(labels, ['Stop'], 'radio can be told not to go on');
   } finally {
     t.close();
   }
@@ -433,6 +437,16 @@ test('the confirmation names one added song and its number in the queue', async 
       posts.at(-1)!.content,
       '✓ Added 2 tracks to the queue. 1 song has no matching upload on YouTube.',
     );
+    t.engine.lastMissing = 0;
+    t.engine.lastUnchecked = 47;
+    await player.confirmQueue(2, false);
+    assert.equal(
+      posts.at(-1)!.content,
+      '✓ Added 2 tracks to the queue. 47 could not be looked up now. Add the list again later to get the rest.',
+    );
+    // A set that goes on from 0:50 of its minute takes ten seconds more.
+    t.engine.queue = [song(7, { offset: 50 }), song(8)];
+    assert.equal(t.engine.secondsUntil('entry-8'), 70);
     t.engine.enqueue([song(6)]);
     t.engine.current = t.engine.queue.pop()!;
     await player.confirmQueue(1, false);
