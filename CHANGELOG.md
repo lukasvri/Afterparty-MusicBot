@@ -18,6 +18,8 @@ See [release policy](docs/RELEASING.md).
 - The website has a cleaner start page and games page, song covers in every queue, a clear progress bar in concerts, and steadier buttons on phones.
 - When everyone leaves the voice channel, the Discord bot pauses and waits a minute instead of leaving at once. If someone returns, the music continues.
 - Stopping by mistake no longer loses the evening: the player offers the stopped songs back, from the same place. The player also says when a requested song had to be skipped, and shows votes to skip.
+- A new volume is now heard in Discord in under a second. It could take more than fifteen seconds before, which also made the option to lower the music while people speak useless.
+- On an uneven internet connection, music in Discord takes one short pause instead of stuttering.
 - In Discord, /queue turns pages and removes the song you choose, and a finished player can play the last song again. An empty /play field offers your favorites and recent songs.
 - The Discord player, queue, history and help have a clearer layout, and commands confirm what changed. This remains a preview release.
 - Skipping to another point inside a room video is shared with everyone, instead of now and then jumping back.

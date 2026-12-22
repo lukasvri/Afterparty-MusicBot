@@ -54,6 +54,11 @@ condition instead of pretending that local settings control Discord.
   bot follows. `/stop` and `/disconnect` work from the new channel too.
 - An explicit stop clears the queue, but the player offers the stopped songs back, at the same
   position, until something else is queued. This is in memory only and ends with a Core restart.
+- Core keeps up to 20 seconds of decoded music in front of the mixer to outlast a network
+  interruption, and only about half a second after it. A new volume and ducking therefore reach
+  listeners in under a second, gliding instead of jumping. After an interruption long enough to
+  be heard, Core gathers one second before it plays on, so an uneven line gives one short pause
+  rather than a row of gaps.
 - Buffering freezes the reported authoritative audio position without reporting an explicit
   pause. The browser retains its player during the stall, then uses normal sustained-drift
   correction after recovery. Explicit pause remains immediate.
