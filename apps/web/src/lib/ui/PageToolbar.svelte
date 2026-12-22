@@ -106,6 +106,20 @@
     }
     .page-actions :global(.button) {
       flex: 1 1 auto;
+      padding-inline: 12px;
+    }
+    /* On a phone the view modes are icons, so the player starts higher up. */
+    .page-actions :global(.phone-icon) {
+      flex: 0 0 48px;
+      padding-inline: 0;
+    }
+    .page-actions :global(.phone-hidden) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
     }
   }
 </style>

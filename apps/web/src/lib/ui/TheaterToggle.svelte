@@ -40,7 +40,7 @@
 </script>
 
 <button
-  class={['button secondary', { expanded: active }]}
+  class={['button secondary', { expanded: active, 'phone-icon': !active }]}
   bind:this={button}
   aria-pressed={active}
   aria-controls={controls}
@@ -52,7 +52,9 @@
     button.focus({ preventScroll: true });
   }}
 >
-  <Icon name="theater" size={16} />{active ? 'Exit theater mode' : 'Theater mode'}
+  <Icon name="theater" size={16} /><span class={{ 'phone-hidden': !active }}>
+    {active ? 'Exit theater mode' : 'Theater mode'}
+  </span>
 </button>
 
 <style>
