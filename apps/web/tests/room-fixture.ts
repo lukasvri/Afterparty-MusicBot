@@ -381,3 +381,12 @@ export const videoReady = (page: Page) =>
   page.waitForFunction(() =>
     (window as unknown as { __player: string[] }).__player.includes('load'),
   );
+
+/** On a phone the room's name, buttons and settings wait on a tab beside the music. */
+export async function openRoomTab(page: Page) {
+  const tab = page
+    .getByRole('navigation', { name: 'Music workspace', exact: true })
+    .getByRole('button', { name: 'Room', exact: true });
+  await page.locator('.workspace-nav').waitFor();
+  if (await tab.isVisible()) await tab.click();
+}

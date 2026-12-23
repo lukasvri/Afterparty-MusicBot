@@ -1,11 +1,14 @@
 // Where the video, the queue and the buttons are on every screen a room is used on.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Page } from 'playwright';
 import {
   assertPlayerShown,
   code,
   guildId,
   openRoom,
+  openRoomTab,
+  playerBox,
   playerCalls,
   roomName,
   songs,
@@ -22,6 +25,7 @@ for (const [width, height] of [
     const { page, errors, external, writes } = await openRoom(t, { width, height, host: true });
     await videoReady(page);
     await page.locator('.audio-stage iframe').evaluate((frame) => (frame.dataset.kept = 'yes'));
+    await openRoomTab(page);
     await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
     await page.getByRole('heading', { name: 'Open rooms', exact: true }).waitFor();
     await assertPlayerShown(page, 'in the directory');
@@ -63,7 +67,7 @@ for (const [width, height] of [
     assert.equal((await playerCalls(page)).filter((call) => call === 'construct').length, 1);
     assert.equal(
       await page.evaluate(() => document.activeElement?.id),
-      'room-player',
+      'room',
       'the keyboard returns to the room as well',
     );
     assert.deepEqual(writes, []);
@@ -74,6 +78,7 @@ for (const [width, height] of [
 test('a room without music shows only the way back while Open rooms is shown', async (t) => {
   const { page, errors } = await openRoom(t, { width: 390, height: 844, empty: true });
   await page.getByRole('heading', { name: roomName, exact: true }).waitFor();
+  await openRoomTab(page);
   await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
   await page.getByRole('button', { name: `Back to ${roomName}`, exact: true }).waitFor();
   assert.equal(await page.locator('.empty-stage').isVisible(), false);
@@ -115,5 +120,167 @@ for (const [width, height] of [
     await page.locator('.audio-stage').waitFor();
     await measure('in a concert');
     assert.deepEqual(small, []);
+    assert.deepEqual(errors, []);
+  });
+
+const tab = (page: Page, name: RegExp | string) =>
+  page
+    .getByRole('navigation', { name: 'Music workspace', exact: true })
+    .getByRole('button', { name, exact: true });
+
+for (const [width, height] of [
+  [320, 568],
+  [360, 740],
+  [390, 844],
+  [430, 932],
+  [844, 390],
+  [932, 430],
+])
+  test(`a phone keeps the video in view while the tabs change at ${width}x${height}`, async (t) => {
+    const { page, errors, writes } = await openRoom(t, { width, height, touch: true });
+    await videoReady(page);
+    const panels = {
+      queue: page.getByRole('heading', { name: 'Up next', exact: true }),
+      search: page.getByRole('textbox', { name: 'Search songs or artists' }),
+      library: page.getByRole('region', { name: 'Your music library', exact: true }),
+      room: page.getByRole('button', { name: /^Invite friends/ }),
+    };
+    const shown = async () => {
+      const visible: string[] = [];
+      for (const [name, panel] of Object.entries(panels))
+        if (await panel.isVisible()) visible.push(name);
+      return visible.join();
+    };
+    /** To the end and back, as a thumb would. The video and the tabs stay where they are. */
+    const scrollThrough = async (when: string) => {
+      const view = page.locator('.room-view');
+      const before = await assertPlayerShown(page, when);
+      const end = await view.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+        return node.scrollTop;
+      });
+      const after = await assertPlayerShown(page, `${when}, scrolled`);
+      assert(Math.abs(after.top - before.top) < 1, `${when}: the video does not move`);
+      const bar = await page.getByRole('navigation', { name: 'Music workspace' }).boundingBox();
+      assert(bar && Math.abs(bar.y + bar.height - height) < 1, `${when}: tabs at the bottom`);
+      for (const button of await page.locator('.workspace-nav button').all()) {
+        const box = await button.boundingBox();
+        assert(box && box.width >= 44 && box.height >= 44);
+      }
+      return end;
+    };
+    assert.equal(await shown(), 'queue');
+    await scrollThrough('queue');
+    const kept = await page.locator('.room-view').evaluate((node) => node.scrollTop);
+    // The song that plays is named on every tab.
+    const song = page.locator('.playback-footer').getByText(songs[0].title, { exact: true });
+    assert(await song.isVisible());
+
+    await tab(page, 'Search').click();
+    assert.equal(await shown(), 'search');
+    await panels.search.fill('night');
+    await page.keyboard.press('Enter');
+    await page.getByRole('status').filter({ hasText: '7 results' }).waitFor();
+    await scrollThrough('search');
+    assert(await song.isVisible());
+
+    await tab(page, 'Library & playlists').click();
+    await panels.library.waitFor();
+    assert.equal(await shown(), 'library');
+    const playlist = page.getByLabel('Playlist link', { exact: true });
+    await playlist.fill('https://www.youtube.com/playlist?list=PL1234567890123456789');
+    await scrollThrough('library');
+
+    await tab(page, 'Room').click();
+    assert.equal(await shown(), 'room');
+    await scrollThrough('room');
+    assert(await page.getByRole('heading', { name: roomName, exact: true }).isVisible());
+    assert(await page.getByRole('button', { name: 'Fire', exact: true }).isVisible());
+    assert(await page.getByRole('button', { name: 'Leave room', exact: true }).isVisible());
+
+    await tab(page, /^Queue/).click();
+    assert.equal(await shown(), 'queue');
+    assert.equal(
+      await page.locator('.room-view').evaluate((node) => node.scrollTop),
+      kept,
+      'each tab keeps its own place',
+    );
+    await tab(page, 'Search').click();
+    assert.equal(await panels.search.inputValue(), 'night');
+    assert.equal(
+      await playlist.inputValue(),
+      'https://www.youtube.com/playlist?list=PL1234567890123456789',
+    );
+    // The rest of the website is one tab away.
+    await tab(page, 'Room').click();
+    await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+    await assertPlayerShown(page, 'in the directory');
+    await page.getByRole('button', { name: `Back to ${roomName}` }).click();
+    await assertPlayerShown(page, 'back in the room');
+    assert.equal((await playerCalls(page)).filter((call) => call === 'construct').length, 1);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepEqual(writes, []);
+    assert.deepEqual(errors, []);
+  });
+
+for (const [width, height, safari] of [
+  [390, 844, true],
+  [390, 844, false],
+  [320, 568, true],
+  [320, 568, false],
+] as const)
+  test(`the video stays above the ${safari ? 'Safari' : 'Android'} keyboard at ${width}x${height}`, async (t) => {
+    const keyboard = height > 600 ? 336 : 250;
+    const { page, errors } = await openRoom(t, {
+      width,
+      height,
+      touch: true,
+      before: async (page) => {
+        // Safari keeps the window and moves the page behind its keyboard.
+        if (safari)
+          await page.addInitScript(() => {
+            class Visible extends EventTarget {
+              keyboard = 0;
+              offsetTop = 0;
+              scale = 1;
+              get height() {
+                return innerHeight - this.keyboard;
+              }
+            }
+            Object.defineProperty(window, 'visualViewport', { value: new Visible() });
+          });
+      },
+    });
+    await videoReady(page);
+    await tab(page, 'Search').click();
+    const input = page.getByRole('textbox', { name: 'Search songs or artists' });
+    await input.fill('night');
+    await page.keyboard.press('Enter');
+    await page.getByRole('status').filter({ hasText: '7 results' }).waitFor();
+    const top = safari ? 120 : 0;
+    if (safari)
+      await page.evaluate(
+        ([keyboard, offsetTop]) => {
+          Object.assign(window.visualViewport!, { keyboard, offsetTop });
+          window.visualViewport!.dispatchEvent(new Event('resize'));
+          window.visualViewport!.dispatchEvent(new Event('scroll'));
+        },
+        [keyboard, top],
+      );
+    else await page.setViewportSize({ width, height: height - keyboard });
+    await page.locator('.room-view.typing').waitFor();
+    const player = await playerBox(page);
+    assert(player && Math.abs(player.top - top) < 1, `the video starts at ${top}`);
+    assert(player.width >= 200 && player.height >= 199.5);
+    assert.equal(player.covered, 0);
+    const field = await input.boundingBox();
+    assert(field && field.y >= player.bottom, 'the text is below the video');
+    assert(field.y + field.height <= top + height - keyboard, 'and above the keyboard');
+    // The results scroll beneath the video, down to the last one.
+    const last = page.getByRole('button', { name: `Add ${songs[6].title} to queue` });
+    await last.evaluate((node) => node.scrollIntoView({ block: 'nearest' }));
+    const box = await last.boundingBox();
+    assert(box && box.y + box.height <= top + height - keyboard && box.y >= player.bottom);
+    assert.equal((await playerBox(page))?.covered, 0);
     assert.deepEqual(errors, []);
   });

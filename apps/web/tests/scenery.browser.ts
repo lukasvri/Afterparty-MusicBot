@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { openRoomTab } from './room-fixture.ts';
 
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
@@ -121,10 +122,14 @@ for (const [width, height] of [
         }
 
         assert.equal(geometry.running, 0, 'system reduced motion stops stage animations');
-        assert.match(
-          await page.getByRole('button', { name: 'Page animations', exact: true }).innerText(),
-          /Reduced motion/,
-        );
+        // On a phone the choice is on the room's own tab, and the stage on the first one.
+        const besideStage = async (use: () => Promise<void>) => {
+          if (path !== '/') await openRoomTab(page);
+          await use();
+          if (path !== '/') await page.getByRole('button', { name: /^Queue/ }).click();
+        };
+        const motion = page.getByRole('button', { name: 'Page animations', exact: true });
+        await besideStage(async () => assert.match(await motion.innerText(), /Reduced motion/));
         if (path === '/') {
           const welcome = await page.locator('.welcome').boundingBox();
           assert(
@@ -221,14 +226,13 @@ for (const [width, height] of [
           path: `/tmp/afterparty-stage-${width}-${path === '/' ? 'welcome' : 'room'}.png`,
           fullPage: true,
         });
-        const motion = page.getByRole('button', { name: 'Page animations', exact: true });
-        await motion.click();
+        await besideStage(() => motion.click());
         await page.waitForFunction(() => document.documentElement.dataset.motion === 'off');
         assert.equal(
           await scene.evaluate((node) => node.getAnimations({ subtree: true }).length),
           0,
         );
-        await motion.click();
+        await besideStage(() => motion.click());
         await page.waitForFunction(() => document.documentElement.dataset.motion === 'on');
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await page.emulateMedia({ reducedMotion: 'reduce' });

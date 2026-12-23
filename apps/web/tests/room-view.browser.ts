@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { chromium } from 'playwright';
 import type { Room, Video } from '../../../lib/types.ts';
+import { openRoomTab } from './room-fixture.ts';
 
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
@@ -385,6 +386,7 @@ test('patch notes start short, and links to older notes still open them', async 
 test('on a phone the buttons take one row, and every one still has its name', async (t) => {
   const { page, errors, answer } = await open(t, 390);
   answer();
+  await openRoomTab(page);
   const names = ['Theater mode', 'TV mode', 'Leave room'].map((name) =>
     page.getByRole('button', { name, exact: true }),
   );

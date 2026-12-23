@@ -1,5 +1,6 @@
 <script lang="ts">
   import AppHeader from '#lib/ui/AppHeader.svelte';
+  import AppNavigation from '#lib/ui/AppNavigation.svelte';
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import Ambience from '#lib/ui/Ambience.svelte';
@@ -194,12 +195,44 @@
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
+{#snippet problems()}
+  {#if waitingSet && room && view.connection === 'connected'}<div
+      class="error-message"
+      role="alert"
+    >
+      <span>{waitingSet.artist} could not be added yet. {view.error}</span><button
+        class="button secondary"
+        disabled={view.busy || importing}
+        onclick={() => waitingSet && void addSet(waitingSet)}
+      >
+        Add the set again
+      </button><button class="button secondary" onclick={() => (waiting = undefined)}>
+        Dismiss
+      </button>
+    </div>{:else if view.error}<div class="error-message" role="alert">
+      <span>{view.error}</span>{#if room}<button
+          class="button secondary"
+          onclick={() => {
+            void client?.refresh();
+          }}
+          disabled={view.busy}
+        >
+          {view.connection === 'connected'
+            ? 'Refresh room'
+            : view.busy && view.connection === 'connecting'
+              ? 'Reconnecting…'
+              : 'Reconnect'}
+        </button>{/if}
+    </div>{/if}
+{/snippet}
+
 <a class="skip-link" href="#main">Skip to music</a>
 <div
   class={[
     'app-shell app-page',
     {
       'tv-mode': tvLayout && Boolean(room),
+      'in-room': room && !directory && !tv,
       'theater-mode': theater && !directory && !tv && Boolean(room?.current),
     },
   ]}
@@ -342,37 +375,21 @@
             onToggleTV={toggleTV}
             onLeave={leave}
             onBack={showRoom}
-          />
+            {problems}
+          >
+            {#snippet elsewhere()}
+              <AppNavigation
+                active="music"
+                roomCode={room.code}
+                onMusic={goListening}
+                onRooms={toggleDirectory}
+              />
+              <AppFooter />
+            {/snippet}
+          </RoomView>
         {/key}
       {/if}
-      {#if waitingSet && room && view.connection === 'connected'}<div
-          class="error-message"
-          role="alert"
-        >
-          <span>{waitingSet.artist} could not be added yet. {view.error}</span><button
-            class="button secondary"
-            disabled={view.busy || importing}
-            onclick={() => waitingSet && void addSet(waitingSet)}
-          >
-            Add the set again
-          </button><button class="button secondary" onclick={() => (waiting = undefined)}>
-            Dismiss
-          </button>
-        </div>{:else if view.error}<div class="error-message" role="alert">
-          <span>{view.error}</span>{#if room}<button
-              class="button secondary"
-              onclick={() => {
-                void client?.refresh();
-              }}
-              disabled={view.busy}
-            >
-              {view.connection === 'connected'
-                ? 'Refresh room'
-                : view.busy && view.connection === 'connecting'
-                  ? 'Reconnecting…'
-                  : 'Reconnect'}
-            </button>{/if}
-        </div>{/if}
+      {#if !room}{@render problems()}{/if}
     </main>
     <AppFooter hidden={tvLayout} />
   </div>
@@ -380,7 +397,7 @@
 
 <style>
   /* The room waits behind the list. Its player stays, see RoomView. */
-  .directory-open > :global(:not(.directory-panel, .docked)) {
+  .directory-open > :global(:not(.directory-panel, .room-view)) {
     display: none;
   }
   .workspace.with-dock {
@@ -542,23 +559,21 @@
   .tv-mode .workspace {
     max-width: none;
   }
-  @media (max-width: 900px) {
-    .workspace:has(:global(.mobile-music-nav)) {
-      padding-bottom: calc(74px + env(safe-area-inset-bottom));
+  /* On a phone the room fills the screen, see RoomView. Its Room tab has the way out. */
+  @media (max-width: 900px), (max-width: 960px) and (max-height: 500px) {
+    .in-room > :global(.site-header),
+    .in-room > .workspace > :global(.site-footer) {
+      display: none;
     }
   }
   .tv-mode {
     grid-template-columns: 1fr;
   }
   .tv-mode main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-    gap: var(--tv-gap);
     padding: var(--tv-space);
   }
   @media (max-width: 700px) {
     .tv-mode main {
-      display: block;
       padding: 16px;
     }
   }

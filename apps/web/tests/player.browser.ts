@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { Room, Video } from '../../../lib/types.ts';
+import { assertPlayerShown, openRoomTab } from './room-fixture.ts';
 
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
@@ -1087,6 +1088,7 @@ for (const width of [3840, 2560, 1920, 390]) {
         4,
         'a late local ENDED event cannot advance the server timeline',
       );
+      await openRoomTab(page);
       await page.getByRole('button', { name: 'Leave room', exact: true }).click();
       await page.getByRole('button', { name: 'Create private room' }).waitFor();
       await page.waitForFunction(() =>
@@ -1183,7 +1185,14 @@ for (const width of [3840, 2560, 1920, 390]) {
       await noOverflow(page);
       assert.deepEqual(f.external, []);
       assert.deepEqual(f.errors, []);
-      await page.getByRole('link', { name: 'Afterparty home', exact: true }).click();
+      await openRoomTab(page);
+      // The header is not there on a phone, so the room itself has the way out.
+      await page
+        .getByRole(width > 900 ? 'link' : 'button', {
+          name: width > 900 ? 'Afterparty home' : 'Leave room',
+          exact: true,
+        })
+        .click();
       await page.getByRole('heading', { name: 'Start something good' }).waitFor();
       assert.equal(new URL(page.url()).searchParams.has('room'), false);
     } finally {
@@ -1364,7 +1373,6 @@ test('familiar navigation and player workspace fit 4K, QHD, 1080p and mobile wit
       [3840, 2160],
       [2560, 1440],
       [1920, 1080],
-      [390, 844],
     ]) {
       await page.setViewportSize({ width, height });
       await page.evaluate(() => document.fonts.ready);
@@ -1378,44 +1386,47 @@ test('familiar navigation and player workspace fit 4K, QHD, 1080p and mobile wit
       const player = await page.locator('.now-playing').boundingBox();
       const workspace = await page.locator('.music-workspace').boundingBox();
       assert(player && workspace);
-      if (width >= 1920)
-        assert(
-          workspace.x >= player.x + player.width && player.width > workspace.width,
-          'one compact workspace sits beside the larger player',
-        );
-      else
-        assert(
-          workspace.y >= player.y + player.height,
-          'mobile stacks the workspace beneath the player',
-        );
+      assert(
+        workspace.x >= player.x + player.width && player.width > workspace.width,
+        'one compact workspace sits beside the larger player',
+      );
       await page.screenshot({
         path: `/tmp/afterparty-familiar-room-${width}.png`,
-        fullPage: width >= 900,
+        fullPage: true,
       });
     }
-    await page.getByRole('button', { name: 'Open search', exact: true }).click();
+    // On a phone the same tabs stand at the bottom, and the video above them stays.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await noOverflow(page);
+    await assertPlayerShown(page, 'on a phone');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
     const search = page.getByRole('textbox', { name: 'Search songs or artists' });
     assert.equal(await search.evaluate((node) => node === document.activeElement), true);
     await search.fill('late night draft');
-    await page.getByRole('button', { name: 'Open library', exact: true }).click();
+    await page.getByRole('button', { name: 'Library & playlists', exact: true }).click();
     const playlist = page.getByLabel('Playlist link', { exact: true });
     await playlist.fill('https://www.youtube.com/playlist?list=PL1234567890123456789');
-    await page.getByRole('button', { name: 'Go to player', exact: true }).click();
+    await page.getByRole('button', { name: 'Room', exact: true }).click();
     assert.equal(
-      await page.locator('#room-player').evaluate((node) => node === document.activeElement),
+      await page.locator('#room-details').evaluate((node) => node === document.activeElement),
       true,
     );
-    await page.getByRole('button', { name: 'Open queue', exact: true }).click();
+    const rows = await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .locator('.nav-link')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
+    assert(rows.length === 5 && new Set(rows).size === 1, 'main navigation stays in one row');
+    await page.getByRole('button', { name: /^Queue/ }).click();
     assert.equal(
       await page.getByRole('heading', { name: 'Up next', exact: true }).isVisible(),
       true,
     );
-    await page.getByRole('button', { name: 'Open library', exact: true }).click();
+    await page.getByRole('button', { name: 'Library & playlists', exact: true }).click();
     assert.equal(
       await playlist.inputValue(),
       'https://www.youtube.com/playlist?list=PL1234567890123456789',
     );
-    await page.getByRole('button', { name: 'Open search', exact: true }).click();
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
     assert.equal(await search.inputValue(), 'late night draft');
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.errors, []);
@@ -1438,6 +1449,7 @@ test('one invitation panel copies only the public link and offers selection afte
         },
       }),
     );
+    await openRoomTab(page);
     const invite = page.getByRole('button', { name: /^Invite friends/ });
     await invite.click();
     const link = page.getByRole('textbox', { name: 'Public room invitation link' });
@@ -1489,6 +1501,7 @@ test('room browsing returns to the existing host room without issuing commands o
         (call) => call.action === 'load',
       ),
     );
+    await openRoomTab(page);
     await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
     await page.getByRole('heading', { name: 'Open rooms', exact: true }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get('view'), 'rooms');
@@ -1540,6 +1553,7 @@ test('a guest device pause survives browsing the room directory and returning to
       .getByRole('button', { name: 'Pause video', exact: true })
       .click();
     await f.page.locator('.player-status').filter({ hasText: 'Paused on this device' }).waitFor();
+    await openRoomTab(f.page);
     await f.page.getByRole('button', { name: 'Open rooms', exact: true }).click();
     await f.page.getByRole('heading', { name: 'Open rooms', exact: true }).waitFor();
     await f.page.getByRole('link', { name: 'Music', exact: true }).click();
@@ -2181,6 +2195,7 @@ for (const [width, height] of [
             (call) => call.action === 'load',
           ),
         );
+        await openRoomTab(f.page);
         await f.page.getByRole('button', { name: /^Invite friends/ }).click();
         await f.page.getByAltText('QR code to join this listening room').waitFor();
         assert.equal(
@@ -2317,6 +2332,7 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       [390, 844],
     ]) {
       await page.setViewportSize({ width, height });
+      await openRoomTab(page);
       await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
       const player = await page.locator('.audio-stage').boundingBox();
       assert(player && Math.abs(player.x) <= 1 && Math.abs(player.y) <= 1);
@@ -2380,6 +2396,7 @@ test('saved motion preference and system reduced motion remain independent of au
     await f.page.evaluate(() => localStorage.setItem('afterparty-motion', 'off'));
     await f.page.reload();
     await f.page.waitForFunction(() => document.documentElement.dataset.motion === 'off');
+    await openRoomTab(f.page);
     assert.equal(
       await f.page
         .getByRole('button', { name: 'Page animations', exact: true })

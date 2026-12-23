@@ -1095,6 +1095,11 @@
     }, 250);
     return () => clearInterval(timer);
   });
+  /** Nothing to tell: small screens and a TV then leave the status line out. */
+  const well = $derived(
+    !failedSource &&
+      (!enabled || Boolean(nativePending) || (ready && !localPaused && (playing || room.playing))),
+  );
   onDestroy(() => {
     disposed = true;
     clearTimeout(startTimer);
@@ -1179,7 +1184,7 @@
     </div>
   {/if}
 </div>
-<div class="player-status" role="status">
+<div class={['player-status', { well }]} role="status">
   <span
     class={['status-dot', { online: enabled && ready && !failedSource && playing && !localPaused }]}
   ></span>
