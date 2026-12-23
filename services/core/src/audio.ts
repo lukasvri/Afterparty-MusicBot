@@ -24,6 +24,20 @@ export const ENCODER_LEAD_FRAMES = 1;
 const REBUFFER_FRAMES = 50;
 /** Percentage points per frame: from full volume to silence in a fifth of a second. */
 const VOLUME_STEP = 10;
+const SAMPLES = FRAME_BYTES / 2;
+const powerAt = (db: number) => 32768 ** 2 * 10 ** (db / 10);
+/** Below this, the start and end of a song count as silence and are left out. */
+const SILENT = powerAt(-50);
+/** Below this, listeners would call it a gap between two songs. */
+const QUIET = powerAt(-45);
+const QUIET_TRANSITION_FRAMES = 50;
+/** Most silence that is left out before and after a song. More may be there on purpose. */
+const TRIM_START_FRAMES = 10 * 50,
+  TRIM_END_FRAMES = 15 * 50;
+/** Frames before the first sound that stay, so that its attack is whole. */
+const LEAD_IN_FRAMES = 2;
+/** Frames searched at a time. Every server's voice packets wait for this thread. */
+const SEARCH_FRAMES = 100;
 /** Respect the voice channel ceiling without forcing every server down to 96 kbit/s. */
 export function audioBitrate(channel: number, requestedKbps: number) {
   const ceiling = Number.isFinite(channel) && channel >= 8000 ? channel : 64000;
@@ -163,6 +177,29 @@ export class PcmDecoder {
     this.wake = null;
     clearTimeout(timer);
   }
+  /** A whole frame can be read without waiting. */
+  get ready() {
+    return this.queued >= FRAME_BYTES;
+  }
+  get framesLeft() {
+    return Math.ceil(this.queued / FRAME_BYTES);
+  }
+  /** A frame that waits here, counted from the end. Of use once the source has ended. */
+  fromEnd(index: number): Buffer | null {
+    let after = index * FRAME_BYTES,
+      missing = FRAME_BYTES;
+    if (this.queued < after + missing) return null;
+    const parts: Buffer[] = [];
+    for (let i = this.chunks.length - 1; missing > 0; i--) {
+      const chunk = this.chunks[i],
+        end = chunk.length - after;
+      after = Math.max(0, -end);
+      if (end <= 0) continue;
+      parts.unshift(chunk.subarray(Math.max(0, end - missing), end));
+      missing -= parts[0].length;
+    }
+    return parts.length === 1 ? parts[0] : Buffer.concat(parts);
+  }
   private take(): Buffer {
     const parts: Buffer[] = [];
     let missing = Math.min(FRAME_BYTES, this.queued);
@@ -218,23 +255,82 @@ function pad(data: Buffer) {
   data.copy(b, 0, 0, FRAME_BYTES);
   return b;
 }
+/** FFmpeg's chunks may be cut at an odd address, where an Int16Array cannot start. */
+function samples(frame: Buffer) {
+  const { buffer, byteOffset } = frame.byteOffset % 2 ? Buffer.from(frame) : frame;
+  return new Int16Array(buffer, byteOffset, SAMPLES);
+}
+function power(frame: Buffer) {
+  const data = samples(frame);
+  let sum = 0;
+  for (let i = 0; i < SAMPLES; i++) sum += data[i] * data[i];
+  return sum / SAMPLES;
+}
+/** A gain that moves evenly through one frame, so that no step can be heard. */
+type Ramp = readonly [start: number, end: number];
+const scale = ([start, end]: Ramp, by: number): Ramp => [start * by, end * by];
 /** Frames are immutable downstream. Unity gain needs neither a copy nor a sample loop. */
-export function mixPcm(a: Buffer, b: Buffer | null, progress: number, volume: number) {
-  const gain = Math.max(0, Math.min(1, volume / 100)),
-    fade = Math.max(0, Math.min(1, progress));
-  if (!b && gain === 1) return a;
-  if (gain === 0) return Buffer.alloc(FRAME_BYTES);
-  const out = Buffer.allocUnsafe(FRAME_BYTES);
-  for (let i = 0; i < FRAME_BYTES; i += 2) {
-    const sample =
-      (a.readInt16LE(i) * (b ? 1 - fade : 1) + (b ? b.readInt16LE(i) * fade : 0)) * gain;
-    out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sample))), i);
+function blend(a: Buffer, gainA: Ramp, b: Buffer | null, gainB: Ramp) {
+  if (!b && gainA[0] === 1 && gainA[1] === 1) return a;
+  const out = Buffer.alloc(FRAME_BYTES);
+  if (!gainA[0] && !gainA[1] && !gainB[0] && !gainB[1]) return out;
+  const sum = samples(out),
+    x = samples(a),
+    y = b && samples(b),
+    stepA = ((gainA[1] - gainA[0]) * 2) / SAMPLES,
+    stepB = ((gainB[1] - gainB[0]) * 2) / SAMPLES;
+  let [forA] = gainA,
+    [forB] = gainB;
+  for (let i = 0; i < SAMPLES; i += 2) {
+    forA += stepA;
+    forB += stepB;
+    for (let j = i; j < i + 2; j++) {
+      const sample = x[j] * forA + (y ? y[j] * forB : 0);
+      sum[j] = sample > 32767 ? 32767 : sample < -32768 ? -32768 : Math.round(sample);
+    }
   }
   return out;
 }
+/** The highest sample that the same blend would give without a limit. */
+function peak(a: Buffer, gainA: Ramp, b: Buffer, gainB: Ramp) {
+  const x = samples(a),
+    y = samples(b),
+    forA = Math.max(...gainA),
+    forB = Math.max(...gainB);
+  let highest = 0;
+  for (let i = 0; i < SAMPLES; i++) {
+    const sample = Math.abs(x[i] * forA + y[i] * forB);
+    if (sample > highest) highest = sample;
+  }
+  return highest;
+}
+/**
+ * Two songs share the power, so the energy holds through the fade. In the middle their peaks can
+ * add up to 3 dB too much. Full restraint takes exactly that back: the gains then sum to one.
+ */
+function fadeGains(progress: number, restraint = 0) {
+  const out = Math.cos((progress * Math.PI) / 2),
+    into = Math.sin((progress * Math.PI) / 2),
+    share = 1 / (1 + restraint * (out + into - 1));
+  return { out: out * share, into: into * share };
+}
+export function mixPcm(a: Buffer, b: Buffer | null, progress: number, volume: number) {
+  const gain = Math.max(0, Math.min(1, volume / 100)),
+    fade = fadeGains(b ? Math.max(0, Math.min(1, progress)) : 0),
+    out = fade.out * gain,
+    into = fade.into * gain;
+  return blend(a, [out, out], b, [into, into]);
+}
 /** The next song may need a slow lookup, so it starts well before its first note. */
 const PREPARE_NEXT_SECONDS = 35;
-export type Prepared = { track: Track; decoder: PcmDecoder };
+export type Prepared = {
+  track: Track;
+  decoder: PcmDecoder;
+  /** Where in the song the first kept frame is, when silence before it was left out. */
+  start?: number;
+};
+/** Public concerts play the whole video on the website, so their sound keeps every second. */
+const mayTrim = (track: Track) => !track.live && !track.concert;
 export type BufferedTrack = Prepared & { frames: Buffer[] };
 type MixerOptions = {
   first: Prepared;
@@ -247,7 +343,7 @@ type MixerOptions = {
   nextUnchanged?: () => boolean;
   onSegment: (track: Track, startFrame: number, offset: number) => void;
   bitrate: number;
-  onDiagnostic?: (reason: 'crossfade-unavailable') => void;
+  onDiagnostic?: (reason: 'crossfade-unavailable' | 'quiet-transition') => void;
 };
 export class Mixer extends Readable {
   mainFrames: Buffer[] = [];
@@ -269,6 +365,15 @@ export class Mixer extends Readable {
   preparationGeneration = 0;
   fadeFrame = 0;
   fadeLength = 0;
+  /** Grows when the fade would clip and never shrinks within it, so the level cannot pump. */
+  private restraint = 0;
+  private foreseen = false;
+  /** Silent frames at the end of the main song, and whether all of them are found. */
+  private silentEnd = 0;
+  private endFound = false;
+  /** The next song has begun, but it has not been heard yet. */
+  private joining = false;
+  private quietFrames = 0;
   private volume: number | undefined;
   /** The song is over and the next one is still being looked up. */
   awaitingNext = false;
@@ -304,10 +409,31 @@ export class Mixer extends Readable {
         this.preparing = null;
       });
   }
-  private fadeSeconds() {
+  /**
+   * Seconds of music left in the main song. Until the source has ended only its stated length
+   * tells. Then the rest is decoded, and silence at its end does not count.
+   */
+  private remaining() {
+    const { track, decoder } = this.main;
+    if (!mayTrim(track) || !decoder.ended)
+      return track.duration - this.offset - this.trackFrame / 50;
+    const waiting = decoder.framesLeft;
+    for (let n = 0; n < SEARCH_FRAMES && !this.endFound; n++) {
+      const frame =
+        decoder.fromEnd(this.silentEnd) ?? this.mainFrames.at(waiting - this.silentEnd - 1);
+      if (frame && this.silentEnd < TRIM_END_FRAMES && power(frame) < SILENT) this.silentEnd++;
+      else this.endFound = true;
+    }
+    if (!this.endFound) return Infinity;
+    return (this.mainFrames.length + waiting - this.silentEnd) / 50;
+  }
+  private fadeSeconds(remaining: number) {
     if (this.main.track.live) return 0;
     const configured = this.options.crossfade(),
-      available = Math.max(0, this.main.track.duration - this.offset);
+      length = this.endFound
+        ? this.offset + this.trackFrame / 50 + remaining
+        : this.main.track.duration,
+      available = Math.max(0, length - this.offset);
     // Honor the configured overlap whenever the remaining source can cover it.
     // Preserve the conservative short-tail fallback when it cannot.
     return available >= configured ? configured : available / 4;
@@ -320,6 +446,8 @@ export class Mixer extends Readable {
     // Keep the original bounded reservoir after fade readiness. Short tails may
     // start fading as soon as enough frames are ready without losing jitter cover.
     const frames = Math.min(600, Math.max(1, Math.round(this.options.crossfade() * 50)));
+    // Somebody who chose a start position wants to hear the song from there.
+    let seeking = mayTrim(prepared.track) && !((prepared.track.offset ?? 0) > 0);
     let ready!: () => void;
     this.nextReady = new Promise<void>((resolve) => {
       ready = resolve;
@@ -333,7 +461,7 @@ export class Mixer extends Readable {
         while (
           this.nextPrepared === prepared &&
           generation === this.preparationGeneration &&
-          buffered.length < frames
+          (buffered.length < frames || seeking)
         ) {
           const frame = await prepared.decoder.frame();
           if (!owned()) return;
@@ -342,6 +470,15 @@ export class Mixer extends Readable {
           // An in-flight read then appends exactly once before this pump retires.
           buffered.push(frame);
           ready();
+          if (!seeking) continue;
+          const sound = power(frame) >= SILENT;
+          seeking = !sound && !this.fadeFrame && buffered.length < TRIM_START_FRAMES;
+          const silent = buffered.length - 1 - LEAD_IN_FRAMES;
+          if (sound && silent > 0 && this.nextPrepared === prepared && !this.fadeFrame) {
+            buffered.splice(0, silent);
+            prepared.start = silent / 50;
+          } else if (seeking && buffered.length % SEARCH_FRAMES === 0)
+            await new Promise((resolve) => setImmediate(resolve));
         }
       } catch (cause) {
         if (owned()) {
@@ -373,6 +510,54 @@ export class Mixer extends Readable {
     if (this.mainReadError) throw this.mainReadError;
     return this.mainFrames.shift() ?? (await this.main.decoder.frame());
   }
+  /** The frame after the current one, if it is there already. */
+  private async upcoming(): Promise<Buffer | undefined> {
+    if (!this.mainFrames.length && !this.mainRead && this.main.decoder.ready) {
+      const frame = await this.main.decoder.frame();
+      if (frame) this.mainFrames.push(frame);
+    }
+    return this.mainFrames[0];
+  }
+  private restraintFor(frame: number, a: Buffer, b: Buffer, gain: number) {
+    const from = fadeGains((frame - 1) / this.fadeLength),
+      to = fadeGains(frame / this.fadeLength),
+      highest = peak(a, [from.out * gain, to.out * gain], b, [from.into * gain, to.into * gain]);
+    if (highest <= 32767) return 0;
+    return Math.min(1, (highest / 32767 - 1) / Math.max(1e-9, to.out + to.into - 1));
+  }
+  private async fade(a: Buffer, b: Buffer, gain: number) {
+    const { fadeFrame, fadeLength } = this;
+    // At the very start restraint changes nothing yet, so it can begin with what this frame needs.
+    if (fadeFrame === 1) this.restraint = this.restraintFor(1, a, b, gain);
+    const from = fadeGains((fadeFrame - 1) / fadeLength, this.restraint);
+    if (!this.foreseen)
+      this.restraint = Math.max(this.restraint, this.restraintFor(fadeFrame, a, b, gain));
+    const later = await this.upcoming(),
+      nextLater = this.nextFrames[0];
+    this.foreseen = Boolean(later && nextLater && fadeFrame < fadeLength);
+    if (this.foreseen)
+      this.restraint = Math.max(
+        this.restraint,
+        this.restraintFor(fadeFrame + 1, later!, nextLater, gain),
+      );
+    const to = fadeGains(fadeFrame / fadeLength, this.restraint);
+    return blend(a, scale([from.out, to.out], gain), b, scale([from.into, to.into], gain));
+  }
+  /** Notices when a change of song still leaves a gap. */
+  private watchQuiet(a: Buffer, b: Buffer | null) {
+    if (!this.joining && !this.main.decoder.ended) return;
+    const heard = power(b ?? a) >= QUIET;
+    if (!heard && (!b || power(a) < QUIET)) {
+      this.quietFrames++;
+      return;
+    }
+    if (this.joining && this.quietFrames > QUIET_TRANSITION_FRAMES) {
+      this.options.onDiagnostic?.('quiet-transition');
+      this.joining = false;
+    }
+    this.quietFrames = 0;
+    if (heard) this.joining = false;
+  }
   private promoteNext(consumedFrames: number) {
     this.main.decoder.stop();
     this.main = this.nextPrepared!;
@@ -385,9 +570,13 @@ export class Mixer extends Readable {
     this.nextReady = null;
     this.nextReadError = null;
     this.nextFailed = false;
-    this.offset = this.main.track.offset ?? 0;
+    this.offset = this.main.start ?? this.main.track.offset ?? 0;
     this.trackFrame = consumedFrames;
     this.fadeFrame = 0;
+    this.restraint = 0;
+    this.foreseen = false;
+    this.silentEnd = 0;
+    this.endFound = false;
     this.endedPreparation = false;
   }
   takePrefetched(track: Track): BufferedTrack | undefined {
@@ -448,15 +637,22 @@ export class Mixer extends Readable {
   }
   async produce(): Promise<Buffer | null> {
     if (this.disposed) return null;
-    const remaining = this.main.track.duration - this.offset - this.trackFrame / 50;
-    const fadeSeconds = this.fadeSeconds();
+    const remaining = this.remaining();
+    const fadeSeconds = this.fadeSeconds(remaining);
     // A source can end before its stated duration. Its reserve tells well in advance.
     if (
       !this.main.track.live &&
       (this.main.decoder.ended || remaining < fadeSeconds + PREPARE_NEXT_SECONDS)
     )
       this.prepare();
-    let a = await this.readMainFrame();
+    // Only silence is left, and the next song can take over from it.
+    const over =
+      this.endFound &&
+      remaining <= 0 &&
+      !this.fadeFrame &&
+      !this.nextFailed &&
+      this.nextFrames.length > 0;
+    let a = over ? null : await this.readMainFrame();
     if (this.disposed) return null;
     if (!a) {
       this.awaitingNext = true;
@@ -472,30 +668,37 @@ export class Mixer extends Readable {
       this.promoteNext(consumed);
       // An early outgoing EOF can interrupt an announced fade. Keep the
       // incoming frames already heard and its original clock segment.
-      if (!consumed) this.options.onSegment(this.main.track, this.frameIndex, this.offset);
+      if (!consumed) {
+        this.joining = true;
+        this.options.onSegment(this.main.track, this.frameIndex, this.offset);
+      }
       a = await this.readMainFrame();
       if (this.disposed || !a) return null;
     }
     let b: Buffer | null = null;
+    // When the end was found late, the fade is as long as the music that is left.
+    const fadeLength = Math.round(
+      (this.endFound ? Math.min(fadeSeconds, remaining) : fadeSeconds) * 50,
+    );
     if (
       !this.fadeFrame &&
       this.nextPrepared &&
       !this.nextFailed &&
-      this.nextFrames.length >= Math.round(fadeSeconds * 50) &&
+      this.nextFrames.length >= fadeLength &&
       fadeSeconds > 0 &&
       remaining <= fadeSeconds &&
       !this.nextPrepared.track.live &&
       this.nextPrepared.track.duration > fadeSeconds * 3
     ) {
       this.fadeFrame = 1;
-      this.fadeLength = Math.max(1, Math.round(fadeSeconds * 50));
+      this.fadeLength = Math.max(1, fadeLength);
+      this.joining = true;
       this.options.onSegment(
         this.nextPrepared.track,
         this.frameIndex,
-        this.nextPrepared.track.offset ?? 0,
+        this.nextPrepared.start ?? this.nextPrepared.track.offset ?? 0,
       );
     }
-    const progress = this.fadeFrame ? this.fadeFrame / this.fadeLength : 0;
     if (this.fadeFrame && this.nextPrepared) {
       b = this.nextFrames.shift()!;
     }
@@ -503,7 +706,10 @@ export class Mixer extends Readable {
     const target = this.options.volume();
     this.volume ??= target;
     this.volume += Math.max(-VOLUME_STEP, Math.min(VOLUME_STEP, target - this.volume));
-    const packet = mixPcm(a, b, progress, this.volume);
+    const gain = Math.max(0, Math.min(1, this.volume / 100));
+    this.watchQuiet(a, b);
+    const packet = b ? await this.fade(a, b, gain) : blend(a, [gain, gain], null, [0, 0]);
+    if (this.disposed) return null;
     this.frameIndex++;
     this.trackFrame++;
     if (this.fadeFrame) {

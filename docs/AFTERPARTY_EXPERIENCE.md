@@ -152,6 +152,12 @@ EOF during a fade retains incoming progress and its original clock segment.
 The configured fade is honored whenever the remaining source tail can cover it,
 including the canonical six-second default. Shorter tails retain the quarter-tail
 fallback; incoming-source eligibility and per-server saved values remain intact.
+Once a source has ended, its rest is in the reserve, so the fade ends where the
+music ends and not where the file does. Up to 15 seconds of silence at the end
+and 10 at the start (below -50 dB) are left out. The new song's clock begins at
+its first kept frame. Public concerts, live streams and a chosen start position
+keep every second. The fade is equal-power. Only when the sum would clip does
+the mixer take back what is needed, once and without letting go within the fade.
 Real FFmpeg regressions cover six seconds of overlap, seeked tails, paced reads,
 reserve retention, late cancellation, failures and disposal. These improvements
 remain separate from real Discord voice/provider listening acceptance.

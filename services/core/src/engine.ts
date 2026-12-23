@@ -23,6 +23,7 @@ import {
   type Settings,
 } from './types.ts';
 import { Places } from './places.ts';
+import { counters } from './counters.ts';
 export type Segment = { track: Track; startFrame: number; offset: number };
 /** The same song, starting where it was left. */
 function resumeAt(track: Track, position: number): Track {
@@ -844,7 +845,10 @@ export class Engine extends EventEmitter {
         return;
       }
       const mixer: Mixer = new Mixer({
-        onDiagnostic: (reason) => this.diagnostics.note(reason),
+        onDiagnostic: (reason) => {
+          this.diagnostics.note(reason);
+          if (reason === 'quiet-transition') counters.add(reason);
+        },
         first: prepared,
         initialFrames: buffered?.frames,
         offset,
@@ -1087,7 +1091,7 @@ export class Engine extends EventEmitter {
       if (next)
         await this.startTrack(
           next,
-          next.offset ?? 0,
+          buffered?.start ?? next.offset ?? 0,
           false,
           prefetched ? 'skip' : 'startup',
           buffered,

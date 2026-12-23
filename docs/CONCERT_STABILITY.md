@@ -28,6 +28,12 @@ condition instead of pretending that local settings control Discord.
   per mixer. The fade starts only after its buffer is ready. A slow or failed next source
   cannot block available main-track frames. If it is not ready, playback continues without
   the scheduled fade. At the real end of the main source, the normal next-track path applies.
+- Silence between songs is left out of a transition in ordinary Discord music, with or without
+  crossfade: at most 15 seconds at the end of a song and 10 at the start of the next, below
+  -50 dB. It is found in the audio that is already decoded, so it needs no analysis and no
+  request. An opening that is silent for longer is left alone. Public concerts are never cut,
+  because the website shows the whole video. A change of song that still has more than one second
+  below -45 dB is counted as `quiet-transition` in the diagnostics.
 - The decoder's six-second data deadline precedes the sink's seven-second missed-frame limit.
   An unfinished sink source is an interruption, not a natural end. Recovery retries the same
   entry at the consumed position at most twice, then advances. Explicit stop and pause remain

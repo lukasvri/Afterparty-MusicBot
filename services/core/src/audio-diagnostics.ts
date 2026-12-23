@@ -11,6 +11,7 @@ export type AudioReason =
   | 'recovery-exhausted'
   | 'network-wait'
   | 'crossfade-unavailable'
+  | 'quiet-transition'
   | 'voice-disconnected'
   | 'voice-error'
   | 'voice-reconnected'

@@ -1,7 +1,7 @@
 // Run: node services/core/benchmarks/pcm.ts
-// Matches the PCM workload in experiments/rust-audio/src/main.rs on dev.
-// Compare a release Rust build on the same host with the same frame contents,
-// controls and checksum. This does not measure IPC, FFmpeg or Discord playback.
+// Has the frame contents and controls of experiments/rust-audio/src/main.rs on dev.
+// That prototype still fades with straight lines (checksum 3,780,300), so its output
+// differs. This does not measure IPC, FFmpeg or Discord playback.
 import assert from 'node:assert/strict';
 import { cpus } from 'node:os';
 import { FRAME_BYTES, mixPcm } from '../src/audio.ts';
@@ -10,7 +10,7 @@ const iterations = 30_000;
 const warmup = 3_000;
 const rounds = 5;
 const volume = 85;
-const expectedChecksum = 3_780_300;
+const expectedChecksum = 3_703_500;
 const first = Buffer.alloc(FRAME_BYTES);
 const second = Buffer.alloc(FRAME_BYTES);
 
@@ -64,6 +64,7 @@ console.log(
         rust: 'experiments/rust-audio/src/main.rs on dev, release build',
         checksum: expectedChecksum,
         limitations: [
+          'The Rust prototype uses the former linear fade. Only the time per frame compares.',
           'No Rust result is measured by this script.',
           "Rust's existing benchmark reports one run; repeat it for comparable medians.",
           'Use the same host, workload and load conditions for both implementations.',
