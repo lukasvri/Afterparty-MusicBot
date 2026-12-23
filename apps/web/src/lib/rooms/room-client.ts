@@ -616,8 +616,10 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
         // Every change goes through Core, so while it is away there is nothing newer to miss.
         // A device that slept first needs a fresh answer about where the music is.
+        // The website's own read limit, which one home can reach together, says nothing about Core.
         target.coreAway =
-          (error as { code?: string })?.code === CORE_OFFLINE &&
+          ((error as { code?: string })?.code === CORE_OFFLINE ||
+            (status === 429 && coasting(target))) &&
           target.authority !== null &&
           !target.accessLost &&
           !target.awaitingClock;

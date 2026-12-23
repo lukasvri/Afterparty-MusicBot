@@ -298,6 +298,28 @@ for (const failure of ['network', 401, 403, 404, 429, 503] as const)
     f.client.destroy();
   });
 
+test('a read limit that many devices at one address share does not end the coast', async () => {
+  const f = await joined();
+  f.fail('core');
+  assert.equal(await f.run(45000), 0);
+  f.fail(429);
+  assert.equal(await f.run(15000), 0);
+  assert.equal(f.state.coasting, true);
+  assert.equal(f.state.error, '');
+  assert.equal(await f.client.control('pause'), false);
+  f.restart();
+  assert.equal(await f.run(20000), 0);
+  assert.equal(f.state.connection, 'connected');
+  // It keeps the coast that runs, and gives no new two minutes.
+  f.fail('core');
+  assert.equal(await f.run(100000), 0);
+  f.fail(429);
+  await f.run(25000);
+  assert.equal(await f.run(20000), 20000);
+  assert.notEqual(f.state.error, '');
+  f.client.destroy();
+});
+
 test('access lost during an outage stops at once', async () => {
   const f = await joined();
   f.fail('core');

@@ -45,8 +45,8 @@ most two minutes in one outage. All room controls are off meanwhile, and a quiet
 room service is restarting. Core saves the position as wall time, so the room is at the same
 place when it returns: the page takes over the new `syncEpoch` without loading or seeking the video.
 
-Everything else stops the video as before: a refusal by Core itself, a rate limit (429), lost
-access, a device without network, and a device that slept. A paused room stays paused. A song
+Everything else stops the video as before: a refusal by Core itself, a rate limit (429) unless the
+room already plays on without Core, lost access, a device without network, and a device that slept. A paused room stays paused. A song
 that ends during the outage waits for Core.
 
 ## Reactions
