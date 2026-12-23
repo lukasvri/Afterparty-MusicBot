@@ -44,6 +44,19 @@ const versions = [
   'covered',
   'akustisk',
 ];
+/** An upload that says this about itself is another arrangement or no song at all. */
+const altered = new RegExp(
+  String.raw`\b(?:a ?cap+el+a|demo|orchestral|piano|restrung|unplugged|stripped|8 ?bit|launchpad|rework(?:ed)?|remake|flip|dub|megamix|minimix|type beat|backing track|lo ?fi version|ai (?:version|cover)|reactions?|reacts)\b`,
+  'g',
+);
+const count = (value: string, pattern: RegExp) => value.match(pattern)?.length ?? 0;
+/** "Pt. II" and "Part 2" are the same part. Applied before normalizing. */
+const parts = new Map(Object.entries({ i: 1, ii: 2, iii: 3, iv: 4, one: 1, two: 2, three: 3 }));
+const samePart = (title: string) =>
+  title.replace(
+    /\b(?:pt|part)\b\.?\s*(iv|i{1,3}|one|two|three|\d+)\b/gi,
+    (_, part: string) => `part ${parts.get(part.toLowerCase()) ?? part}`,
+  );
 const channelSuffix = /(?:topic|vevo|official|music)$/;
 export function channelName(value: string) {
   let name = normalized(value).replace(/ /g, '');
@@ -76,7 +89,49 @@ const words = (value: string) => {
     long = all.filter((w) => w.length > 1 || /\d/.test(w));
   return long.length ? long : all;
 };
-export function scoreMatch(source: CatalogSong, track: Track) {
+// These words say how a recording was published, not that it is another one.
+const publishing = new Set(
+  (
+    'original album single main full official video audio music lyric lyrics visual radio extended ' +
+    'festival club explicit clean uncensored hd hq 4k uhd stereo mono remaster remastered the new'
+  ).split(' '),
+);
+/** Who or what an "(X Edit)", "(X Mix)" or "(X Version)" in a title is named after. */
+function namedEditions(title: string) {
+  const plain = title.replace(/\b(?:feat|ft|featuring)\b\.?\s[^()[\]]*/gi, '');
+  return [
+    ...[...plain.matchAll(/[([]([^()[\]]*)[)\]]/g)].map((note) => note[1]),
+    ...plain
+      .replace(/[([][^()[\]]*[)\]]/g, '')
+      .split(/\s[-\u2013\u2014]\s/)
+      .slice(1),
+  ].flatMap((note) => {
+    const name = /^(.*)\b(?:edit|mix|version)\b/.exec(normalized(note))?.[1] ?? '';
+    return name.split(' ').filter((w) => w && !publishing.has(w) && !/^\d{4}$/.test(w));
+  });
+}
+/** Whether only one of the two titles names an edit or version, or names another one. */
+function otherEdition(source: CatalogSong, track: Track) {
+  const has = (value: string) => {
+    const known = new Set(normalized(value).split(' '));
+    return (word: string) => known.has(word);
+  };
+  return (
+    !namedEditions(track.title).every(
+      has([source.title, source.artist, ...(source.artists ?? [])].join(' ')),
+    ) || !namedEditions(catalogTitle(source.title)).every(has(`${track.title} ${track.artist}`))
+  );
+}
+/** Songs of these styles name them in every title, so for another song it is only a hint. */
+const foreignStyle = (source: CatalogSong, track: Track) =>
+  (normalized(track.title).match(/\b(?:hardstyle|phonk)\b/g) ?? []).some(
+    (style) => !normalized(`${source.title} ${source.artist}`).includes(style),
+  );
+/** Largest difference in seconds between two uploads of one recording. */
+const SAME_LENGTH = 5;
+export function scoreMatch(song: CatalogSong, upload: Track): number {
+  const source = { ...song, title: samePart(song.title) },
+    track = { ...upload, title: samePart(upload.title) };
   if (track.live || !Number.isFinite(track.duration) || track.duration <= 0) return 0;
   if (
     source.duration > 0 &&
@@ -98,6 +153,16 @@ export function scoreMatch(source: CatalogSong, track: Track) {
     if ((recordingTitle.match(pattern)?.length ?? 0) !== (wanted.match(pattern)?.length ?? 0))
       return 0;
   }
+  const credited = normalized([source.artist, ...(source.artists ?? [])].join(' '));
+  const missing = count(wanted, altered) - count(`${title} ${artist}`, altered),
+    added = count(title, altered) - count(normalized(source.title), altered);
+  if (missing > 0 || (added > 0 && added > count(credited, altered))) return 0;
+  if (
+    source.duration > 0 &&
+    Math.abs(track.duration - source.duration) > SAME_LENGTH &&
+    otherEdition(source, track)
+  )
+    return 0;
   const plainWords = words(wanted).filter((w) => !ignoredTitleWords.has(w));
   const wantedWords = plainWords.length ? plainWords : words(wanted);
   const artists = words(source.artist);
@@ -132,38 +197,50 @@ export function scoreMatch(source: CatalogSong, track: Track) {
       0.1
   );
 }
-const radioEdit = /\s*(?:-\s*radio edit(?=\s*$)|[([]\s*radio edit\s*[)\]])/i;
+const editNote = 'radio (?:edit|mix)|extended(?: (?:mix|version|edit))?|original mix';
+const editNotes = [
+  // A note of its own, where a bare "Edit" is clear enough.
+  new RegExp(
+    String.raw`\s*(?:-\s+(?:${editNote}|edit)(?=\s*(?:$|[([]))|[([]\s*(?:${editNote}|edit)\s*[)\]])`,
+    'gi',
+  ),
+  // The end of a longer note, such as "X Remix Radio Edit".
+  new RegExp(String.raw`\s+(?:${editNote})(?=\s*(?:[)\]]|$))`, 'gi'),
+];
+const withoutEditNotes = (title: string) =>
+  editNotes.reduce((value, note) => value.replace(note, ''), title);
 /**
- * Catalogs and uploads often disagree about writing "Radio Edit" on the same recording. Only a
- * nearly equal length shows that it is the same one.
+ * Catalogs and uploads often disagree about writing "Radio Edit", "Extended Mix" or "Edit" on
+ * the same recording. Only a nearly equal length shows that it is the same one.
  */
 export function scoreRadioEdit(source: CatalogSong, track: Track) {
-  if (
-    !source.duration ||
-    Math.abs(track.duration - source.duration) > 3 ||
-    radioEdit.test(source.title) === radioEdit.test(track.title)
-  )
-    return 0;
-  return scoreMatch(
-    { ...source, title: source.title.replace(radioEdit, '') },
-    { ...track, title: track.title.replace(radioEdit, '') },
-  );
+  if (!source.duration || Math.abs(track.duration - source.duration) > 3) return 0;
+  const wanted = withoutEditNotes(source.title),
+    title = withoutEditNotes(track.title);
+  if (wanted === source.title && title === track.title) return 0;
+  return scoreMatch({ ...source, title: wanted }, { ...track, title });
 }
-/** Order for uploads that all passed: the artist's own channel, then the closest title. */
+/**
+ * Order for uploads that all passed: no unknown edit, the artist's own channel, then the closest
+ * title.
+ */
 export function preferMatch(source: CatalogSong, track: Track) {
   const lead = normalized(source.artists?.[0] ?? source.artist).replace(/ /g, '');
   const known = new Set([
-    ...normalized(source.title + ' ' + source.artist).split(' '),
+    ...normalized(samePart(source.title) + ' ' + source.artist).split(' '),
     ...normalized(track.artist).split(' '),
     ...['official', 'audio', 'video', 'music', 'feat', 'ft', 'hd', 'hq', '4k', 'original', 'mix'],
   ]);
   return {
     ai: Number(track.aiGenerated === true),
+    // Labels write such notes on the original as well, so they only count against an upload.
+    other: Number(otherEdition(source, track) || foreignStyle(source, track)),
     own: Number(
-      channelName(track.artist) === lead && Math.abs(track.duration - source.duration) <= 5,
+      channelName(track.artist) === lead &&
+        Math.abs(track.duration - source.duration) <= SAME_LENGTH,
     ),
     extra: new Set(
-      normalized(track.title)
+      normalized(samePart(track.title))
         .split(' ')
         .filter((w) => !known.has(w)),
     ).size,

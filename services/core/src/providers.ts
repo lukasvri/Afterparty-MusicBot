@@ -1513,7 +1513,7 @@ export class Providers {
     // allowance and time, so in a list only a song that was not found by name is looked up.
     if (use !== 'list') await enrich();
     const key =
-      (forRadio ? 'radio-match:v2:' : 'match:v3:') +
+      (forRadio ? 'radio-match:v3:' : 'match:v4:') +
       JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
     const score = (track: Track) =>
       scoreMatch(song, track) || (forRadio ? 0 : scoreRadioEdit(song, track));
@@ -1537,6 +1537,7 @@ export class Providers {
         .sort(
           (a, b) =>
             a.prefer.ai - b.prefer.ai ||
+            a.prefer.other - b.prefer.other ||
             Number(b.named) - Number(a.named) ||
             b.prefer.own - a.prefer.own ||
             a.prefer.extra - b.prefer.extra ||
