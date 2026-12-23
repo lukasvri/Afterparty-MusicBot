@@ -1,5 +1,16 @@
 [
   {
+    "version": "3.0.0-alpha.10",
+    "date": "2026-12-23",
+    "title": "Theater mode fills the window again",
+    "items": [
+      "The video in theater mode is as large as the window allows. Its colours fill what is left at the sides.",
+      "A small button to leave theater mode stands next to the volume. Beside it is a button for reactions.",
+      "In theater mode and full screen, reactions fly over the video. In the room they still fly in the background.",
+      "Full screen uses the whole screen at once, without a row above the video. This remains a preview release."
+    ]
+  },
+  {
     "version": "3.0.0-alpha.9",
     "date": "2026-12-23",
     "title": "A calmer room that glows with the video",

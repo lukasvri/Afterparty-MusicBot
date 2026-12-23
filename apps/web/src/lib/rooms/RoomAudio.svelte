@@ -74,18 +74,18 @@
   let exitButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let fullscreenFallback = $state(false);
-  /** The row with the way out stands above the video, never on it, and leaves after a while. */
-  let exitRow = $state(false);
+  /** The way out stands next to YouTube's volume and leaves after a while. */
+  let exitShown = $state(false);
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
-  function showExitRow() {
-    exitRow = true;
+  function showExit() {
+    exitShown = true;
     clearTimeout(exitTimer);
-    exitTimer = setTimeout(() => (exitRow = false), 6000);
+    exitTimer = setTimeout(() => (exitShown = false), 6000);
   }
   $effect(() => {
-    // Without the browser's own full screen there may be no Escape key, so the row stays.
+    // Without the browser's own full screen there may be no Escape key, so it stays.
     if (!fullscreen || fullscreenFallback) return;
-    showExitRow();
+    showExit();
     return () => clearTimeout(exitTimer);
   });
   let bufferingAt: number | null = null;
@@ -178,8 +178,8 @@
     const keyboard = (event: KeyboardEvent) => {
       if (!stage?.getClientRects().length) return;
       if (fullscreen && !fullscreenFallback) {
-        const hidden = !exitRow;
-        showExitRow();
+        const hidden = !exitShown;
+        showExit();
         // The press that brings the button back must not press it unseen, held down or let go.
         if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
           waking = event.key;
@@ -1212,7 +1212,7 @@
         enabled,
         fullscreen,
         'fullscreen-fallback': fullscreenFallback,
-        'exit-row': fullscreen && (exitRow || fullscreenFallback),
+        'exit-shown': fullscreen && (exitShown || fullscreenFallback),
       },
     ]}
     bind:this={stage}
@@ -1384,11 +1384,21 @@
   }
   .exit-fullscreen {
     position: absolute;
-    top: calc(8px + env(safe-area-inset-top));
-    right: max(16px, env(safe-area-inset-right));
+    top: 0;
+    /* YouTube's volume, captions and gear take the last 168 pixels. */
+    right: 176px;
     z-index: 2;
   }
-  .audio-stage:not(.exit-row) > .exit-fullscreen {
+  .audio-stage:not(.fullscreen-fallback) > .exit-fullscreen:not(:hover) {
+    border-color: transparent;
+    background: transparent;
+    text-shadow: 0 0 4px #000c;
+  }
+  .fullscreen-fallback > .exit-fullscreen {
+    top: calc(8px + env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
+  }
+  .audio-stage:not(.exit-shown) > .exit-fullscreen {
     opacity: 0;
     pointer-events: none;
   }

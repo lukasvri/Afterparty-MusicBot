@@ -4,6 +4,15 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
+## v3.0.0-alpha.10: Theater mode fills the window again
+
+2026-12-23
+
+- The video in theater mode is as large as the window allows. Its colours fill what is left at the sides.
+- A small button to leave theater mode stands next to the volume. Beside it is a button for reactions.
+- In theater mode and full screen, reactions fly over the video. In the room they still fly in the background.
+- Full screen uses the whole screen at once, without a row above the video. This remains a preview release.
+
 ## v3.0.0-alpha.9: A calmer room that glows with the video
 
 2026-12-23

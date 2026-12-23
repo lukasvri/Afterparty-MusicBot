@@ -19,7 +19,8 @@
     const surface = () =>
       document.getElementById(controls)?.querySelector('.audio-stage, .concert-art');
     const keepFocus = (event: FocusEvent) => {
-      if (event.target !== button && !surface()?.contains(event.target as Node))
+      const target = event.target as Element;
+      if (target !== button && !surface()?.contains(target) && !target.closest?.('.reaction-bar'))
         button?.focus({ preventScroll: true });
     };
     const escape = (event: KeyboardEvent) => {
@@ -40,7 +41,7 @@
 </script>
 
 <button
-  class={['button secondary', { expanded: active, 'phone-icon': !active }]}
+  class={['button secondary on-video', { expanded: active, 'phone-icon': !active }]}
   bind:this={button}
   aria-pressed={active}
   title={active ? 'Exit theater mode' : undefined}
@@ -59,33 +60,11 @@
 </button>
 
 <style>
-  /* It looks like one of YouTube's own buttons. Its place is `--exit-left` in AppTheme. */
-  button.button.expanded {
+  /* Its place is `--exit-left` in AppTheme, and its look `.on-video`. */
+  .expanded {
     position: fixed;
     z-index: 102;
     top: var(--exit-top);
     left: var(--exit-left);
-    display: grid;
-    place-content: center;
-    width: var(--exit-size);
-    height: var(--exit-size);
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border-color: transparent;
-    background: transparent;
-    color: white;
-    filter: drop-shadow(0 0 3px #000c);
-    animation: rest 0.6s 4s both;
-  }
-  button.button.expanded:is(:hover, :focus-visible) {
-    background: #ffffff1f;
-    animation: none;
-  }
-  /* YouTube's buttons leave after a while. This one stays, but does not draw the eye. */
-  @keyframes rest {
-    to {
-      opacity: 0.4;
-    }
   }
 </style>

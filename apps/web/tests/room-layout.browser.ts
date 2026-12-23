@@ -931,3 +931,72 @@ for (const [width, height] of [
     assert(video.width >= Math.min(width, (height * 16) / 9) - 52, 'the video fills the window');
     assert.deepEqual(errors, []);
   });
+
+for (const [width, height, touch] of [
+  [1440, 900, false],
+  [400, 700, false],
+  [390, 844, true],
+  [320, 568, true],
+] as const)
+  test(`theater mode has the reactions on the video at ${width}x${height}${touch ? ' by touch' : ''}`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height, host: true, touch });
+    await videoReady(page);
+    if (width < 900) await openRoomTab(page);
+    await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+    const mount = page.locator('.audio-stage .player-mount');
+    const video = (await mount.boundingBox())!;
+    const before = await page.screenshot({ clip: video });
+    const open = page.getByRole('button', { name: 'Reactions', exact: true });
+    const [toggle, exit] = [
+      (await open.boundingBox())!,
+      (await page.getByRole('button', { name: 'Exit theater mode' }).boundingBox())!,
+    ];
+    assert(toggle.x + toggle.width <= exit.x && toggle.y === exit.y, 'the two stand side by side');
+    await open.click();
+    const names = ['Fire', 'Love', 'Applause', 'Rock on', 'Sparkle', 'Celebrate'];
+    for (const name of names) {
+      const button = page.getByRole('button', { name, exact: true });
+      const box = (await button.boundingBox())!;
+      assert(box.x >= 0 && box.x + box.width <= width, `${name} is on the screen`);
+      await button.click({ trial: true });
+    }
+    await page.getByRole('button', { name: 'Fire', exact: true }).click();
+    const sent = page.locator('.reaction-sky span');
+    await sent.waitFor();
+    await open.click();
+    const box = (await sent.boundingBox())!;
+    assert(box.x >= video.x && box.x + box.width <= video.x + video.width);
+    assert(box.y >= video.y && box.y + box.height <= video.y + video.height);
+    assert(!(await page.screenshot({ clip: video })).equals(before), 'it is seen on the video');
+    const hit = await page.evaluate(
+      ([x, y]) => document.elementFromPoint(x!, y!)?.tagName,
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    assert.equal(hit, 'IFRAME', 'the player still gets every click');
+    assert.deepEqual(errors, []);
+  });
+
+test('a reaction is seen over a video that fills the screen, and in the background again after', async (t) => {
+  const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => document.fullscreenElement?.matches('.audio-stage'));
+  const sky = page.locator('.reaction-sky');
+  const inFront = () => sky.evaluate((node) => node.matches(':popover-open'));
+  const fire = page.getByRole('button', { name: 'Fire', exact: true, includeHidden: true });
+  await fire.evaluate((node: HTMLElement) => node.click());
+  const sent = page.locator('.reaction-sky span');
+  await sent.waitFor();
+  assert.equal(await inFront(), true);
+  const box = (await sent.boundingBox())!;
+  assert(box.x >= 0 && box.x + box.width <= 1440 && box.y >= 0 && box.y + box.height <= 900);
+  await page.evaluate(() => document.exitFullscreen());
+  // Sooner than the timer that also looks once a second.
+  await page.waitForFunction(
+    () => !document.querySelector('.reaction-sky')!.matches(':popover-open'),
+    undefined,
+    { timeout: 500 },
+  );
+  assert.equal(await sky.evaluate((node) => getComputedStyle(node).zIndex), '-1');
+  assert.deepEqual(errors, []);
+});

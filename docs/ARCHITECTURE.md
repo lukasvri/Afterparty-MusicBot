@@ -94,7 +94,7 @@ The v3 feature folders keep each component beside its client and behavior helper
 | `concert/` | Public Discord concert client, scoped search/additions, protected seek, session history and shared-clock audio adapter |
 | `games/` | Guess the Song: the game with Discord voice (`VoiceGame.svelte`), and the room game's client, presets, ranking, audio and YouTube player (`YearVideo.svelte`) |
 | `library/` | Favorites/evenings, playlist import and festival catalog |
-| `social/` | `ReactionBar.svelte` with `reaction-sender.ts` (the buttons), `ReactionSky.svelte` (everybody's reactions from the live stream, always behind the video) and shared moments (`RoomSocial.svelte`, `room-social-client.ts`) |
+| `social/` | `ReactionBar.svelte` with `reaction-sender.ts` (the buttons), `ReactionSky.svelte` (everybody's reactions from the live stream, behind the video, and over it only in theater mode and full screen) and shared moments (`RoomSocial.svelte`, `room-social-client.ts`) |
 | `admin/` | Server-scoped administration client, DJ desk and pure cue/transition rules |
 | `server/` | Native API dispatch and host-transition guard |
 | `ui/` | Root-rendered global theme, shared `AppHeader.svelte`/`AppNavigation.svelte`, `PageToolbar.svelte`, `AppFooter.svelte`, device-local `TheaterToggle.svelte` (tab-sized video, exit/focus/scroll lifecycle), `TvModeActions.svelte` (full screen for rooms and concerts), persistent music workspace with the same four tabs everywhere, `SettingGroup.svelte`/`SettingToggle.svelte` for settings, `Ambience.svelte` with `video-stills.ts` (the page light, from the stills YouTube publishes of a video), shared icons, public-page frame, saved motion preference, decorative concert scenery, shared search thumbnails and copyright form |

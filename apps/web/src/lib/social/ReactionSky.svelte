@@ -4,8 +4,9 @@
   import { motionStopped } from '#lib/ui/motion.ts';
   import type { LiveReaction } from '../../../../../services/core/src/social-protocol.ts';
   /**
-   * Everybody's reactions, rising around the video. YouTube allows nothing in front of its
-   * player, so they pass behind it: in the space beside it, or under it and out over its top.
+   * Everybody's reactions, rising in the background: in the space beside the video, or under it
+   * and out over its top. In theater mode and full screen the video covers the background, and
+   * there they rise over the video.
    */
   let {
     subscribe,
@@ -22,6 +23,7 @@
   let floating = $state<LiveReaction[]>([]);
   let light = $state<{ id: string; left: number; top: number }>();
   let sky: HTMLElement;
+  let over = $state(false);
   const received = createReactionWindow(() => performance.now());
   const paths = new Map<string, Path>();
   const rising = $derived(
@@ -30,10 +32,43 @@
       return path ? [{ id, emoji, path }] : [];
     }),
   );
+  // The class of the stage follows full screen a moment later, so the browser is asked first.
+  const alone = () => Boolean(document.fullscreenElement?.matches('.audio-stage'));
+  const filled = () =>
+    alone()
+      ? document.fullscreenElement
+      : document.querySelector('.audio-stage.fullscreen-fallback, .theater-mode .audio-stage');
+  /** Only the browser's top layer lies above an element that fills the screen. */
+  function place() {
+    over = Boolean(filled());
+    const layer = alone();
+    if (typeof sky.showPopover !== 'function' || sky.matches(':popover-open') === layer) return;
+    if (layer) {
+      sky.popover = 'manual';
+      sky.showPopover();
+    } else {
+      sky.hidePopover();
+      sky.popover = null;
+    }
+  }
   function pathOf(id: string): Path {
     const across = ((parseInt(id.slice(0, 4), 16) || 0) % 101) / 100,
       lane = (parseInt(id.slice(4, 8), 16) || 0) % 5;
     const size = parseFloat(getComputedStyle(sky).fontSize) * 1.3;
+    if (over) {
+      const { left, right, top, bottom } = filled()!
+        .querySelector('.player-mount')!
+        .getBoundingClientRect();
+      const from = bottom - 2.4 * size;
+      return {
+        left: left + size / 2 + across * Math.max(0, right - left - 2 * size),
+        from,
+        hide: 0,
+        back: 0,
+        to: (top + size - from) * (0.6 + lane * 0.08),
+        through: false,
+      };
+    }
     const video = document.querySelector('.audio-stage, .concert-art')?.getBoundingClientRect();
     const box = video ?? {
       left: 0,
@@ -68,9 +103,10 @@
   }
   export function show(reaction: LiveReaction) {
     if (!paths.has(reaction.id)) {
+      place();
       const path = pathOf(reaction.id);
       paths.set(reaction.id, path);
-      light = { id: reaction.id, left: path.left, top: path.from };
+      light = over ? undefined : { id: reaction.id, left: path.left, top: path.from };
     }
     settle([reaction]);
   }
@@ -83,15 +119,18 @@
     const stop = subscribe?.(show);
     const timer = setInterval(() => {
       if (floating.length) settle([]);
+      place();
     }, 1000);
+    document.addEventListener('fullscreenchange', place);
     return () => {
+      document.removeEventListener('fullscreenchange', place);
       stop?.();
       clearInterval(timer);
     };
   });
 </script>
 
-<div class="reaction-sky" aria-hidden="true" bind:this={sky}>
+<div class={['reaction-sky', { over }]} aria-hidden="true" bind:this={sky}>
   {#if light}{#key light.id}<i style:left={`${light.left}px`} style:top={`${light.top}px`}
       ></i>{/key}{/if}
   {#each rising as { id, emoji, path } (id)}<span
@@ -114,6 +153,16 @@
     overflow: hidden;
     pointer-events: none;
     font-size: max(30px, 6 * var(--u, 0px));
+  }
+  .over {
+    z-index: 1001;
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: max(36px, 2.4vw);
   }
   span {
     position: absolute;

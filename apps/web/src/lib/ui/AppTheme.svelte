@@ -353,6 +353,33 @@
         --exit-top: calc(4px + env(safe-area-inset-top));
       }
     }
+    /* Our buttons on the video look like YouTube's own. Those leave after a while. Ours stay, but
+       do not draw the eye. */
+    body .theater-mode .on-video.on-video.on-video {
+      display: grid;
+      place-content: center;
+      width: var(--exit-size);
+      height: var(--exit-size);
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border-color: transparent;
+      background: transparent;
+      color: white;
+      filter: drop-shadow(0 0 3px #000c);
+      animation: rest 0.6s 4s both;
+    }
+    body
+      .theater-mode
+      .on-video.on-video.on-video:is(:hover, :focus-visible, [aria-expanded='true']) {
+      background: #ffffff1f;
+      animation: none;
+    }
+    @keyframes rest {
+      to {
+        opacity: 0.4;
+      }
+    }
     body .theater-mode .audio-stage:not(.fullscreen) > .player-mount {
       position: absolute;
       left: var(--video-left);
@@ -360,8 +387,8 @@
       width: var(--video-wide);
       height: var(--video-tall);
     }
-    /* In full screen the way out gets a row of its own for a moment. */
-    body .audio-stage.exit-row > .player-mount {
+    /* A phone without real full screen always shows the way out, in a row of its own. */
+    body .audio-stage.fullscreen-fallback > .player-mount {
       --exit-row: calc(
         max(var(--control-height), 5.6 * var(--u, 0px)) + 16px + env(safe-area-inset-top)
       );

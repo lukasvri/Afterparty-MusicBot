@@ -53,7 +53,8 @@ that ends during the outage waits for Core.
 
 Reactions arrive on the live stream every listener already has, without a name. Only the first press asks for a
 short-lived pass. They rise beside the video, or pass behind it and out over its top where there is no
-space beside it. YouTube allows nothing in front of its player, so they are never on it.
+space beside it. In theater mode and full screen the video covers that background, so there they rise
+over the video. They never take a click from it. This is the owner's decision, see the end of the part on the player's own controls.
 
 ## The light of the page
 
@@ -75,10 +76,11 @@ The player's own controls handle playback, volume, quality, captions and fullscr
 YouTube keeps them in the corners of the video, with the quality behind the gear in the
 top right one. In theater mode the video is as large as the window allows, and the colours
 of the video fill what is left. With a mouse, a small button to leave stands on the video,
-next to the volume. It is the only thing of ours on the player, by the owner's decision, and
-covers none of YouTube's buttons. On a touch screen it stands beside the video or above it.
-**Video only** has a row above the video, which leaves after six seconds in the browser's own
-full screen, and a key brings it back. Escape always works.
+next to the volume, with a button for the reactions beside it. **Video only** has its way out
+there too, which leaves after six seconds, and a key brings it back. Escape always works. On a
+touch screen the buttons stand beside the video or above it. Together with the reactions these
+are the only things of ours on the player. YouTube's ordinary terms allow nothing there. The owner
+says that YouTube has given permission, so keep these few and never cover YouTube's own buttons.
 **Next track** remains a queue action. Browsing Open rooms keeps the
 video playing in a corner, or across the bottom of a phone, at no less than 200
 by 200 pixels, with a button back to the room. On a narrow screen that is also low, such
