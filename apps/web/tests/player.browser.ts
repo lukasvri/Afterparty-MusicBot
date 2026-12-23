@@ -2422,20 +2422,17 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       );
       const video = await page.locator('.audio-stage iframe').boundingBox();
       assert(video && exitBox);
-      assert(
-        exitBox.y + exitBox.height <= video.y || exitBox.x >= video.x + video.width,
-        `the way out stands beside the video, where YouTube has its own buttons, ${width}`,
-      );
       assert(exitBox.width <= 44 && exitBox.height <= 44, 'the way out is small');
+      // YouTube's volume, captions and gear take the last 168 pixels of the upper edge.
       assert(
-        video.x >= 0 && video.y >= 0 && video.x + video.width <= width + 1,
-        'the whole video is on the screen',
+        Math.abs(video.x + video.width - 192 - exitBox.x - exitBox.width / 2) <= 1 &&
+          Math.abs(exitBox.y + exitBox.height / 2 - video.y - 24) <= 1,
+        `the way out stands next to the volume, ${width}`,
       );
-      assert(video.y + video.height <= height + 1 && video.height >= 200);
       const fits = Math.min(width, (height * 16) / 9);
-      assert(video.width >= fits - 52, `the video fills the window, ${width}: ${video.width}`);
-      // A window that is not 16:9 has room for the button, so the video gives up nothing.
-      if (height === 945) assert(video.height >= height - 1);
+      assert(Math.abs(video.width - fits) <= 1, `the video fills the window, ${width}`);
+      assert(Math.abs(video.x * 2 + video.width - width) <= 1, 'the video is in the middle');
+      assert(Math.abs(video.y * 2 + video.height - height) <= 1 && video.height >= 200);
       assert.equal(
         await page.evaluate(() => getComputedStyle(document.documentElement).overflow),
         'hidden',

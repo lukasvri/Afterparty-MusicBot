@@ -903,3 +903,31 @@ test('what scrolls in the side panel never passes behind its tabs, and each tab 
   assert(end.y + end.height <= panel.y + panel.height - 40);
   assert.deepEqual(errors, []);
 });
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+  [844, 340],
+  [667, 331],
+  [1024, 768],
+])
+  test(`on a touch screen the way out of theater mode stands beside the video at ${width}x${height}`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height, host: true, touch: true });
+    await videoReady(page);
+    await openRoomTab(page);
+    await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+    const video = (await page.locator('.audio-stage iframe').boundingBox())!;
+    const exit = (await page
+      .getByRole('button', { name: 'Exit theater mode', exact: true })
+      .boundingBox())!;
+    assert(exit.width >= 44 && exit.height >= 44, 'a finger can press it');
+    assert(exit.x + exit.width <= width && exit.y >= 0);
+    assert(
+      exit.y + exit.height <= video.y || exit.x >= video.x + video.width,
+      'it covers nothing of the video',
+    );
+    assert(video.x >= 0 && video.x + video.width <= width + 1);
+    assert(video.y >= 0 && video.y + video.height <= height + 1 && video.height >= 200);
+    assert(video.width >= Math.min(width, (height * 16) / 9) - 52, 'the video fills the window');
+    assert.deepEqual(errors, []);
+  });

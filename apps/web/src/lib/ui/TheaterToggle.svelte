@@ -59,25 +59,33 @@
 </button>
 
 <style>
-  /* Small, so that it has room beside the video. See `--theater-exit` in AppTheme. */
+  /* It looks like one of YouTube's own buttons. Its place is `--exit-left` in AppTheme. */
   button.button.expanded {
     position: fixed;
     z-index: 102;
-    top: calc(4px + env(safe-area-inset-top));
-    right: calc(4px + env(safe-area-inset-right));
+    top: var(--exit-top);
+    left: var(--exit-left);
     display: grid;
     place-content: center;
-    width: var(--theater-exit);
-    height: var(--theater-exit);
+    width: var(--exit-size);
+    height: var(--exit-size);
     min-width: 0;
     min-height: 0;
     padding: 0;
     border-color: transparent;
     background: transparent;
-    color: #e4e5ec;
-  }
-  button.button.expanded:hover {
-    background: #ffffff1f;
     color: white;
+    filter: drop-shadow(0 0 3px #000c);
+    animation: rest 0.6s 4s both;
+  }
+  button.button.expanded:is(:hover, :focus-visible) {
+    background: #ffffff1f;
+    animation: none;
+  }
+  /* YouTube's buttons leave after a while. This one stays, but does not draw the eye. */
+  @keyframes rest {
+    to {
+      opacity: 0.4;
+    }
   }
 </style>

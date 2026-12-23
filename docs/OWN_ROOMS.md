@@ -73,10 +73,12 @@ requests still require host approval. If your browser blocks automatic sound,
 choose **Enable audio**. Saved local volume and mute preferences still apply.
 The player's own controls handle playback, volume, quality, captions and fullscreen.
 YouTube keeps them in the corners of the video, with the quality behind the gear in the
-top right one, so nothing of ours lies on the video. Theater mode has a small button in the
-top right corner of the window, beside the video or above it, and the video is as large as
-the window allows. **Video only** has a row above the video, which leaves after six seconds in
-the browser's own full screen, and a key brings it back. Escape always works.
+top right one. In theater mode the video is as large as the window allows, and the colours
+of the video fill what is left. With a mouse, a small button to leave stands on the video,
+next to the volume. It is the only thing of ours on the player, by the owner's decision, and
+covers none of YouTube's buttons. On a touch screen it stands beside the video or above it.
+**Video only** has a row above the video, which leaves after six seconds in the browser's own
+full screen, and a key brings it back. Escape always works.
 **Next track** remains a queue action. Browsing Open rooms keeps the
 video playing in a corner, or across the bottom of a phone, at no less than 200
 by 200 pixels, with a button back to the room. On a narrow screen that is also low, such

@@ -307,46 +307,58 @@
       margin: 0;
       border: 0;
       border-radius: 0;
-      background: black;
+      background: var(--stage, black);
     }
     .theater-mode .concert-art img {
       object-fit: contain;
     }
     /*
-     * YouTube has buttons in every corner of the video, so the way out stands beside it. The
-     * video is as large as it can be with the button at its side, or above it, whichever is
-     * larger. Most windows are not 16:9, and then it fills one direction completely.
+     * The video is as large as the window allows. With a mouse the way out stands on it, next to
+     * the volume: YouTube has its buttons 48px apart, 24px below the upper edge, at every size.
+     * A touch screen shows other buttons there, so the way out stands beside the video or above
+     * it, whichever leaves the larger video.
      */
-    :root {
-      --theater-exit: 36px;
-      --theater-high: 100vh;
-    }
-    @media (pointer: coarse) {
-      :root {
-        --theater-exit: 44px;
-      }
+    .theater-mode {
+      --exit-size: 40px;
+      --window-high: 100vh;
+      --side: 0px;
+      --above: 0px;
+      --video-wide: max(
+        min(100vw - var(--side), var(--window-high) * 16 / 9),
+        min(100vw, (var(--window-high) - var(--above)) * 16 / 9)
+      );
+      --video-tall: max(200px, var(--video-wide) * 9 / 16);
+      --video-left: max(
+        0px,
+        min((100vw - var(--video-wide)) / 2, 100vw - var(--side) - var(--video-wide))
+      );
+      --video-top: min(
+        max((var(--window-high) - var(--video-tall)) / 2, var(--above)),
+        var(--window-high) - var(--video-tall)
+      );
+      --exit-left: calc(var(--video-left) + var(--video-wide) - 192px - var(--exit-size) / 2);
+      --exit-top: calc(var(--video-top) + 24px - var(--exit-size) / 2);
     }
     @supports (height: 100dvh) {
-      :root {
-        --theater-high: 100dvh;
+      .theater-mode {
+        --window-high: 100dvh;
+      }
+    }
+    @media (pointer: coarse) {
+      .theater-mode {
+        --exit-size: 44px;
+        --side: calc(var(--exit-size) + 8px + env(safe-area-inset-right));
+        --above: calc(var(--exit-size) + 8px + env(safe-area-inset-top));
+        --exit-left: calc(100vw - var(--exit-size) - 4px - env(safe-area-inset-right));
+        --exit-top: calc(4px + env(safe-area-inset-top));
       }
     }
     body .theater-mode .audio-stage:not(.fullscreen) > .player-mount {
-      --side: calc(var(--theater-exit) + 8px + env(safe-area-inset-right));
-      --above: calc(var(--theater-exit) + 8px + env(safe-area-inset-top));
-      --wide: max(
-        min(100vw - var(--side), var(--theater-high) * 16 / 9),
-        min(100vw, (var(--theater-high) - var(--above)) * 16 / 9)
-      );
-      --tall: max(200px, var(--wide) * 9 / 16);
       position: absolute;
-      left: max(0px, min((100vw - var(--wide)) / 2, 100vw - var(--side) - var(--wide)));
-      top: min(
-        max((var(--theater-high) - var(--tall)) / 2, var(--above)),
-        var(--theater-high) - var(--tall)
-      );
-      width: var(--wide);
-      height: var(--tall);
+      left: var(--video-left);
+      top: var(--video-top);
+      width: var(--video-wide);
+      height: var(--video-tall);
     }
     /* In full screen the way out gets a row of its own for a moment. */
     body .audio-stage.exit-row > .player-mount {
