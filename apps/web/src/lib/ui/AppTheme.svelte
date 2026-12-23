@@ -519,6 +519,10 @@
     }
     .audio-stage {
       aspect-ratio: 16/9;
+      /* YouTube asks for a player of at least 200 by 200 pixels, plus the border here. The
+         stated width keeps the ratio from widening the box on a narrow phone. */
+      width: 100%;
+      min-height: 202px;
       position: relative;
       overflow: hidden;
       background: #151517;

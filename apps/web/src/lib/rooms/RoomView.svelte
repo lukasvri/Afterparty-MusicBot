@@ -542,10 +542,6 @@
       border-width: 1px 0 0;
       border-radius: 0;
     }
-    .docked :global(.audio-stage:not(.fullscreen)) {
-      aspect-ratio: auto;
-      height: max(200px, 56.25vw);
-    }
     .dock-bar {
       padding: 10px 12px calc(10px + env(safe-area-inset-bottom)) 16px;
     }

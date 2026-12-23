@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   assertPlayerShown,
   code,
+  guildId,
   openRoom,
   playerCalls,
   roomName,
@@ -80,3 +81,39 @@ test('a room without music shows only the way back while Open rooms is shown', a
   assert.equal(await page.getByText(songs[0].title).count(), 0);
   assert.deepEqual(errors, []);
 });
+
+for (const [width, height] of [
+  [320, 568],
+  [340, 700],
+  [360, 740],
+  [844, 390],
+])
+  test(`the player is never smaller than 200 by 200 at ${width}x${height}, also when a song starts`, async (t) => {
+    const { page, errors, state } = await openRoom(t, { width, height, host: true, touch: true });
+    const small: string[] = [];
+    const measure = async (when: string) => {
+      const box = await page.locator('.audio-stage').evaluate((stage) => {
+        const frame = stage.querySelector('iframe') ?? stage;
+        const { width, height } = frame.getBoundingClientRect();
+        return { width, height, page: document.documentElement.scrollWidth <= innerWidth };
+      });
+      assert(box.page, `${when}: the page does not grow sideways`);
+      if (box.width < 200 || box.height < 199.5)
+        small.push(`${when}: ${Math.round(box.width)}x${Math.round(box.height)}`);
+    };
+    await page.locator('.audio-stage').waitFor();
+    await measure('before the first song');
+    await videoReady(page);
+    await measure('while a song plays');
+    await page.getByRole('button', { name: 'Next track' }).click();
+    for (let i = 0; i < 6; i++) {
+      await measure(`while the next song starts, ${i}`);
+      await page.waitForTimeout(120);
+    }
+    assert.equal(state.current?.id, songs[1].id);
+    await page.goto(new URL(`/discord?guildId=${guildId}`, page.url()).href);
+    await page.locator('.audio-stage').waitFor();
+    await measure('in a concert');
+    assert.deepEqual(small, []);
+    assert.deepEqual(errors, []);
+  });

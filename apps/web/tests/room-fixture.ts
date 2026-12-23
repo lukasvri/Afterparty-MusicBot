@@ -18,6 +18,7 @@ const song = (id: string, title: string, artist: string, duration: number): Vide
   image: `/synthetic-cover-${id}.svg`,
   live: false,
   embeddable: true,
+  concert: true,
 });
 export const songs = [
   song('current', 'Opening the night (Official Video)', 'Synthetic Signals', 543),
@@ -48,6 +49,7 @@ export async function openRoom(
     host?: boolean;
     touch?: boolean;
     empty?: boolean;
+    /** The live stream never answers, so a concert has no player of its own. */
     broken?: boolean;
     /** Runs in the page before anything else. */
     before?: (page: Page) => Promise<void>;
@@ -69,15 +71,59 @@ export async function openRoom(
   page.setDefaultTimeout(8000);
   const errors: string[] = [],
     external: string[] = [],
-    writes: Record<string, unknown>[] = [],
-    streams: string[] = [];
+    writes: Record<string, unknown>[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ code, host }) => {
+    ({ code, host, broken, concert }) => {
       if (window !== window.top) return;
       if (host) localStorage.setItem(`afterparty-host:${code}`, 'b'.repeat(64));
       const calls: string[] = [];
       (window as unknown as { __player: string[] }).__player = calls;
+      // A concert's live stream ticks once a second. A room falls back to reading its state.
+      const streams: { path: string; emit: (value: unknown) => void }[] = [];
+      (window as unknown as { __streams: typeof streams }).__streams = streams;
+      class Stream {
+        static CLOSED = 2;
+        readyState = 0;
+        sequence = 0;
+        onopen: (() => void) | null = null;
+        onmessage: ((event: { data: string }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        timer: ReturnType<typeof setInterval> | undefined;
+        constructor(path: string) {
+          const emit = (value: unknown) => this.onmessage?.({ data: JSON.stringify(value) });
+          streams.push({ path, emit });
+          const tick = () =>
+            emit({
+              type: 'state',
+              state: {
+                ...concert,
+                sequence: ++this.sequence,
+                serverTime: Date.now(),
+                lastSeen: Date.now(),
+              },
+            });
+          setTimeout(() => {
+            if (this.readyState === 2) return;
+            if (broken || !path.includes('guildId=')) {
+              this.readyState = 2;
+              this.onerror?.();
+              return;
+            }
+            this.readyState = 1;
+            this.onopen?.();
+            tick();
+            this.timer = setInterval(tick, 1000);
+          }, 0);
+        }
+        addEventListener() {}
+        removeEventListener() {}
+        close() {
+          this.readyState = 2;
+          clearInterval(this.timer);
+        }
+      }
+      Object.defineProperty(window, 'EventSource', { value: Stream });
       class Player {
         base = 0;
         at = performance.now();
@@ -147,7 +193,29 @@ export async function openRoom(
         Player,
       };
     },
-    { code, host },
+    {
+      code,
+      host,
+      broken: Boolean(options.broken),
+      concert: {
+        engine: 'gutta-krutt-core',
+        epoch: 'synthetic-epoch',
+        guildId,
+        guildName: 'Friday crew',
+        roomCode: 'DISCORD1',
+        ready: true,
+        connected: true,
+        online: true,
+        playing: true,
+        buffering: false,
+        position: 200,
+        volume: 60,
+        current: songs[2],
+        queue: [],
+        queueRevision: 't',
+        playbackKey: 'p',
+      },
+    },
   );
   const openedAt = Date.now();
   const state = {
@@ -210,7 +278,7 @@ export async function openRoom(
       state.version++;
       return route.fulfill({ json: { room: snapshot() } });
     }
-    if (path === '/api/realtime/stream') streams.push(url.pathname + url.search);
+    if (path === '/api/realtime/clock') return route.fulfill({ json: { serverTime: Date.now() } });
     if (path === '/api/rooms')
       return route.fulfill({
         json: {
@@ -241,32 +309,30 @@ export async function openRoom(
         },
       });
     if (path === '/api/discord')
-      return options.broken
-        ? route.fulfill({ status: 503, json: { error: 'Synthetic outage.' } })
-        : route.fulfill({
-            json: {
-              state: {
-                guildId,
-                guildName: 'Friday crew',
-                ready: true,
-                connected: true,
-                playing: true,
-                position: 200 + (Date.now() - openedAt) / 1000,
-                volume: 60,
-                current: { ...songs[2], concert: true },
-                queue: [],
-                queueRevision: 't',
-                lastSeen: Date.now(),
-                online: true,
-                playbackKey: 'p',
-              },
-            },
-          });
+      return route.fulfill({
+        json: {
+          state: {
+            guildId,
+            guildName: 'Friday crew',
+            ready: true,
+            connected: true,
+            playing: true,
+            position: 200 + (Date.now() - openedAt) / 1000,
+            volume: 60,
+            current: songs[2],
+            queue: [],
+            queueRevision: 't',
+            lastSeen: Date.now(),
+            online: true,
+            playbackKey: 'p',
+          },
+        },
+      });
     return route.fulfill({ status: 404, json: { error: 'Unused synthetic endpoint' } });
   });
   await options.before?.(page);
   await page.goto(origin + (options.path ?? `/?room=${code}`));
-  return { browser, context, page, errors, external, writes, streams, state };
+  return { browser, context, page, errors, external, writes, state };
 }
 
 /** The player's box, and what covers it. Every point asked must show the player itself. */
