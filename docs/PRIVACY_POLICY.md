@@ -15,7 +15,7 @@ This policy describes the hosted Afterparty Discord bot and Afterparty website. 
 - **Device storage:** your browser can retain language, volume, playback timing, display name, visitor ID, room host credentials, saved evening settings and the rooms you opened recently (name, code, whether you host and when the room ends) in local storage. These remain until you clear the site’s browser data or remove them through the interface.
 - **Copyright requests:** the [notice preparation form](https://ap.openworks.no/copyright) keeps entered details in the current page without submitting or saving them to Afterparty. If you copy a notice or open an email draft, your clipboard or email application receives that text. When you send a notice to the maintainer, the contact details and claim are used to investigate, respond and handle disputes; information necessary to address the claim may be shared with the affected content provider.
 
-The bot uses server and voice-state events. It does not request Discord’s Message Content, Server Members or Presence privileged intents. Its audio engine sends music to voice channels; it does not record participants’ conversations.
+The bot uses server and voice-state events. It does not request Discord’s Message Content, Server Members or Presence privileged intents. When someone chooses **Play this** on a message, the bot reads that one message to find its music links or song name, and does not keep the message. Its audio engine sends music to voice channels; it does not record participants’ conversations.
 
 
 ## Visibility and service providers

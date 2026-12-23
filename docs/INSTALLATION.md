@@ -194,7 +194,8 @@ Useful commands:
 
 | Command | Purpose |
 | --- | --- |
-| `/play` | Add ordinary Discord music |
+| `/play` | Add ordinary Discord music. Paste up to ten links or song names on separate lines to add them together |
+| **Play this** on a message | Right-click or long-press a message, choose Apps, and its music links are added. **Play this next** puts them after the current song |
 | `/concert url` | Add a public concert video |
 | `/queue` | View the queue, turn pages, and play a song next or remove it |
 | `/now-playing` | Bring up the player |
@@ -206,6 +207,7 @@ Bot descriptions, help, player controls and standard replies use English.
 The 18 registered commands are `/play`, `/pause`, `/resume`, `/skip`, `/stop`,
 `/disconnect`, `/queue`, `/now-playing`, `/favorites`, `/concert`, `/help`,
 `/vote-skip`, `/history`, `/volume`, `/seek`, `/fseek`, `/cleanup` and `/guess`.
+Two more, **Play this** and **Play this next**, are in the Apps menu of a message.
 Use optional `next`, `now` and `shuffle` fields on `/play` instead of separate
 advanced-play commands. Playback controls also remain on the player and in admin.
 

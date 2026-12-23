@@ -55,8 +55,10 @@
   </ul>
   <p>
     The bot uses server and voice-state events. It does not request Discord’s Message Content,
-    Server Members or Presence privileged intents. Its audio engine sends music to voice channels;
-    it does not record participants’ conversations.
+    Server Members or Presence privileged intents. When someone chooses <strong>Play this</strong> on
+    a message, the bot reads that one message to find its music links or song name, and does not keep
+    the message. Its audio engine sends music to voice channels; it does not record participants’
+    conversations.
   </p>
   <h2>Visibility and service providers</h2>
   <p>

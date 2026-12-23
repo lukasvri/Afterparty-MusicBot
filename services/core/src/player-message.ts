@@ -307,7 +307,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Play',
         value:
-          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.',
+          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.\nPaste several links on separate lines to add them together.\nRight-click or long-press a message and choose **Apps** and **Play this** to play its links.',
       },
       {
         name: 'Control',

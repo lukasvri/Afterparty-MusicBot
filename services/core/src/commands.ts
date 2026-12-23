@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { ConcertQueue } from './concert-queue.ts';
 import { Engine, playAgain } from './engine.ts';
 import { startTime } from './places.ts';
-import { youtubeId } from './providers.ts';
+import { MUSIC_LINES } from './music-links.ts';
+import { youtubeId, type ListProgress } from './providers.ts';
 import { UserError, type Track, type Settings, type SavedQueue } from './types.ts';
 import { validSettingValue } from './settings.ts';
 
@@ -46,6 +47,19 @@ function replayTrack(track: Track): Track {
   return selected;
 }
 
+type AddOptions = {
+  next?: boolean;
+  immediate?: boolean;
+  shuffle?: boolean;
+  concert?: boolean;
+  moderated?: boolean;
+};
+type Find = (
+  offerStartupSource: ((prime: () => void) => void) | undefined,
+  signal: AbortSignal | undefined,
+  progress: ListProgress,
+) => Promise<Track[]>;
+
 export class Commands {
   engine: Engine;
   concertQueue: ConcertQueue;
@@ -67,17 +81,63 @@ export class Commands {
     this.activity.unshift({ at: new Date().toISOString(), text });
     this.activity = this.activity.slice(0, 20);
   }
-  async add(
-    query: string,
-    author = 'website',
-    options: {
-      next?: boolean;
-      immediate?: boolean;
-      shuffle?: boolean;
-      concert?: boolean;
-      moderated?: boolean;
-    } = {},
-  ) {
+  /** The songs of one search or link. A link to a moment in one video starts there. */
+  private async find(query: string, ...how: Parameters<Find>) {
+    const tracks = await this.engine.providers.resolve(query, ...how);
+    const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
+    return start && !tracks[0].live && start < tracks[0].duration
+      ? [{ ...tracks[0], offset: start }]
+      : tracks;
+  }
+  async add(query: string, author = 'website', options: AddOptions = {}) {
+    return this.addFound(
+      (...how) => this.find(query, ...how),
+      author,
+      options,
+      Boolean(youtubeId(query.trim())),
+    );
+  }
+  /**
+   * Several searches or links, looked up one after another and queued together in that order. So
+   * `next` puts all of them after this song, and `immediate` interrupts only once.
+   */
+  async addMany(queries: string[], author = 'website', options: AddOptions = {}) {
+    const e = this.engine,
+      epoch = e.queueGeneration,
+      failed: string[] = [];
+    const count = await this.addFound(
+      async (_prime, _signal, progress) => {
+        const found: Track[] = [];
+        let missing = 0,
+          unchecked = 0,
+          reason: unknown;
+        for (const query of queries.slice(0, MUSIC_LINES)) {
+          if (epoch !== e.queueGeneration || !e.connected) break;
+          try {
+            const tracks = await this.find(query, undefined, undefined, {
+              skipped: (without, untried) => {
+                missing += without;
+                unchecked += untried;
+              },
+            });
+            // An idle bot plays the first one while it looks for the rest.
+            if (!found.length && tracks.length) progress.first?.(tracks[0]);
+            found.push(...tracks);
+          } catch (error) {
+            reason ??= error;
+            failed.push(query);
+          }
+        }
+        if (!found.length && reason) throw reason;
+        progress.skipped?.(missing, unchecked);
+        return found.slice(0, e.settings.playlistLimit);
+      },
+      author,
+      options,
+    );
+    return { count, failed: [...failed, ...queries.slice(MUSIC_LINES)] };
+  }
+  private async addFound(find: Find, author: string, options: AddOptions, oneVideo = false) {
     const e = this.engine,
       epoch = e.queueGeneration;
     const coldStart =
@@ -87,7 +147,7 @@ export class Commands {
       !e.queue.length &&
       !options.immediate &&
       !options.moderated &&
-      youtubeId(query.trim());
+      oneVideo;
     const startup = coldStart ? new AbortController() : undefined;
     const abortStopped = () => {
       if (epoch !== e.queueGeneration || !e.connected)
@@ -99,23 +159,21 @@ export class Commands {
       unchecked = 0;
     let open!: (first?: Track) => void;
     const opening = new Promise<Track | undefined>((resolve) => (open = resolve));
-    const found = e.providers
-      .resolve(
-        query,
-        startup
-          ? (source) => {
-              prime = source;
-            }
-          : undefined,
-        startup?.signal,
-        {
-          first: open,
-          skipped: (without, untried) => {
-            missing = without;
-            unchecked = untried;
-          },
+    const found = find(
+      startup
+        ? (source) => {
+            prime = source;
+          }
+        : undefined,
+      startup?.signal,
+      {
+        first: open,
+        skipped: (without, untried) => {
+          missing = without;
+          unchecked = untried;
         },
-      )
+      },
+    )
       .finally(() => open())
       .then(
         (tracks) => ({ tracks }),
@@ -148,8 +206,6 @@ export class Commands {
         const outcome = await found.finally(() => (e.listOnItsWay = false));
         if ('error' in outcome) throw outcome.error;
         const tracks = outcome.tracks.slice(started ? 1 : 0).map(own);
-        const start = tracks.length === 1 && youtubeId(query.trim()) ? startTime(query.trim()) : 0;
-        if (start && !tracks[0].live && start < tracks[0].duration) tracks[0].offset = start;
         if (
           options.concert &&
           (!tracks.length || tracks.some((t) => t.source !== 'youtube' || !t.embeddable))

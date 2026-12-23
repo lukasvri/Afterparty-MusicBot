@@ -5,7 +5,7 @@ import { DiscordBot } from '../src/discord.ts';
 
 const registered = JSON.parse(
   readFileSync(new URL('../src/afterparty-commands.json', import.meta.url), 'utf8'),
-) as { name: string; options?: { name: string }[] }[];
+) as { name: string; type?: number; options?: { name: string }[] }[];
 const expected = [
   'play',
   'pause',
@@ -27,8 +27,11 @@ const expected = [
   'guess',
 ];
 
-test('the registered command menu has 18 working commands and keeps advanced choices on play', () => {
-  assert.deepEqual(registered.map((command) => command.name).sort(), expected.toSorted());
+test('the registered menus have 18 slash commands and two on a message, and play keeps its choices', () => {
+  const named = (type?: number) =>
+    registered.filter((command) => command.type === type).map((command) => command.name);
+  assert.deepEqual(named().sort(), expected.toSorted());
+  assert.deepEqual(named(3), ['Play this', 'Play this next']);
   assert.deepEqual(
     registered.find((command) => command.name === 'play')!.options!.map((option) => option.name),
     ['query', 'next', 'now', 'shuffle'],

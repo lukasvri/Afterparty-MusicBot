@@ -12,6 +12,7 @@ import {
   type VoiceState,
   type ChatInputCommandInteraction,
   type ButtonInteraction,
+  type MessageContextMenuCommandInteraction,
   type StringSelectMenuInteraction,
   type VoiceBasedChannel,
   type Guild,
@@ -46,6 +47,7 @@ import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
+import { MUSIC_LINES, messageMusic, musicLines } from './music-links.ts';
 import { counters } from './counters.ts';
 import { suggestSets } from './festival-sets.ts';
 import { startTime } from './places.ts';
@@ -152,11 +154,43 @@ async function drawn(draw: () => Promise<unknown>) {
 }
 /** Ends a private reply: the card is the answer, unless there is something more to say. */
 async function answerOnCard(
-  interaction: ChatInputCommandInteraction | ButtonInteraction,
+  interaction: ChatInputCommandInteraction | MessageContextMenuCommandInteraction,
   draw: () => Promise<unknown>,
+  more = '',
 ) {
-  const said = await drawn(draw);
+  const said = [await drawn(draw), more].filter(Boolean).join('\n');
   await (said ? interaction.editReply(said) : interaction.deleteReply()).catch(() => {});
+}
+/** Adds what was asked for, and gives a sentence about the lines that could not be added. */
+async function addLines(
+  commands: Commands,
+  lines: string[],
+  author: string,
+  options: Parameters<Commands['add']>[2],
+) {
+  if (lines.length < 2) return { count: await commands.add(lines[0], author, options), more: '' };
+  const { count, failed } = await commands.addMany(lines, author, options);
+  if (!failed.length) return { count, more: '' };
+  const left = lines.length > MUSIC_LINES ? ` ${MUSIC_LINES} is the most for one time.` : '',
+    list = failed
+      .slice(0, MUSIC_LINES)
+      .map((line) => `\n• \`${cut(line.replaceAll('`', "'"), 120)}\``);
+  return {
+    count,
+    more: `Could not add ${failed.length} of ${lines.length}.${left}${list.join('')}`,
+  };
+}
+/** Without a chosen channel the player goes to one called "musikk", or to where it was asked for. */
+function chooseMusicChannel(
+  bot: Pick<DiscordBot, 'musicChannelId' | 'engine'>,
+  { guild, channel }: Pick<ChatInputCommandInteraction, 'guild' | 'channel'>,
+) {
+  if (bot.musicChannelId || !guild) return;
+  const target =
+    guild.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ?? channel;
+  if (!target?.isTextBased() || !('send' in target)) return;
+  bot.musicChannelId = target.id;
+  bot.engine.store.set('music-channel', target.id);
 }
 export class DiscordBot {
   metrics: Metrics;
@@ -276,6 +310,29 @@ export class DiscordBot {
       void this.queueInteraction(interaction);
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
+    else if (interaction.isMessageContextMenuCommand()) void this.playMessage(interaction);
+  }
+  /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
+  async playMessage(interaction: MessageContextMenuCommandInteraction) {
+    try {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const { targetMessage: message } = interaction,
+        // A forwarded message has its words and previews in a copy of the original.
+        sources = [message, ...message.messageSnapshots.values()];
+      const lines = messageMusic(
+        sources.map(({ content }) => content).join('\n'),
+        sources.flatMap(({ embeds }) => embeds.map(({ url }) => url)),
+      );
+      await this.sameVoice(interaction, { join: true });
+      chooseMusicChannel(this, interaction);
+      const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
+        next: interaction.commandName === 'Play this next',
+      });
+      await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false), more);
+    } catch (error) {
+      logFailure('play-message', error);
+      await interaction.editReply(refusal(error)).catch(() => {});
+    }
   }
   /** Turns the page, or removes or moves a song in the private queue view, in place. */
   async queueInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction) {
@@ -369,8 +426,8 @@ export class DiscordBot {
         return;
       }
       const own = this.suggestions(interaction.user.id, query);
-      // A pasted link is already the answer.
-      if (query.length < 3 || /^https?:\/\//i.test(query)) {
+      // A pasted link, or a list, is already the answer.
+      if (query.length < 3 || /^https?:\/\/|[\r\n]/i.test(query)) {
         await interaction.respond(own);
         return;
       }
@@ -959,16 +1016,9 @@ export class DiscordBot {
         if (boolean('split'))
           throw new UserError('Chapter splitting is not supported. Leave split off and try again.');
         await this.sameVoice(interaction, { join: true });
-        if (!this.musicChannelId && interaction.guild) {
-          const target =
-            interaction.guild!.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ??
-            interaction.channel;
-          if (target?.isTextBased() && 'send' in target) {
-            this.musicChannelId = target.id;
-            e.store.set('music-channel', target.id);
-          }
-        }
-        const count = await this.commands.add(text('query', true), interaction.user.id, {
+        chooseMusicChannel(this, interaction);
+        const lines = musicLines(text('query', true));
+        const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
           next:
             name === 'play-next' ||
             boolean('next') ||
@@ -978,10 +1028,14 @@ export class DiscordBot {
           immediate: boolean('now') || boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await answerOnCard(interaction, async () => {
-          await this.playerMessage.confirmQueue(count, false);
-          await this.updateMessage(true);
-        });
+        await answerOnCard(
+          interaction,
+          async () => {
+            await this.playerMessage.confirmQueue(count, false);
+            await this.updateMessage(true);
+          },
+          more,
+        );
         return;
       }
       if (name === 'config' || name === 'crossfade') {
@@ -1055,12 +1109,13 @@ export class DiscordBot {
         const favorite = favorites.find((f) => f.name === text('name', true));
         if (!favorite) throw new UserError('Favorite not found.');
         await this.sameVoice(interaction, { join: true });
-        const count = await this.commands.add(favorite.query, interaction.user.id, {
+        const lines = musicLines(favorite.query);
+        const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
           next: boolean('immediate') || boolean('skip'),
           immediate: boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false));
+        await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false), more);
         return;
       }
       if (name === 'grab') {
