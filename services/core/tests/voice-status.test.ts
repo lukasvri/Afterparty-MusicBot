@@ -74,6 +74,15 @@ test('each song is one line, and only the newest one when songs change quickly',
   await f.later(20_000);
   assert(f.sent.length <= 3, `${f.sent.length - 1} requests for ten songs in five seconds`);
   assert.equal(f.sent.at(-1), line(11));
+  const before = f.sent.length;
+  for (let n = 12; n < 22; n++) {
+    await f.engine.startTrack(song(n));
+    await f.later(4000);
+  }
+  await f.later(20_000);
+  const written = f.sent.length - before;
+  assert(written >= 3 && written <= 5, `${written} requests in 40 seconds of skipping`);
+  assert.equal(f.sent.at(-1), line(21));
 });
 
 test('a real pause is shown, but not a short one or the wait for listeners', async (t) => {
