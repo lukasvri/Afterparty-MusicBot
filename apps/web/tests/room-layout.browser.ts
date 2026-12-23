@@ -754,21 +754,33 @@ for (const [width, height] of [
       height: Math.min(video.height, height - video.top) - 32,
     };
     const picture = await page.screenshot({ clip });
-    let behind = 0;
+    // They pass quickly, so every frame is looked at.
+    await page.evaluate((box) => {
+      const seen = window as unknown as { __behind: number };
+      seen.__behind = 0;
+      const look = () => {
+        for (const node of document.querySelectorAll('.reaction-sky span')) {
+          const { left, right, top, bottom } = node.getBoundingClientRect();
+          if (
+            left < box.x + box.width &&
+            right > box.x &&
+            top < box.y + box.height &&
+            bottom > box.y
+          )
+            seen.__behind++;
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    }, clip);
     for (let i = 0; i < 14; i++) {
       if (i < 5) await page.getByRole('button', { name: 'Fire', exact: true }).click();
-      await page.waitForTimeout(260);
-      behind += await page.locator('.reaction-sky span').evaluateAll((nodes, box) => {
-        const inside = (node: Element) => {
-          const { left, right, top, bottom } = node.getBoundingClientRect();
-          return (
-            left < box.x + box.width && right > box.x && top < box.y + box.height && bottom > box.y
-          );
-        };
-        return nodes.filter(inside).length;
-      }, clip);
+      // The button takes one press every 350 ms.
+      await page.waitForTimeout(400);
+      if (i < 5) assert.equal(await page.locator('.reaction-sky span').count(), i + 1);
       assert((await page.screenshot({ clip })).equals(picture), `the video is untouched, ${i}`);
     }
+    const behind = await page.evaluate(() => (window as unknown as { __behind: number }).__behind);
     assert(behind > 0, 'some of them passed behind the video');
     assert.deepEqual(errors, []);
   });
