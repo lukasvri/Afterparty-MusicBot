@@ -29,6 +29,7 @@
     connection: 'idle',
     busy: false,
     retrying: false,
+    coasting: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -249,6 +250,12 @@
       </button><button class="button secondary" onclick={() => (waiting = undefined)}>
         Dismiss
       </button>
+    </div>{:else if view.coasting}<div class="error-message calm" role="status">
+      <span>
+        The room service is restarting. {room?.current && room.playing
+          ? `The ${remote ? 'music' : 'video'} continues; controls`
+          : 'Controls'} return shortly.
+      </span>
     </div>{:else if view.error}<div class="error-message" role="alert">
       <span>{view.error}</span>{#if room}<button
           class="button secondary"

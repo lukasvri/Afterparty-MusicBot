@@ -78,6 +78,8 @@ export const readRoomLead = (value: string | null) =>
 /** Resuming the same, already buffered video only needs the update to reach devices. */
 export const ROOM_RESUME_LEAD_MS = 750;
 export const ROOM_LEASE_MS = 5000;
+/** How long a room plays on by itself while Core is away. Nobody can change it meanwhile. */
+export const ROOM_COAST_MS = 120000;
 export const ROOM_QUEUE_LIMIT = 50;
 /** Pending guest requests reserve the same room capacity as queued tracks. */
 export function roomQueueCapacity(queueLength: number, pendingLength = 0): number {

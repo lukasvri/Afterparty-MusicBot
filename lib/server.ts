@@ -27,7 +27,7 @@ import {
   roomRecommendation,
   playableRoomQueue,
 } from "../services/core/src/room-radio.ts";
-import { CORE_PRESENCE_CAPABILITY, BRIDGE_RECONCILIATION_REQUIRED, validBridgeCheckpoint } from "../services/core/src/bridge-checkpoint.ts";
+import { CORE_OFFLINE, CORE_PRESENCE_CAPABILITY, BRIDGE_RECONCILIATION_REQUIRED, validBridgeCheckpoint } from "../services/core/src/bridge-checkpoint.ts";
 type Env = Cloudflare.Env & {
   YOUTUBE_API_KEY?: string;
   ADMIN_BRIDGE_KEY?: string;
@@ -37,6 +37,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -180,7 +181,8 @@ export async function api(operation: () => Promise<unknown>) {
           : 500;
     return Response.json(
       {
-        ...(status === 409 && remote.code === BRIDGE_RECONCILIATION_REQUIRED ? {code: remote.code} : {}),
+        ...((status === 409 && remote.code === BRIDGE_RECONCILIATION_REQUIRED) ||
+        (status === 503 && remote.code === CORE_OFFLINE) ? {code: remote.code} : {}),
         error:
           status !== 500 && error instanceof Error
             ? error.message
@@ -488,7 +490,12 @@ export async function publicRoom(
         operation: "import",
         ...value,
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
-      }).catch(() => fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.")),
+      // Shorter than the browser waits, so that it hears why it gets no answer.
+      }, {}, AbortSignal.timeout(8000)).catch((error: Error & { code?: string }) => {
+        if (error.code === CORE_OFFLINE)
+          throw new ApiError(503, "The room service is not responding. Trying again…", CORE_OFFLINE);
+        return fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.");
+      }),
       countViewers(),
     ]);
     return {

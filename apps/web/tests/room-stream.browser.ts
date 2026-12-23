@@ -30,7 +30,9 @@ async function liveFixture() {
     updatedAt = Date.now();
   let position = 12;
   let current = track('stream00001', 'Before the stream');
-  let readFailure = 0;
+  let readFailure = 0,
+    coreAway = false,
+    syncEpoch = 'synthetic-browser-epoch';
   let holdReads = false,
     broadcast = true,
     acceptStreams = true,
@@ -62,7 +64,7 @@ async function liveFixture() {
     isPublic: false,
     expiresAt: Date.now() + 3600000,
     syncSource: 'live',
-    syncEpoch: 'synthetic-browser-epoch',
+    syncEpoch,
     syncValidForMs: 5000,
     playbackKey: `synthetic-playback-${current.id}`,
   });
@@ -85,6 +87,7 @@ async function liveFixture() {
     try {
       if (url.pathname === '/api/realtime/clock') {
         clockReads++;
+        if (coreAway) return json(response, { error: 'Synthetic clock outage' }, 502);
         return json(response, { serverTime: Date.now() });
       }
       if (url.pathname === '/api/realtime/stream') {
@@ -105,6 +108,8 @@ async function liveFixture() {
         assert.equal(request.headers['x-afterparty-visitor'], visitor);
         const authenticated = request.headers.authorization === `Bearer ${token}`;
         if (request.method === 'GET') {
+          if (coreAway)
+            return json(response, { error: 'Synthetic outage', code: 'CORE_OFFLINE' }, 503);
           if (readFailure)
             return json(response, { error: 'Synthetic temporary status outage' }, readFailure);
           if (holdReads) {
@@ -194,6 +199,23 @@ async function liveFixture() {
     },
     failReads(status: number) {
       readFailure = status;
+    },
+    /** Core stops: its streams end, and the website says that nobody is there. */
+    stopCore() {
+      coreAway = true;
+      broadcast = false;
+      acceptStreams = false;
+      for (const response of streams) response.end();
+    },
+    /** Core reads the same saved room again, in a process of its own. */
+    startCore() {
+      coreAway = false;
+      broadcast = true;
+      acceptStreams = true;
+      syncEpoch = 'synthetic-browser-epoch-after-restart';
+    },
+    get position() {
+      return snapshot(false).position;
     },
     correlate() {
       correlate = true;
@@ -763,6 +785,91 @@ test(
     }
   },
 );
+
+for (const [name, width, height] of [
+  ['a low window', 1280, 720],
+  ['a phone', 390, 844],
+] as const)
+  test(
+    `a restart of Core never touches the video on ${name}, and controls come back`,
+    { timeout: 90000 },
+    async () => {
+      const fixture = await liveFixture();
+      const browser = await chromium.launch({
+        headless: true,
+        executablePath: process.env.CHROMIUM_PATH,
+        args: ['--no-sandbox'],
+      });
+      try {
+        fixture.advance('stream00005', 'Continuous through a restart', true);
+        const { page, errors } = await prepare(
+          await browser.newContext({ viewport: { width, height } }),
+          true,
+          fixture.origin,
+        );
+        await played(page, 'stream00005');
+        await waitFor(() => fixture.streams === 1 && fixture.clockReads >= 5, 'clock calibrated');
+        await page.waitForTimeout(4000);
+        await page.evaluate(() => {
+          (window as unknown as { __streamAudioCalls: string[] }).__streamAudioCalls.length = 0;
+        });
+        const touched = () =>
+          page.evaluate(
+            () => (window as unknown as { __streamAudioCalls: string[] }).__streamAudioCalls,
+          );
+        const lag = async () =>
+          Math.abs(
+            (await page.evaluate(
+              () =>
+                (window as unknown as { __streamPlayer: { position: number } }).__streamPlayer
+                  .position,
+            )) - fixture.position,
+          );
+        const next = page.getByRole('button', { name: 'Next track', exact: true });
+        assert.equal(await next.isEnabled(), true);
+        fixture.stopCore();
+        const calm = page.getByRole('status').filter({ hasText: 'The room service is restarting' });
+        await calm.waitFor();
+        assert.match(
+          (await calm.innerText()).replace(/\s+/g, ' '),
+          /The video continues; controls return shortly\./,
+        );
+        assert.equal(await page.getByRole('alert').count(), 0, 'nothing to worry about');
+        const video = (await page.locator('.audio-stage iframe').boundingBox())!,
+          line = (await calm.boundingBox())!;
+        assert(line.y >= video.y + video.height, 'nothing lies on a video that is playing');
+        // Longer than any lease the room had.
+        await page.waitForTimeout(8000);
+        assert.equal(await next.isDisabled(), true);
+        assert.deepEqual(await touched(), []);
+        assert((await lag()) < 0.35, 'the video keeps the shared time by itself');
+        if (process.env.SHOTS)
+          await page.screenshot({ path: join(process.env.SHOTS, `core-away-${width}.png`) });
+        fixture.startCore();
+        await page.waitForFunction(() => !document.querySelector('.error-message'));
+        await page.waitForFunction(
+          () => !document.querySelector<HTMLButtonElement>('.next-track')?.disabled,
+        );
+        // The stream opens again, measures its clock anew and takes over.
+        await waitFor(() => fixture.streams === 1, 'the stream is open again');
+        await page.waitForTimeout(3000);
+        assert.deepEqual(await touched(), []);
+        assert((await lag()) < 0.35);
+        // The new process is followed like the old one.
+        fixture.advance('stream00005', 'Continuous through a restart', false, fixture.position);
+        await page.waitForFunction(
+          () =>
+            (window as unknown as { __streamPlayer: { state: number } }).__streamPlayer.state === 2,
+        );
+        assert.equal(fixture.writes.length, 0);
+        assert.deepEqual(errors, []);
+        assert.deepEqual(fixture.errors, []);
+      } finally {
+        await browser.close();
+        await fixture.close();
+      }
+    },
+  );
 
 test(
   'a temporary status outage keeps the live video and recovers controls without rejoin',

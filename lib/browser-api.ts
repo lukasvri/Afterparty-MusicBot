@@ -14,7 +14,7 @@ export async function request<T>(
     ...options,
     signal: options.signal ?? AbortSignal.timeout(12000),
   });
-  let data: T & { error?: string };
+  let data: T & { error?: string; code?: unknown };
   try {
     data = await response.json();
   } catch {
@@ -22,6 +22,6 @@ export async function request<T>(
       response.ok ? {} : { status: response.status });
   }
   if (!response.ok)
-    throw Object.assign(new Error(data.error ?? "Tjenesten svarer ikke. Prøv igjen."), { status: response.status });
+    throw Object.assign(new Error(data.error ?? "Tjenesten svarer ikke. Prøv igjen."), { status: response.status, ...(typeof data.code === "string" ? { code: data.code } : {}) });
   return data;
 }

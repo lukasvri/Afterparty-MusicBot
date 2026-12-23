@@ -569,6 +569,7 @@ test('leave cancels reads, searches and polling, clears the view and preserves o
     connection: 'idle',
     busy: false,
     retrying: false,
+    coasting: false,
     error: '',
     searching: false,
     searchIncomplete: false,

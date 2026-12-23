@@ -29,6 +29,20 @@ second: every device tells the live stream how late its own player starts (`lead
 for the slowest one plus the time the news needs, between 0.6 and 1.5 seconds. One device without a measurement
 means the full time, and so does a device that lost its stream in the last 15 seconds. A song that ends between Core's half-second checks is followed by a timer.
 
+## When Core is away
+
+A room follows a live lease of five seconds, and an expired lease stops the video. There is one
+exception. When the website says that it could not reach Core (`CORE_OFFLINE`: no connection, no
+answer in time, or the tunnel's own 502, 504 or 520 to 530), nobody can change the room either,
+so there is nothing newer to miss. The video then goes on by the clock it already has, for at
+most two minutes in one outage. All room controls are off meanwhile, and a quiet line says that the
+room service is restarting. Core saves the position as wall time, so the room is at the same
+place when it returns: the page takes over the new `syncEpoch` without loading or seeking the video.
+
+Everything else stops the video as before: a refusal by Core itself, a rate limit (429), lost
+access, a device without network, and a device that slept. A paused room stays paused. A song
+that ends during the outage waits for Core.
+
 ## Reactions
 
 Reactions arrive on the live stream every listener already has, without a name. Only the first press asks for a

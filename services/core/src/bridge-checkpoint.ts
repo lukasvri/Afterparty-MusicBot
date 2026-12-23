@@ -15,6 +15,8 @@ export function validBridgeCheckpoint(value: Record<string, unknown>): boolean {
 export const CORE_PRESENCE_CAPABILITY = 'core-authority-v1';
 export const CORE_PRESENCE_DEADLINE_MS = 1500;
 export const BRIDGE_RECONCILIATION_REQUIRED = 'bridge_reconciliation_required';
+/** The website could not reach Core. Core's own refusals never carry this code. */
+export const CORE_OFFLINE = 'CORE_OFFLINE';
 export function validBridgeIntent(value: Record<string, unknown>): boolean {
   return (
     typeof value.epoch === 'string' &&

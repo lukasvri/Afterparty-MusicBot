@@ -81,7 +81,7 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { mutate: mutateHandler, hash, publicRoom, search: searchHandler, body } = await import("../lib/server.ts");
+const { api, mutate: mutateHandler, hash, publicRoom, search: searchHandler, body } = await import("../lib/server.ts");
 hooks.deregister();
 test("foreign-origin JSON is fully discarded and remains forbidden", async () => {
   const request = new Request("https://afterparty.test/api/rooms/TESTROOM", {
@@ -1400,6 +1400,47 @@ test('Worker forwards correlated native transport to Core with its own scoped ac
   }
 });
 
+test('only a Core that nobody reached lets a room play on by itself', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0, radio: false });
+    syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://synthetic-core.invalid';
+    syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+    let answer: () => Response | Promise<Response>;
+    t.mock.method(globalThis, 'fetch', async () => answer());
+    const read = async () => {
+      const response = await api(() => publicRoom(f.request, f.roomRow()));
+      return { status: response.status, ...((await response.json()) as { code?: string; error?: string }) };
+    };
+    const gateway = (status: number) => new Response('<html>Bad gateway</html>', { status });
+    for (const [name, value] of Object.entries<typeof answer>({
+      'no connection': () => Promise.reject(new TypeError('fetch failed')),
+      'no answer in time': () => Promise.reject(new DOMException('The operation timed out', 'TimeoutError')),
+      '502': () => gateway(502), '504': () => gateway(504), '530': () => gateway(530),
+      "the tunnel's own JSON": () => Response.json({ title: 'Error 1033', status: 530, error_code: 1033 }, { status: 530 }),
+    })) {
+      answer = value;
+      const { status, code } = await read();
+      assert.deepEqual([status, code], [503, 'CORE_OFFLINE'], name);
+    }
+    // Core answered, or somebody before it refused: then the room may well have changed.
+    for (const status of [400, 403, 404, 409, 429, 500, 502, 503, 504])
+      for (const body of [Response.json({ error: 'Synthetic refusal' }, { status }), ...([502, 504].includes(status) ? [] : [gateway(status)])]) {
+        answer = () => body;
+        const result = await read();
+        assert.equal(result.status, 503);
+        assert.equal(result.code, undefined, `${status} is not an outage`);
+      }
+    // The code belongs to reading the room alone. A command that got no answer stays uncertain.
+    answer = () => gateway(502);
+    const command = await api(() => mutateHandler(f.request, 'TESTROOM', { action: 'pause', version: 1 }));
+    assert.equal(((await command.json()) as { code?: string }).code, undefined);
+    delete syntheticEnv.ADMIN_BRIDGE_KEY;
+    assert.equal((await read()).code, undefined, 'a missing key is not an outage');
+  } finally {
+    delete syntheticEnv.GUTTA_CORE_PUBLIC_URL; delete syntheticEnv.ADMIN_BRIDGE_KEY; f.close();
+  }
+});
 test('a press reaches Core in one request, and a room Core does not know is handed over first', async (t) => {
   const f = fixture();
   try {
