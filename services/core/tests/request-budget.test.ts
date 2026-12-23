@@ -7,6 +7,7 @@ import { Engine } from '../src/engine.ts';
 import { Providers } from '../src/providers.ts';
 import { createServers } from '../src/server.ts';
 import { Store } from '../src/store.ts';
+import { LIVE_VISITOR_HEADER } from '../src/bridge-checkpoint.ts';
 import type { Sink } from '../src/audio.ts';
 
 const KEY = 'synthetic-key',
@@ -179,6 +180,41 @@ test('signed traffic has a higher bound, and live reads cannot use up commands',
   assert.deepEqual(await app.flood(6020, '/v1/clock', clock), { 200: 6000, 429: 20 });
   assert.equal(await app.readRoom(), 200);
   assert.equal(await app.ticket(), 200);
+});
+
+test('one visitor of the website cannot take the live connections of the others', async (t) => {
+  const app = await core(t);
+  const visitor = (digit: string) => ({ ...signed, [LIVE_VISITOR_HEADER]: digit.repeat(32) });
+  const mine = [];
+  for (let n = 0; n < 24; n++) mine.push(await app.stream(visitor('a')));
+  assert(mine.every(({ status }) => status === 200));
+  assert.equal((await app.stream(visitor('a'))).status, 503);
+  assert.equal((await app.stream(visitor('b'))).status, 200);
+  // A website that does not tell its visitors apart yet works as before.
+  for (let n = 0; n < 25; n++) assert.equal((await app.stream(signed)).status, 200);
+  // Without the signature the header proves nothing, so it neither helps nor harms anybody.
+  for (let n = 0; n < 25; n++) {
+    const stranger = await app.stream({ [LIVE_VISITOR_HEADER]: 'b'.repeat(32) });
+    assert.equal(stranger.status, 200);
+  }
+  assert.equal((await app.stream(visitor('b'))).status, 200);
+  mine[0].close();
+  for (let n = 0; n < 50; n++) {
+    const again = await app.stream(visitor('a'));
+    if (again.status === 200) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.fail('a closed stream must free the place of its visitor');
+});
+
+test('one visitor of the website cannot use up the live requests of the others', async (t) => {
+  const app = await core(t);
+  const clock = (digit: string) => ({
+    headers: { Origin: origin, ...signed, [LIVE_VISITOR_HEADER]: digit.repeat(32) },
+  });
+  assert.deepEqual(await app.flood(6100, '/v1/clock', clock('a')), { 200: 600, 429: 5500 });
+  assert.equal(await app.status('/v1/clock', clock('b')), 200);
+  assert.equal((await app.stream(signed)).status, 200);
 });
 
 test('half of the live connections are kept for signed streams', async (t) => {

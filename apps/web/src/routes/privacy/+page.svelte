@@ -35,8 +35,10 @@
     <li>
       <strong>Website security and preferences:</strong> session cookies, random visitor identifiers,
       hashes derived from IP addresses, request counters and operational errors support authentication,
-      viewer counts, rate limits and troubleshooting. Hosting providers process connection information
-      such as IP addresses and request metadata.
+      viewer counts, rate limits and troubleshooting. For live playback the website gives the audio engine
+      a keyed hash of your IP address, never the address itself, so that one visitor cannot take the connections
+      of all others. The audio engine keeps that hash only in memory. Hosting providers process connection
+      information such as IP addresses and request metadata.
     </li>
     <li>
       <strong>Device storage:</strong> your browser can retain language, volume, playback timing, display

@@ -17,6 +17,7 @@ import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
 import { QuizHttp } from './quiz-http.ts';
 import { counters } from './counters.ts';
+import { LIVE_VISITOR_HEADER, readLiveVisitor } from './bridge-checkpoint.ts';
 import { verifyTicket } from './tickets.ts';
 import {
   LIVE_SNAPSHOT_INTERVAL_MS,
@@ -31,6 +32,9 @@ const SIGNED_REQUESTS = 6000,
 /** Live connections in all, and how many of them may come without the website's signature. */
 const STREAMS = 128,
   UNSIGNED_STREAMS = 64;
+/** For one visitor of the website: several friends on one network, but not everything. */
+const VISITOR_STREAMS = 24,
+  VISITOR_REQUESTS = 600;
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(
     createHash('sha256').update(a).digest(),
@@ -133,6 +137,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
   const eventClients = new Set<ServerResponse>();
   const eventGuilds = new Map<ServerResponse, string>();
   const unsignedStreams = new Set<ServerResponse>();
+  /** Open streams for each visitor. Only the website's keyed hash is known here. */
+  const visitorStreams = new Map<string, number>();
   const limit = (key: string, max: number, window = 60000) => {
     const now = Date.now();
     if (rate.size > 2000) for (const [k, v] of rate) if (v.until < now) rate.delete(k);
@@ -148,6 +154,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
   const authenticate = (request: IncomingMessage) => {
     if (!signed(request)) throw new UserError('Access denied.', 403);
   };
+  const liveVisitor = (request: IncomingMessage) =>
+    signed(request) ? readLiveVisitor(request.headers[LIVE_VISITOR_HEADER]) : null;
   /**
    * Everybody behind the proxy shares one address, and its forwarding headers prove nothing.
    * So each kind of caller has an own allowance, and none can use up that of another.
@@ -155,6 +163,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
   const charge = (request: IncomingMessage, path: string) => {
     const live = path === '/events' || path === '/v1/clock';
     if (signed(request)) {
+      const visitor = live && liveVisitor(request);
+      if (visitor) limit('visitor:' + visitor, VISITOR_REQUESTS);
       limit(live ? 'signed-live' : 'signed', SIGNED_REQUESTS);
       return;
     }
@@ -308,10 +318,13 @@ export async function createServers(engine: Engine, commands: Commands, options:
           json(response, 200, { serverTime: Date.now() });
           return;
         }
-        const unsigned = !signed(request);
+        const unsigned = !signed(request),
+          visitor = liveVisitor(request),
+          held = (visitor && visitorStreams.get(visitor)) || 0;
         if (
           eventClients.size + roomClients.size + socialClients.size >= STREAMS ||
-          (unsigned && unsignedStreams.size >= UNSIGNED_STREAMS)
+          (unsigned && unsignedStreams.size >= UNSIGNED_STREAMS) ||
+          held >= VISITOR_STREAMS
         )
           throw new UserError('Too many connections.', 503);
         const code = url.searchParams.get('room');
@@ -328,6 +341,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
         });
         response.flushHeaders();
         if (unsigned) unsignedStreams.add(response);
+        if (visitor) visitorStreams.set(visitor, held + 1);
         if (code) {
           roomClients.set(response, code);
           roomLeads.set(response, readRoomLead(url.searchParams.get('lead')));
@@ -338,6 +352,11 @@ export async function createServers(engine: Engine, commands: Commands, options:
         response.write('data: ' + JSON.stringify(initial) + '\n\n');
         response.once('close', () => {
           unsignedStreams.delete(response);
+          if (visitor) {
+            const left = visitorStreams.get(visitor)! - 1;
+            if (left) visitorStreams.set(visitor, left);
+            else visitorStreams.delete(visitor);
+          }
           eventClients.delete(response);
           eventGuilds.delete(response);
           if (code) {
