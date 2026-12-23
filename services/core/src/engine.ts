@@ -45,6 +45,10 @@ export function positionFromSegments(segments: Segment[], duration: number) {
 /** A game that plays in the voice channel instead of the music. */
 type Guest = { stop(): void };
 type Recovery = { track: Track; position: number; paused: boolean };
+/** How the interrupted song was heard. Records from before 3.0 have none of this. */
+type Sound = { volume: number; loop: boolean; loopQueue: boolean };
+const validVolume = (level: unknown): level is number =>
+  Number.isFinite(level) && Number(level) >= 0 && Number(level) <= 100;
 /** The same song again. A start position counts once, so this begins at the beginning. */
 export function playAgain(track: Track): Track {
   const again = { ...track, entryId: randomUUID() };
@@ -139,8 +143,14 @@ export class Engine extends EventEmitter {
     this.queue = store.get<Track[]>('queue', []);
     this.radioSeed = store.get<Track | null>('radio-seed', null);
     store.onSaveFailed = () => this.diagnostics.note('save-failed');
-    const recovery = store.get<Recovery | null>('recovery', null);
-    if (recovery?.track) this.requeue(recovery);
+    const recovery = store.get<(Recovery & Partial<Sound>) | null>('recovery', null);
+    if (recovery?.track) {
+      this.requeue(recovery);
+      // The same song goes on, so it must not come back louder than it was.
+      if (validVolume(recovery.volume)) this.volume = recovery.volume;
+      this.loop = recovery.loop === true;
+      this.loopQueue = recovery.loopQueue === true;
+    }
     sink.onUnderrun = (durationMs) => this.diagnostics.note('voice-underrun', durationMs);
     sink.onIdle = (id) => {
       if (id === this.runId) {
@@ -331,7 +341,14 @@ export class Engine extends EventEmitter {
     );
   }
   private saveRecovery(recovery: Recovery | null) {
-    this.store.trySave(() => this.store.set('recovery', recovery));
+    const { volume, loop, loopQueue } = this,
+      sound: Sound = { volume, loop, loopQueue };
+    this.store.trySave(() => this.store.set('recovery', recovery && { ...recovery, ...sound }));
+  }
+  /** A new volume or repeat, also for a song that is paused or held for a voice channel. */
+  saveSound() {
+    const recovery = this.store.get<Recovery | null>('recovery', null);
+    if (recovery?.track) this.saveRecovery(recovery);
   }
   private playbackClock(duration?: number) {
     // Extraction can take seconds after a seek. Its intended offset is already
@@ -1256,9 +1273,9 @@ export class Engine extends EventEmitter {
     this.changed();
   }
   setVolume(level: number) {
-    if (!Number.isFinite(level) || level < 0 || level > 100)
-      throw new UserError('Volume must be between 0 and 100.');
+    if (!validVolume(level)) throw new UserError('Volume must be between 0 and 100.');
     this.volume = level;
+    this.saveSound();
     this.changed();
   }
   close() {

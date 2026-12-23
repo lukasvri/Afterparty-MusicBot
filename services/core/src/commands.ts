@@ -342,11 +342,13 @@ export class Commands {
       case 'loop-sang':
       case 'loop':
         e.loop = typeof input.value === 'boolean' ? input.value : !e.loop;
+        e.saveSound();
         e.mixer?.invalidateNext();
         e.changed();
         break;
       case 'loop-queue':
         e.loopQueue = typeof input.value === 'boolean' ? input.value : !e.loopQueue;
+        e.saveSound();
         e.changed();
         break;
       case 'sleep-timer':
