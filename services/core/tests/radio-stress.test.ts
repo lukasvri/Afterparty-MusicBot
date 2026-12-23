@@ -339,7 +339,8 @@ test('24 guild-scoped radio rounds survive corrupted caches, partial errors, ski
     assert.equal(guilds[0].seen.size, 12);
     assert.equal(guilds[1].seen.size, 12);
     assert.equal(diagnostics.filter((value) => value.failedSearches === 1).length, 8);
-    assert.equal(diagnostics.filter((value) => value.stages.catalog === 'failed').length, 6);
+    // The catalog fails in rounds 0, 5 and 10. In round 10 the list that expired is used instead.
+    assert.equal(diagnostics.filter((value) => value.stages.catalog === 'failed').length, 4);
     assert.equal(diagnostics.filter((value) => value.musicVideo === 'failed').length, 6);
     assert(
       diagnostics.filter((value) => value.rejected['catalog-match'] > 0).length >= 12,

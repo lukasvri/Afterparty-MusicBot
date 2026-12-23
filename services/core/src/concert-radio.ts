@@ -136,7 +136,8 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
     for (const id of found ? ids : []) {
       const track = found!.find((item) => item.id === id);
       if (!track || !playable(track)) {
-        input.barren?.add('set:' + id);
+        // No answer at all is more likely a slow source than four lost sets.
+        if (found!.length || id === ids[0]) input.barren?.add('set:' + id);
         continue;
       }
       const next = await checked(track);
