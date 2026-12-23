@@ -4,6 +4,16 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
+## v3.0.0-alpha.9: A calmer room that glows with the video
+
+2026-12-23
+
+- The room has one calm design. The video stands in a light in its own colours, which follows the song and fades out softly to the edge of the window.
+- Queue, Search, Library and Room are the same four tabs on every screen. The room's settings are gathered in clear groups, and each tab keeps its place.
+- Reactions stand under the video and fly around and behind it. YouTube allows nothing in front of its player.
+- 1440p and 4K stay when you choose them. 4K needs a fast connection.
+- Our buttons no longer cover the settings of the YouTube player in theater mode. This remains a preview release.
+
 ## v3.0.0-alpha.8: Phone, TV and Discord for a whole evening
 
 2026-12-23
