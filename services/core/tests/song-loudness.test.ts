@@ -265,6 +265,43 @@ test('after a failure the song plays as it is, and a source that refuses is left
   loudness.keep();
 });
 
+test('a full disk does not end the line, and the song still gets its level', async (t) => {
+  const { line, asked } = lineFixture(),
+    { store, loudness } = server(t, line);
+  t.mock.method(console, 'warn', () => {});
+  store.db.exec('PRAGMA query_only=ON');
+  for (const id of ['a', 'b']) {
+    const level = loudness.level(track(id, 10), source)!;
+    await until(() => asked.length);
+    asked.shift()!.answer(heard(-8));
+    await until(() => level.settled);
+    near(20 * Math.log10(level.next()[0]), -6, 1e-9);
+  }
+  assert.equal(store.savingFails, true);
+  assert(loudness.level(track('a', 10), undefined)!.settled, 'remembered until a restart');
+});
+
+test('a fault in one server does not end the line for the others', async (t) => {
+  const { line, asked } = lineFixture(),
+    broken = server(t, line),
+    other = server(t, line),
+    warned = t.mock.method(console, 'warn', () => {});
+  broken.store.trySave = () => {
+    throw new Error('synthetic fault');
+  };
+  const first = broken.loudness.level(track('a', 10), source)!,
+    second = other.loudness.level(track('b', 10), source)!;
+  for (const level of [first, second]) {
+    await until(() => asked.length);
+    asked.shift()!.answer(heard(-8));
+    await until(() => level.settled);
+  }
+  assert.deepEqual(
+    warned.mock.calls.map((call) => call.arguments),
+    [['The loudness of a song could not be used.']],
+  );
+});
+
 test('live streams and songs of unknown length are never scanned', (t) => {
   const { line, asked } = lineFixture(),
     { loudness } = server(t, line);
