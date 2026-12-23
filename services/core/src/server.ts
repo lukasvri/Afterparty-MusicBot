@@ -122,10 +122,37 @@ export async function createServers(engine: Engine, commands: Commands, options:
         );
   const devices = (code: string) =>
     [...roomClients.values()].filter((value) => value === code).length;
-  rooms.devices = devices;
+  /** Who the website lately spoke for, newest last. Each is in one room. */
+  const participants = new Map<string, { code: string; at: number }>();
+  const hearParticipant = (hash: unknown, code: string) => {
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return;
+    const now = Date.now();
+    participants.delete(hash);
+    participants.set(hash, { code, at: now });
+    for (const [id, { at }] of participants) {
+      if (now - at < LOST_STREAM_MS) break;
+      participants.delete(id);
+    }
+  };
+  /**
+   * A device without a stream, such as one that reconnects, still reads the room every few seconds.
+   * One with both must not count twice, so the larger number holds. It can only ask for more votes.
+   */
+  const present = (code: string, streams = devices(code)) => {
+    const since = Date.now() - LOST_STREAM_MS;
+    return Math.max(
+      streams,
+      [...participants.values()].filter((heard) => heard.code === code && heard.at > since).length,
+    );
+  };
+  rooms.devices = present;
   const roomState = (code: string, joining = false) => {
     const viewers = devices(code) + (joining ? 1 : 0);
-    return { ...rooms.snapshot(code), viewers, skipVotesNeeded: skipVotesNeeded(viewers) };
+    return {
+      ...rooms.snapshot(code),
+      viewers,
+      skipVotesNeeded: skipVotesNeeded(present(code, viewers)),
+    };
   };
   /** Everybody already has a live stream open, so a reaction arrives there. It names nobody. */
   const shareReaction = (key: string, reaction: LiveReaction) => {
@@ -701,7 +728,10 @@ export async function createServers(engine: Engine, commands: Commands, options:
         const input = await body(request, 1048576),
           code = String(input.code ?? '');
         // Every request comes from somebody with the room open, except the admin list.
-        if (input.operation !== 'close' && input.watching !== false) rooms.touch(code);
+        if (input.operation !== 'close' && input.watching !== false) {
+          rooms.touch(code);
+          hearParticipant(input.participantHash, code);
+        }
         if (input.operation === 'import') {
           json(response, 200, { room: rooms.import(input) });
           return;

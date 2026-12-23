@@ -387,3 +387,59 @@ test('Core counts the devices itself, a TV and a phone used as a remote included
   state = await vote('c', state.version);
   assert.equal(state.current?.id, 'second00001');
 });
+
+test('somebody without a live stream counts, so one press cannot outvote the other', async (t) => {
+  let ahead = 0;
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + ahead);
+  const { room, device } = await core(t);
+  const [host, guest] = ['a', 'b'].map((id) => id.repeat(64));
+  /** What the website sends for every device about every five seconds. */
+  const read = (participantHash?: string, watching = true) =>
+    room({
+      operation: 'import',
+      name: 'Room',
+      owner_hash: 'c'.repeat(64),
+      state: {
+        current: song('current0001'),
+        queue: [song('second00001'), song('third000001')],
+        playing: true,
+        position: 5,
+        radio: false,
+      },
+      version: 1,
+      updated_at: Date.now(),
+      expires_at: Date.now() + 600000,
+      watching,
+      participantHash,
+    });
+  const vote = async (participantHash: string) =>
+    room({
+      operation: 'mutate',
+      action: 'skip-vote',
+      version: (await room({ operation: 'read' })).version,
+      actorHash: 'guest',
+      participantHash,
+    });
+  await read(host);
+  const tv = await device();
+  assert.equal((await read(host)).skipVotesNeeded, 1, 'the same device is not counted twice');
+  await read(guest, false);
+  assert.equal((await read()).skipVotesNeeded, 1, 'the admin list is nobody in the room');
+  assert.equal((await read(guest)).skipVotesNeeded, 2);
+  let state = await vote(guest);
+  assert.equal(state.skipVotes, 1);
+  assert.equal(state.current?.id, 'current0001');
+  state = await vote(host);
+  assert.equal(state.current?.id, 'second00001');
+
+  // The other way round: the host's stream is gone for a moment.
+  await tv.leave();
+  await device();
+  state = await vote(guest);
+  assert.equal(state.current?.id, 'second00001');
+  ahead = 16000;
+  assert.equal((await read(guest)).skipVotesNeeded, 1, 'who has left does not count for long');
+  state = await vote(guest);
+  assert.equal(state.current?.id, 'third000001');
+});

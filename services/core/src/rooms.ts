@@ -54,7 +54,7 @@ export class Rooms extends EventEmitter {
   radioCatalog: () => RadioCatalog = () => ({});
   /** How long a new video has to wait for the devices in this room. */
   startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
-  /** How many devices have this room's live stream open, when somebody counts them. */
+  /** How many devices are in this room, when somebody counts them. */
   devices: (code: string) => number | undefined = () => undefined;
   /** When somebody was last known to be here. Without an entry: when Core started. */
   private seen = new Map<string, number>();

@@ -414,6 +414,9 @@ export async function row(code: string) {
     fail(404, "Rommet er avsluttet eller har gått ut. Lag et nytt rom.");
   return value;
 }
+/** One visitor in one room, for Core's votes and counts. Core never gets the visitor itself. */
+const participant = async (code: string, actor: string | null) =>
+  actor && /^[a-f0-9-]{32,40}$/.test(actor) ? await hash(code + ":" + actor) : "";
 export async function publicRoom(
   request: Request,
   value: Row,
@@ -487,6 +490,7 @@ export async function publicRoom(
       .first<{ n: number }>();
   };
   if (!discord && coreUrl()) {
+    const participantHash = heartbeat ? await participant(value.code, actor) : "";
     const [data, viewers] = await Promise.all([
       coreRequest<{ room: Room }>("/v1/rooms", "POST", {
         operation: "import",
@@ -494,6 +498,7 @@ export async function publicRoom(
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
         // The admin list looks at every room without being in any of them.
         watching: heartbeat,
+        participantHash,
       // Shorter than the lease of a playing video, so that the browser hears why before it stops.
       }, {}, AbortSignal.timeout(ROOM_ANSWER_MS)).catch((error: Error & { code?: string }) => {
         if (error.code === CORE_OFFLINE)
@@ -641,10 +646,7 @@ export async function mutate(
   const action = String(input.action);
   const engineOwner = state.engineOwnerHash ?? value.owner_hash;
   const actor = visitorIdentity(request.headers);
-  const participantHash =
-    actor && /^[a-f0-9-]{32,40}$/.test(actor)
-      ? await hash(code + ":" + actor)
-      : "";
+  const participantHash = await participant(code, actor);
   if (
     ["invite", "transfer-invite", "revoke-hosts", "claim-host"].includes(action)
   ) {
