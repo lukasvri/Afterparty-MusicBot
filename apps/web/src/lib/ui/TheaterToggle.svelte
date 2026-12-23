@@ -61,7 +61,7 @@
   .expanded {
     position: fixed;
     z-index: 102;
-    top: max(16px, env(safe-area-inset-top));
+    top: calc(8px + env(safe-area-inset-top));
     right: max(16px, env(safe-area-inset-right));
     background: #101216ee;
     color: white;

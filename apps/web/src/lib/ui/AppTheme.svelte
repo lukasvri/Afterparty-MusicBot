@@ -312,6 +312,15 @@
     .theater-mode .concert-art img {
       object-fit: contain;
     }
+    /* YouTube has buttons in every corner of the video, so the way out gets a row of its own. */
+    body .theater-mode .audio-stage:not(.fullscreen) > .player-mount,
+    body .audio-stage.exit-row > .player-mount {
+      --exit-row: calc(
+        max(var(--control-height), 5.6 * var(--u, 0px)) + 16px + env(safe-area-inset-top)
+      );
+      top: var(--exit-row);
+      height: calc(100% - var(--exit-row));
+    }
     .context-bar {
       background: var(--surface);
       border: 1px solid var(--line);

@@ -257,6 +257,15 @@ async function fixture(
             calls.push({ action: 'construct' });
             (window as unknown as { __playerState: () => number }).__playerState = () => this.state;
             (window as unknown as { __playerRate: () => number }).__playerRate = () => this.rate;
+            // Only a test that says how much is loaded has a player that tells.
+            (window as unknown as { __loadAhead: (seconds: number) => void }).__loadAhead = (
+              seconds,
+            ) => {
+              Object.assign(this, {
+                getVideoLoadedFraction: () =>
+                  seconds > 0 ? (this.position + seconds) / 240 : Number.NaN,
+              });
+            };
             (window as unknown as { __slip: (seconds: number) => void }).__slip = (seconds) => {
               this.position += seconds;
             };
@@ -2283,6 +2292,51 @@ for (const [width, height] of [
     },
   );
 
+test('a heavy picture that falls behind loads first and then jumps once', async (t) => {
+  const f = await fixture(t, 1440, { initial: true, movingClock: true });
+  try {
+    const { page } = f;
+    await videoReady(page);
+    await page.waitForFunction(() =>
+      (window as unknown as { __audioCalls: { action: string }[] }).__audioCalls.some(
+        (call) => call.action === 'load',
+      ),
+    );
+    // The start has settled, and nothing is being measured any more.
+    await page.waitForTimeout(4000);
+    const seeks = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __audioCalls: { action: string }[] }).__audioCalls.filter(
+            (call) => call.action === 'seek',
+          ).length,
+      );
+    const load = (seconds: number) =>
+      page.evaluate(
+        (seconds) =>
+          (window as unknown as { __loadAhead: (seconds: number) => void }).__loadAhead(seconds),
+        seconds,
+      );
+    const before = await seeks();
+    await load(2);
+    await page.evaluate(() =>
+      (window as unknown as { __slip: (seconds: number) => void }).__slip(-4),
+    );
+    await page.getByText('A little behind while the video loads', { exact: true }).waitFor();
+    // YouTube answers NaN once nothing is loaded, which is no leave to jump.
+    await load(0);
+    await page.waitForTimeout(2500);
+    assert.equal(await seeks(), before, 'a jump would throw away what was loaded');
+    await load(9);
+    await page.getByText('Following the shared clock', { exact: true }).waitFor();
+    assert.equal(await seeks(), before + 1);
+    assert.deepEqual(f.writes, [], 'one slow device never moves the room');
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
+
 test('music tabs restore their own scroll position with a single workspace scrollbar', async (t) => {
   const f = await fixture(t, 1440, { initial: true });
   try {
@@ -2349,6 +2403,11 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
           exitBox.y >= 0 &&
           exitBox.x + exitBox.width <= width &&
           exitBox.y + exitBox.height <= height,
+      );
+      const video = await page.locator('.audio-stage iframe').boundingBox();
+      assert(
+        video && exitBox && exitBox.y + exitBox.height <= video.y && video.height >= height - 80,
+        'the way out stands above the video, where YouTube has its own buttons',
       );
       assert.equal(
         await page.evaluate(() => getComputedStyle(document.documentElement).overflow),

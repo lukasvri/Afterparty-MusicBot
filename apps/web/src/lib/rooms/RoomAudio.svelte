@@ -14,6 +14,7 @@
     DEFAULT_SYNC_MODE,
     readSyncMode,
     readSyncOffset,
+    createCatchUp,
     createPlaybackCorrection,
     createSilentNudge,
     MAX_NUDGE_SECONDS,
@@ -74,6 +75,20 @@
   let exitButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let fullscreenFallback = $state(false);
+  /** The row with the way out stands above the video, never on it, and leaves after a while. */
+  let exitRow = $state(false);
+  let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  function showExitRow() {
+    exitRow = true;
+    clearTimeout(exitTimer);
+    exitTimer = setTimeout(() => (exitRow = false), 6000);
+  }
+  $effect(() => {
+    // Without the browser's own full screen there may be no Escape key, so the row stays.
+    if (!fullscreen || fullscreenFallback) return;
+    showExitRow();
+    return () => clearTimeout(exitTimer);
+  });
   let diagnostics = $state<ReturnType<typeof playerDiagnostics> | null>(null);
   let bufferingAt: number | null = null;
   function saveAudio() {
@@ -157,8 +172,23 @@
       fullscreen =
         fullscreenFallback || active === stage || Boolean(active && stage.contains(active));
     };
+    let waking = '';
+    const released = (event: KeyboardEvent) => {
+      if (waking && waking === event.key) event.preventDefault();
+      waking = '';
+    };
     const keyboard = (event: KeyboardEvent) => {
       if (!stage?.getClientRects().length) return;
+      if (fullscreen && !fullscreenFallback) {
+        const hidden = !exitRow;
+        showExitRow();
+        // The press that brings the button back must not press it unseen, held down or let go.
+        if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
+          waking = event.key;
+          event.preventDefault();
+          return;
+        }
+      }
       const target = event.target;
       if (
         event.defaultPrevented ||
@@ -190,11 +220,13 @@
     document.addEventListener('fullscreenchange', changed);
     document.addEventListener('webkitfullscreenchange', changed);
     window.addEventListener('keydown', keyboard);
+    window.addEventListener('keyup', released);
     return () => {
       subscriptions.forEach((unsubscribe) => unsubscribe());
       document.removeEventListener('fullscreenchange', changed);
       document.removeEventListener('webkitfullscreenchange', changed);
       window.removeEventListener('keydown', keyboard);
+      window.removeEventListener('keyup', released);
       window.removeEventListener('popstate', back);
     };
   });
@@ -373,6 +405,9 @@
       if (syncMode !== 'precise' || document.hidden) return;
       if (Math.abs(rest) > MAX_TRIM_SECONDS) {
         if (mine.tries >= 2 || !mine.kind || Math.abs(rest) > 5) return;
+        const buffered = bufferedAhead();
+        if (catchUp.holds(-rest, buffered, performance.now())) return;
+        catchUp.jumped(-rest, buffered);
         seekInTime(mine.tries + 1);
         notePlayerEvent('correction');
         correctedAt = performance.now();
@@ -397,6 +432,27 @@
   }
   const native = createPlayerIntent();
   const correction = createPlaybackCorrection();
+  const catchUp = createCatchUp();
+  /** The video runs late, and loads before it jumps. */
+  let late = $state(false);
+  /** How many seconds behind the room can be made up without leaving what is loaded.
+   * A jump aims past the shared position by the time this device needs to land. */
+  function bufferedAhead() {
+    if (!player || !room.current) return Number.NaN;
+    const loaded = player.getVideoLoadedFraction?.();
+    if (loaded === undefined) return Number.NaN;
+    // YouTube answers NaN when the video has run out of what was loaded.
+    const beyond = Number.isFinite(loaded)
+      ? loaded * room.current.duration - player.getCurrentTime()
+      : 0;
+    return beyond - lead.seconds(lead.seekKind(ahead()));
+  }
+  function forgetLag() {
+    correction.forget();
+    silentNudge.forget();
+    catchUp.forget();
+    late = false;
+  }
   const silentNudge = createSilentNudge();
   let nudge: {
     rate: number;
@@ -635,8 +691,7 @@
     followed = room;
     if (changed) forgetLanding();
     if (moved) {
-      correction.forget();
-      silentNudge.forget();
+      forgetLag();
       force = true;
     }
     // Even an in-flight optimistic scrub must stop when the live lease expires
@@ -732,8 +787,7 @@
       nativePending = null;
       if (confirmedSeek) {
         land(null);
-        correction.forget();
-        silentNudge.forget();
+        forgetLag();
         correctedAt = performance.now();
         settleUntil = correctedAt + syncRecoveryMs(syncMode);
         force = false;
@@ -753,13 +807,16 @@
       }
     }
     const audible = playing && !localPaused;
+    if (!audible) {
+      late = false;
+      catchUp.stalled();
+    }
     const playerState = player.getPlayerState();
     // A cued video needs one start command with the current position. Playing
     // and then seeking while YouTube opens the source can stall the start.
     const startFromCue = audible && !lastPlaying && (playerState === 5 || playerState === -1);
     if (loaded !== key || startFromCue) {
-      correction.forget();
-      silentNudge.forget();
+      forgetLag();
       correctedAt = -Infinity;
       const replaced = loadedSource !== source;
       loaded = key;
@@ -835,6 +892,13 @@
       (moved || canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force));
     if (correctable && audible) correction.observe(-ahead(), now, syncMode);
     if (!correctable || !audible || room.current.live) correction.reset();
+    if (force) {
+      catchUp.forget();
+      late = false;
+    } else if (correctable && audible && !room.current.live) {
+      late = catchUp.holds(-ahead(), bufferedAhead(), now, syncMode === 'stable' ? 1.5 : 0.35);
+      if (late) correction.reset();
+    }
     // Only an unheard video may change speed. A hidden tab cannot time its end.
     const silent =
       audible &&
@@ -864,6 +928,7 @@
     if (
       !room.current.live &&
       correctable &&
+      !(audible && late) &&
       (audible
         ? correction.shouldCorrect(
             localPosition,
@@ -887,8 +952,10 @@
       if (!audible && player.getPlayerState() !== 2) {
         command('cue', localPosition);
         player.cueVideoById({ videoId: room.current.id, startSeconds: localPosition });
-      } else if (audible) seekInTime();
-      else {
+      } else if (audible) {
+        if (!force) catchUp.jumped(-ahead(), bufferedAhead());
+        seekInTime();
+      } else {
         command('seek', localPosition);
         player.seekTo(localPosition, true);
       }
@@ -998,6 +1065,7 @@
             else if (landing) measureLanding();
             if (event.data === 3 && bufferingAt === null) {
               bufferingAt = performance.now();
+              catchUp.stalled();
               notePlayerEvent('buffer-start');
             } else if (event.data !== 3 && bufferingAt !== null) {
               notePlayerEvent('buffer-end', performance.now() - bufferingAt);
@@ -1074,8 +1142,7 @@
     nativePending = null;
     queuedNative = [];
     native.reset('');
-    correction.forget();
-    silentNudge.forget();
+    forgetLag();
     correctedAt = -Infinity;
     settleUntil = 0;
     landing = null;
@@ -1138,7 +1205,15 @@
 
 <div class="player-area">
   <div
-    class={['audio-stage', { enabled, fullscreen, 'fullscreen-fallback': fullscreenFallback }]}
+    class={[
+      'audio-stage',
+      {
+        enabled,
+        fullscreen,
+        'fullscreen-fallback': fullscreenFallback,
+        'exit-row': fullscreen && (exitRow || fullscreenFallback),
+      },
+    ]}
     bind:this={stage}
   >
     {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
@@ -1223,7 +1298,9 @@
             : localPaused
               ? 'Paused on this device'
               : playing
-                ? 'Following the shared clock'
+                ? late
+                  ? 'A little behind while the video loads'
+                  : 'Following the shared clock'
                 : room.playing
                   ? 'Waiting for the shared clock'
                   : 'Shared playback is paused'}
@@ -1247,8 +1324,9 @@
         <h3>Video &amp; sound</h3>
         <p>Use YouTube’s controls for playback, volume, quality, captions and fullscreen.</p>
         <p class="setting-hint">
-          YouTube manages video quality automatically. Auto can use up to 4K when the recording,
-          device and connection support it. Choose Quality in the video’s settings to change it.
+          YouTube chooses the quality by itself. To choose it yourself, point at the video, press
+          the gear in its top right corner and then Quality. 1440p and 4K need a fast connection,
+          and this device can run a few seconds behind the others while the video loads.
         </p>
       </section>
       <section class="setting-card" aria-label="Device synchronization">
@@ -1493,9 +1571,13 @@
   }
   .exit-fullscreen {
     position: absolute;
-    top: 16px;
-    right: 16px;
+    top: calc(8px + env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
     z-index: 2;
+  }
+  .audio-stage:not(.exit-row) > .exit-fullscreen {
+    opacity: 0;
+    pointer-events: none;
   }
   .audio-stage:fullscreen,
   .audio-stage.fullscreen {

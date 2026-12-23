@@ -64,6 +64,10 @@ behind the current song and preserve its playing or paused state. Pending guest
 requests still require host approval. If your browser blocks automatic sound,
 choose **Enable audio**. Saved local volume and mute preferences still apply.
 The player's own controls handle playback, volume, quality, captions and fullscreen.
+YouTube keeps them in the corners of the video, with the quality behind the gear in the
+top right one, so nothing of ours lies on the video. The buttons that leave theater mode
+and **Video only** have a row above it. In the browser's own full screen that row leaves
+after six seconds, and a key brings it back. Escape always works.
 **Next track** remains a queue action. Browsing Open rooms keeps the
 video playing in a corner, or across the bottom of a phone, at no less than 200
 by 200 pixels, with a button back to the room. On a narrow screen that is also low, such

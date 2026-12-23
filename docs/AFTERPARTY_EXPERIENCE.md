@@ -55,6 +55,13 @@ private recovery-link download; reloading still requires that recovery link.
 
 ## Native player and the shared clock
 
+A video that falls behind jumps to the shared position only when that position is already
+loaded. A jump beyond it would throw away what was loaded, which with 1440p, 4K or a slow
+line led to one stop after another. The rule is `createCatchUp` in `lib/playback-sync.ts`.
+It waits ten seconds for the video to load, makes one jump if that did not help, and then
+waits longer each time. The status line says that the device is a little behind. A lag of
+more than fifteen seconds, a move in the room and **Sync now** do not wait.
+
 The official YouTube iframe owns visible playback, volume, captions, quality and
 fullscreen controls. Browser music rooms start the local player automatically
 when a current video is available; public Discord concerts retain explicit audio

@@ -302,6 +302,18 @@ test('TV mode fills the whole screen, and the video can fill it alone', async (t
   await until('audio-stage');
   const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
   assert.equal(await focused(), 'Exit fullscreen', 'the keyboard is on the visible button');
+  const video = page.locator('.audio-stage .player-mount');
+  const [exit, picture] = await Promise.all([
+    button('Exit fullscreen').boundingBox(),
+    video.boundingBox(),
+  ]);
+  assert(exit && picture && exit.y + exit.height <= picture.y, 'nothing lies on the video');
+  // After a while the video gets the whole screen. The first press only brings the button back.
+  await page.locator('.audio-stage.exit-row').waitFor({ state: 'detached' });
+  assert.equal((await video.boundingBox())?.y, 0);
+  await page.keyboard.press('Enter');
+  await page.locator('.audio-stage.exit-row').waitFor();
+  await until('audio-stage');
   await button('Exit fullscreen').click();
   await until('page');
   assert.equal(await filling(), 'page', 'leaving the video returns to the full TV view');
