@@ -40,11 +40,21 @@
     };
   });
 
+  // The Back button closes TV mode without the button here.
+  let filled = false;
+  $effect(() => {
+    if (active) filled = true;
+    else if (filled) {
+      filled = false;
+      void leaveFullscreen(document.documentElement);
+    }
+  });
+
   async function fill() {
-    const filled = await enterFullscreen(document.documentElement);
+    const entered = await enterFullscreen(document.documentElement);
     // The answer can arrive after TV mode or the room was left.
     if (gone || !active) await leaveFullscreen(document.documentElement);
-    return filled;
+    return entered;
   }
   function toggle() {
     refused = false;
@@ -52,7 +62,6 @@
     onToggle();
     // A browser that refuses full screen, such as on some phones, still gets the TV layout.
     if (entering) void fill();
-    else void leaveFullscreen(document.documentElement);
   }
   onMount(() => {
     const changed = () => (fullscreen = fullscreenElement(document) !== null);

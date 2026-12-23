@@ -10,6 +10,7 @@
   import { queueTime } from '#lib/rooms/queue-time.ts';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
   import { onMount, tick as afterRender } from 'svelte';
+  import { closeAddress, followAddress, openAddress } from '#lib/ui/address.ts';
   import { page } from '$app/state';
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
   import { request } from '../../../../../lib/browser-api.ts';
@@ -58,10 +59,8 @@
   function toggleTV() {
     tv = !tv;
     inviting = false;
-    const url = new URL(location.href);
-    if (tv) url.searchParams.set('tv', '1');
-    else url.searchParams.delete('tv');
-    history.replaceState(history.state, '', url);
+    if (tv) void openAddress((url) => url.searchParams.set('tv', '1'));
+    else void closeAddress((url) => url.searchParams.delete('tv'));
   }
   const target = $derived.by(() => {
     void tick;
@@ -102,6 +101,10 @@
   const controlsDisabled = $derived(view.busy || controlsUnavailable);
   onMount(() => {
     tv = new URL(location.href).searchParams.get('tv') === '1';
+    const unfollow = followAddress((url) => {
+      inviting = false;
+      tv = url.searchParams.get('tv') === '1';
+    });
     client = createDiscordClient();
     const unsubscribe = client.subscribe((value) => {
       if (value.guildId !== view.guildId) inviting = false;
@@ -129,6 +132,7 @@
     return () => {
       clearInterval(ticker);
       controller.abort();
+      unfollow();
       unsubscribe();
       client?.destroy();
     };

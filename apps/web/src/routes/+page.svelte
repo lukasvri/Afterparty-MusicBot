@@ -12,6 +12,9 @@
   import Icon from '#lib/ui/Icon.svelte';
   import RoomView from '#lib/rooms/RoomView.svelte';
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
+  import RecentRooms from '#lib/rooms/RecentRooms.svelte';
+  import { forgetRoom, noteRoom } from '#lib/rooms/recent-rooms.ts';
+  import { closeAddress, followAddress, openAddress } from '#lib/ui/address.ts';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
   import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
 
@@ -57,20 +60,39 @@
     : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
   /** A press before the page works would be lost without a trace. */
   let ready = $state(false);
+  let answered = false;
+  // One failed read is not the end: the client keeps trying, so keep waiting too.
+  function finishOpening() {
+    if (!opening || !answered || (view.retrying && !view.room)) return;
+    opening = false;
+    welcomeScene ||= !view.room;
+  }
+  async function openRoom(code: string, invitation?: string) {
+    opening = true;
+    answered = false;
+    await client?.join(code, invitation);
+    answered = true;
+    finishOpening();
+  }
+  /** Back and Forward show what the address says. The player of the same room plays on. */
+  function follow({ searchParams }: URL) {
+    const code = searchParams.get('room')?.toUpperCase() ?? '';
+    directory = searchParams.get('view') === 'rooms';
+    tv = searchParams.get('tv') === '1';
+    if (code === room?.code) return;
+    if (room || opening) closeRoom();
+    if (!code) return;
+    setRemote(searchParams.get('remote') === '1' && !tv);
+    void openRoom(code);
+  }
   onMount(() => {
     ready = true;
-    let answered = false;
-    // One failed read is not the end: the client keeps trying, so keep waiting too.
-    const finishOpening = () => {
-      if (!opening || !answered || (view.retrying && !view.room)) return;
-      opening = false;
-      welcomeScene ||= !view.room;
-    };
-    client = createRoomClient();
+    client = createRoomClient({ onEnded: (code) => forgetRoom(browserStorage, code) });
     client.setSilent(remote);
     const unsubscribe = client.subscribe((value) => {
       const changedRoom = value.room && value.room.code !== view.room?.code;
       view = value;
+      if (value.room && value.connection === 'connected') noteRoom(browserStorage, value.room);
       // Initial reads can fail after creation. Keep the room recoverable when
       // polling eventually succeeds, even after the creating promise returned.
       if (
@@ -92,19 +114,17 @@
       initialUrl.hash = '';
       history.replaceState(history.state, '', initialUrl);
     }
-    if (initial)
-      void client.join(initial, invitation).finally(() => {
-        answered = true;
-        finishOpening();
-      });
+    if (initial) void openRoom(initial, invitation);
+    const unfollow = followAddress(follow);
     return () => {
+      unfollow();
       unsubscribe();
       client?.destroy();
     };
   });
-  async function join() {
+  async function join(code: string) {
     setRemote(false);
-    if (await client?.join(roomCode)) rememberRoom();
+    if (await client?.join(code)) rememberRoom();
   }
   async function create() {
     setRemote(false);
@@ -135,11 +155,14 @@
   function rememberRoom() {
     if (!view.room) return;
     directory = false;
-    const url = new URL(location.href);
-    url.searchParams.delete('view');
-    url.searchParams.set('room', view.room.code);
-    if (!remote) url.searchParams.delete('remote');
-    history.replaceState(history.state, '', url);
+    const { code } = view.room;
+    // Coming from the start page, Back leads there again.
+    const change = new URL(location.href).searchParams.has('room') ? closeAddress : openAddress;
+    void change((url) => {
+      url.searchParams.delete('view');
+      url.searchParams.set('room', code);
+      if (!remote) url.searchParams.delete('remote');
+    });
   }
   async function addTracks(ids: readonly string[]) {
     if (!client || importing) throw new Error('Another addition is still in progress.');
@@ -150,7 +173,7 @@
       importing = false;
     }
   }
-  function leave() {
+  function closeRoom() {
     opening = false;
     waiting = undefined;
     welcomeScene = true;
@@ -158,7 +181,10 @@
     client?.leave();
     setRemote(false);
     panel = 'queue';
-    history.replaceState(history.state, '', '/');
+  }
+  function leave() {
+    closeRoom();
+    void closeAddress((url) => (url.search = ''));
   }
   function setRemote(value: boolean) {
     remote = value;
@@ -172,10 +198,8 @@
   }
   function toggleTV() {
     tv = !tv;
-    const url = new URL(location.href);
-    if (tv) url.searchParams.set('tv', '1');
-    else url.searchParams.delete('tv');
-    history.replaceState(history.state, '', url);
+    if (tv) void openAddress((url) => url.searchParams.set('tv', '1'));
+    else void closeAddress((url) => url.searchParams.delete('tv'));
   }
   function goHome(event: MouseEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -194,10 +218,8 @@
   }
   function toggleDirectory() {
     directory = !directory;
-    const url = new URL(location.href);
-    if (directory) url.searchParams.set('view', 'rooms');
-    else url.searchParams.delete('view');
-    history.replaceState(history.state, '', url);
+    if (directory) void openAddress((url) => url.searchParams.set('view', 'rooms'));
+    else void closeAddress((url) => url.searchParams.delete('view'));
   }
 </script>
 
@@ -271,9 +293,7 @@
         <div class="directory-panel">
           <RoomDirectory
             busy={view.busy || view.connection === 'connecting'}
-            onJoin={async (code) => {
-              if (await client?.join(code)) rememberRoom();
-            }}
+            onJoin={join}
             onCreate={() => {
               directory = false;
               leave();
@@ -293,6 +313,10 @@
         </div>
       {:else if !room && !directory}
         <PageToolbar title="Music" description="Create a listening room or join your people." />
+        <RecentRooms
+          busy={!client || view.busy || view.connection === 'connecting'}
+          onReturn={(code) => void join(code)}
+        />
         <section class="welcome">
           <div class="welcome-hero">
             <div class="welcome-copy">
@@ -339,7 +363,7 @@
               <form
                 onsubmit={(event) => {
                   event.preventDefault();
-                  void join();
+                  void join(roomCode);
                 }}
               >
                 <h2>Already invited?</h2>

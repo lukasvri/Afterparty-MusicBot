@@ -88,6 +88,14 @@ live stream or unknown length is not counted. Shared links show a general
 invitation when pasted in chat apps. The preview never contains the room's name,
 code or music.
 
+### Back, and the way into a room again
+
+The Back button closes Open rooms and TV mode and the music goes on. Back from a room
+that was entered on the start page leads there, and Forward opens the room again.
+Theater mode is not part of the history. The start page lists up to five rooms this
+browser was in, each with a button that removes it. The list stays on the
+device, no server is asked before a press, and a room that has ended leaves it.
+
 ### The code on a TV
 
 The QR code in TV mode is its own kind of link: `?room=CODE&remote=1`. It opens the

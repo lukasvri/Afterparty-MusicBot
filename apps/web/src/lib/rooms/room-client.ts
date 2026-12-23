@@ -67,6 +67,8 @@ export type RoomClientState = {
 type Storage = Pick<typeof browserStorage, 'get' | 'set'>;
 type RoomStream = Pick<EventSource, 'addEventListener' | 'close' | 'readyState'>;
 export type RoomClientOptions = {
+  /** A room is not there any more. */
+  onEnded?: (code: string) => void;
   request?: typeof browserRequest;
   storage?: Storage;
   now?: () => number;
@@ -572,6 +574,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (current(target) && target.serial === serial && !clockDiscontinuity()) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) target.accessLost = true;
+        if (status === 404) options.onEnded?.(target.code);
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
         publish({
           connection: 'reconnecting',
