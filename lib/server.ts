@@ -757,6 +757,7 @@ export async function mutate(
     index: input.index,
     to: input.to,
     enabled: input.enabled,
+    unplayable: input.unplayable === true,
     displayName: String(input.displayName ?? "Gjest")
       .trim()
       .slice(0, 32),

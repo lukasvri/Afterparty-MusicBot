@@ -2131,6 +2131,39 @@ for (const [action, change] of [
     }
   });
 
+test('a skip says when this device could not play the video, and only for that video', async () => {
+  let snapshot: Room = { ...room(), playing: true, playbackKey: 'one' };
+  const sent: Record<string, unknown>[] = [];
+  const f = fixture(async (_path, init) => {
+    if (init.method !== 'POST') return json(snapshot);
+    sent.push(JSON.parse(String(init.body)));
+    snapshot = { ...snapshot, version: snapshot.version + 1 };
+    return json({ room: snapshot });
+  });
+  try {
+    await f.client.join('ROOM0001');
+    f.client.setUnplayable(true);
+    await f.client.control('pause');
+    snapshot = { ...snapshot, playbackKey: 'two' };
+    await f.client.control('next');
+    await f.client.control('next');
+    f.client.setUnplayable(true);
+    f.client.setUnplayable(false);
+    await f.client.action('skip-vote');
+    assert.deepEqual(
+      sent.map((body) => [body.action, body.unplayable]),
+      [
+        ['pause', undefined],
+        ['next', true],
+        ['next', undefined],
+        ['skip-vote', undefined],
+      ],
+    );
+  } finally {
+    f.client.destroy();
+  }
+});
+
 test('a skip vote is never replayed, and a skip never overrides a concurrent pause', async () => {
   for (const [action, isHost, change] of [
     ['skip-vote', false, {}],

@@ -269,6 +269,7 @@
           autoStart={!remote}
           {remote}
           onStart={onWatch}
+          onPlaybackError={(failed) => client?.setUnplayable(failed)}
           settings={roomControls}
           settingsLabel="Room settings"
           footer={transportFooter}

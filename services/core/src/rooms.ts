@@ -176,6 +176,7 @@ export class Rooms extends EventEmitter {
         undefined,
         this.verifyRadioContent,
         this.radioCatalog(),
+        this.now(),
       );
       this.radioLookups.set(lookupKey, lookup);
     }

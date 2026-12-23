@@ -186,6 +186,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
   const reactionListeners = new Set<(reaction: LiveReaction) => void>();
   /** This device plays nothing, so no song has to wait for it. */
   let silent = false;
+  /** The playback this device's player could not show. */
+  let unplayable: string | undefined;
   let state: RoomClientState = {
     room: null,
     connection: 'idle',
@@ -704,6 +706,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
                   : {}),
                 action,
                 version: before.version,
+                // Skipping a video that does not play says nothing about the music.
+                ...(['next', 'skip-vote'].includes(action) &&
+                unplayable &&
+                unplayable === before.playbackKey
+                  ? { unplayable: true }
+                  : {}),
                 ...(commandId ? { commandId, syncEpoch: before.syncEpoch } : {}),
               }),
             },
@@ -931,6 +939,9 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (silent === value) return;
       silent = value;
       session?.realtime?.reopen?.();
+    },
+    setUnplayable(failed: boolean) {
+      unplayable = failed ? state.room?.playbackKey : undefined;
     },
     async refresh() {
       if (clockDiscontinuity()) return;

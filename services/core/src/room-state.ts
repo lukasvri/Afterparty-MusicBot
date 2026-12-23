@@ -15,6 +15,8 @@ import {
   playableRoomQueue,
   hasPlayableRoomQueue,
   roomRadioHistory,
+  ROOM_SKIP_LIMIT,
+  type RoomSkip,
 } from './room-radio.ts';
 import { songIdentity, RADIO_HISTORY_LIMIT } from './radio.ts';
 import { RADIO_CONTENT_VERSION } from './protocol.ts';
@@ -43,6 +45,8 @@ export type RoomPlayback = {
   radioRetryAt?: number;
   radioExcluded?: string[];
   radioExcludedSongs?: RoomVideo[];
+  /** Private and bounded. Radio brings an artist people keep skipping less often. */
+  radioSkips?: RoomSkip[];
   /** Private bounded deduplication. Only the current revision's opaque receipt is public. */
   commandReceipts?: RoomCommandRecord[];
 };
@@ -87,6 +91,8 @@ export function roomCommandReceipt(state: RoomPlayback, version: number) {
   const receipt = state.commandReceipts?.at(-1);
   return receipt?.version === version ? { commandReceipt: { id: receipt.id, version } } : {};
 }
+/** A song stopped sooner than this probably did not play, or was pressed by mistake. */
+const SKIP_COUNTS_AFTER_S = 5;
 export const guestActions = new Set(['add', 'vote', 'skip-vote']);
 /** They name one song and are checked against the room as it is now, so an older view does no harm. */
 export const revisionFree = new Set(['add', 'vote']);
@@ -225,6 +231,20 @@ export function changeRoom(
     delete state.radioRetryAt;
     if (state.current && state.votes) delete state.votes[state.current.id];
   };
+  /**
+   * Remembers that people did not want this radio song. A song that ended by itself was heard to
+   * its end, and one the player could not show says nothing about taste.
+   */
+  const learnSkip = () => {
+    const song = state.current;
+    if (!song?.radio || input.unplayable === true) return;
+    if (position < SKIP_COUNTS_AFTER_S || position >= song.duration / 2) return;
+    const { id, title, artist } = song;
+    state.radioSkips = [
+      ...(state.radioSkips ?? []),
+      { track: { id, title, artist }, at: Number(input.now ?? 0) },
+    ].slice(-ROOM_SKIP_LIMIT);
+  };
   /** Equal songs keep their order, and a radio suggestion never passes a chosen song. */
   const sortByVotes = () => {
     if (!state.voteOrder) return;
@@ -296,8 +316,10 @@ export function changeRoom(
     if (!state.queue.length && state.radio !== false && recommended)
       state.queue.push({ ...recommended, radio: true, radioContentChecked: RADIO_CONTENT_VERSION });
     state.radioRetryAt = Number(input.now ?? 0) + 15000;
-  } else if (action === 'next') advance();
-  else if (action === 'vote-order') {
+  } else if (action === 'next') {
+    learnSkip();
+    advance();
+  } else if (action === 'vote-order') {
     if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
     state.voteOrder = input.enabled;
     delete state.placed;
@@ -404,9 +426,10 @@ export function changeRoom(
     if (
       action === 'skip-vote' &&
       completesSkip(state, actor, typeof input.devices === 'number' ? input.devices : undefined)
-    )
+    ) {
+      learnSkip();
       advance();
-    else if (voters.includes(actor)) voters.splice(voters.indexOf(actor), 1);
+    } else if (voters.includes(actor)) voters.splice(voters.indexOf(actor), 1);
     else {
       if (voters.length >= 128) throw new UserError('The voter list is full.');
       voters.push(actor);
