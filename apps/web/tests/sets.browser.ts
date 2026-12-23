@@ -124,6 +124,9 @@ test('search forgives typing mistakes, and a shared link opens the same list', a
   await page.getByRole('button', { name: 'Play in a new room' }).waitFor();
   await page.getByRole('button', { name: 'Close' }).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.has('set'));
+  // The button that was pressed is gone, so reading goes on at the list.
+  const focused = () => page.evaluate(() => document.activeElement?.textContent);
+  assert.equal(await focused(), 'Big names');
 
   await page.goto(`${origin}/sets?set=gone0000000&festival=nowhere`);
   await page.getByText('is not listed any more').waitFor();
@@ -131,6 +134,7 @@ test('search forgives typing mistakes, and a shared link opens the same list', a
   await search.fill('qqqqzzzz');
   await page.getByRole('button', { name: 'Show all sets' }).click();
   await page.getByRole('heading', { name: 'Big names' }).waitFor();
+  assert.equal(await focused(), 'Big names');
   assert.deepEqual(errors, []);
 });
 

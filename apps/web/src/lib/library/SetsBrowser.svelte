@@ -53,6 +53,7 @@
   let limit = $state(CHUNK);
   let width = $state(0);
   let resultHeading = $state<HTMLElement>();
+  let knownHeading = $state<HTMLElement>();
   let search = $state<HTMLInputElement>();
 
   const festival = $derived(FESTIVALS.find(({ id }) => id === choice.festival));
@@ -139,6 +140,12 @@
     await tick();
     resultHeading?.focus({ preventScroll: true });
     resultHeading?.scrollIntoView({ block: 'start' });
+  }
+  /** For a button that disappears with what it closes. The search field stays in view. */
+  async function close(change: Partial<SetChoice>) {
+    choose(change, 'close');
+    await tick();
+    (resultHeading ?? knownHeading)?.focus();
   }
   /** The same artist often plays both weekends. */
   const weekendOf = ({ title }: FestivalSet) => {
@@ -281,9 +288,7 @@
                   ? 'Add to this room'
                   : 'Play in a new room'}
             </button>{/if}
-          <button class="button secondary" onclick={() => choose({ set: '' }, 'close')}>
-            Close
-          </button>
+          <button class="button secondary" onclick={() => void close({ set: '' })}> Close </button>
         </div>
       </div>
     </article>
@@ -370,7 +375,7 @@
     {#if browsing}
       <section class="row" aria-labelledby="known-title">
         <div class="row-heading">
-          <h2 id="known-title">Big names</h2>
+          <h2 id="known-title" bind:this={knownHeading} tabindex="-1">Big names</h2>
           <button class="more" onclick={() => turn++}>
             <Icon name="shuffle" size={15} />Show others
           </button>
@@ -464,7 +469,7 @@
               Search all festivals
             </button>{:else}<button
               class="button secondary"
-              onclick={() => choose({ ...EVERY_SET }, 'close')}
+              onclick={() => void close({ ...EVERY_SET })}
             >
               Show all sets
             </button>{/if}
