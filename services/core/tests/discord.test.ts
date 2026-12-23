@@ -271,7 +271,11 @@ test('play confirmation brings the complete player to the bottom and retires the
   assert.match(p.embeds[0].data.author!.name, /Now playing/);
   assert.equal(p.embeds[0].data.title, 'Song');
   assert.equal(p.embeds[0].data.url, 'https://www.youtube.com/watch?v=abcdefghijk');
-  assert.match(p.embeds[0].data.description!, /`0:25` ━+●─+ `1:40`/);
+  assert.match(
+    p.embeds[0].data.description!,
+    /\n━+●─+ `1:40` · ends <t:\d{10}:t> \(<t:\d{10}:R>\)$/,
+    'Discord counts down by itself',
+  );
   assert.equal(p.embeds[0].data.color, 0xff263e);
   assert.equal(p.components.length, 2);
   const labels = p.components.flatMap((r) =>

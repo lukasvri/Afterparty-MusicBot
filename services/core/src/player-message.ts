@@ -4,13 +4,15 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  MessageFlags,
   StringSelectMenuBuilder,
   type Message,
 } from 'discord.js';
-import { onYouTube, UserError, type Track } from './types.ts';
+import { onYouTube, UserError, type PublicState, type Track } from './types.ts';
 import type { DiscordBot } from './discord.ts';
 import { concertLink } from './concert-links.ts';
 import { numericSettingBounds } from './settings.ts';
+import { counters } from './counters.ts';
 /** Afterparty's black/red identity, shared with the website theme. */
 export const brand = { red: 0xff263e, idle: 0x2b2b33, loading: 0x8a1c2a } as const;
 const BAR = 18;
@@ -54,7 +56,14 @@ function queueSummary(queue: QueueEntry[]) {
   const total = totalTime(queue);
   return `${queue.length} track${queue.length === 1 ? '' : 's'}${total ? ` · ${formatTime(total)}` : ''}`;
 }
-export function playerEmbed(bot: DiscordBot) {
+/** True while the audible place moves by itself. Otherwise the card names the exact place. */
+const running = (bot: DiscordBot, state: PublicState) =>
+  state.playing && !state.buffering && !bot.engine.loading && !bot.engine.waitingForNetwork;
+/** When the song is over, as a Unix time in seconds. */
+const endOf = (state: PublicState) =>
+  Math.round(Date.now() / 1000 + (state.current?.duration ?? 0) - state.position);
+/** Discord counts down to `ends` by itself, so the card needs no edit for every second. */
+export function playerEmbed(bot: DiscordBot, ends = endOf(bot.engine.snapshot())) {
   const state = bot.engine.snapshot(),
     track = state.current,
     queue: QueueEntry[] = bot.engine.queue ?? [];
@@ -144,7 +153,9 @@ export function playerEmbed(bot: DiscordBot) {
         : '';
   const timeline = track.live
     ? '`● LIVE`'
-    : `\`${formatTime(state.position)}\` ${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\``;
+    : running(bot, state) && track.duration > 0
+      ? `${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\` · ends <t:${ends}:t> (<t:${ends}:R>)`
+      : `\`${formatTime(state.position)}\` ${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\``;
   embed.setDescription(
     [track.artist ? `**${plain(track.artist, 100)}**` : '', who, '', timeline]
       .filter((line, i) => line || i === 2)
@@ -469,12 +480,37 @@ const startsIn = (seconds: number | null) => {
     ? `, starts in about ${minutes} min`
     : `, starts in about ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
+/** Discord limits the edits of a message older than an hour. The number is not published. */
+const OLD_CARD_MS = 55 * 60000;
+const TOO_MANY_OLD_EDITS = 30046;
+const REPLACE_GAP_MS = 60000;
+/** Discord's library waits out a rate limit in silence. The card must not wait with it. */
+const EDIT_MS = 10000;
+/** The audio clock and the wall clock drift a little. Only a larger step is news. */
+const END_DRIFT_SECONDS = 5;
+/** Null when Discord has not answered in time. */
+async function editInTime<T>(edit: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      edit,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), EDIT_MS);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** One ordinary bot message in #musikk. Serial writes prevent duplicate posts. */
 export class PlayerMessage {
   private message: Message | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   private lastEdit = 0;
   private lastPayload = '';
+  private replacedAt = -Infinity;
+  private end = { entryId: '', at: 0 };
   private bot: DiscordBot;
   constructor(bot: DiscordBot) {
     this.bot = bot;
@@ -510,6 +546,20 @@ export class PlayerMessage {
     this.noticeUntil = Date.now() + 15000;
     this.noticeKind = '';
     await this.update(true, true);
+  }
+  /** The end that is shown, kept while the same song simply plays on. */
+  private songEnd() {
+    const { engine } = this.bot,
+      state = engine.snapshot(),
+      at = endOf(state),
+      entryId = running(this.bot, state) ? (engine.current?.entryId ?? '') : '';
+    if (!entryId || this.end.entryId !== entryId || Math.abs(this.end.at - at) > END_DRIFT_SECONDS)
+      this.end = { entryId, at };
+    return this.end.at;
+  }
+  /** One card lives across songs, so its age counts and not the song's. */
+  private old(message: Message) {
+    return Boolean(this.bot.engine.current) && Date.now() - message.createdTimestamp > OLD_CARD_MS;
   }
   update(force = false, bringToBottom = false): Promise<void> {
     const bot = this.bot;
@@ -558,18 +608,20 @@ export class PlayerMessage {
         if (!this.message && !bot.engine.current && !bot.engine.queue.length) return;
         const payload = {
           content: Date.now() < this.noticeUntil ? this.notice : '',
-          embeds: [playerEmbed(bot)],
+          embeds: [playerEmbed(bot, this.songEnd())],
           components: bot.engine.current ? playerComponents(bot) : finishedComponents(bot),
           allowedMentions: { parse: [] as never[] },
         };
         const fingerprint = JSON.stringify(payload);
         if (!bringToBottom && this.message && fingerprint === this.lastPayload) return;
         this.lastEdit = Date.now();
-        if (bringToBottom) {
+        const sendAgain = async (quiet: boolean) => {
           // Publish first: a failed send must leave the working player intact.
           const previous = this.message;
-          this.message = await channel.send(payload);
-          bot.engine.store.set('player-message', this.message.id);
+          this.message = await channel.send(
+            quiet ? { ...payload, flags: MessageFlags.SuppressNotifications } : payload,
+          );
+          this.lastPayload = fingerprint;
           if (previous && own(previous))
             await previous.delete().catch(async () => {
               await previous
@@ -580,21 +632,33 @@ export class PlayerMessage {
                 })
                 .catch(() => {});
             });
-          this.lastPayload = fingerprint;
-          return;
+          bot.engine.store.set('player-message', this.message.id);
+        };
+        if (bringToBottom) return sendAgain(false);
+        // At most once a minute, also when Discord refuses the new card.
+        const replace = () => {
+          if (Date.now() - this.replacedAt < REPLACE_GAP_MS) return null;
+          this.replacedAt = Date.now();
+          counters.add('card-replaced');
+          return sendAgain(true);
+        };
+        if (this.message && this.old(this.message)) {
+          const replaced = replace();
+          if (replaced) return replaced;
         }
+        const refused = async () => {
+          counters.add('card-edit-refused');
+          await replace();
+        };
         if (this.message) {
           try {
-            this.message = await this.message.edit(payload);
+            const edited = await editInTime(this.message.edit(payload));
+            if (edited === null) return await refused();
+            this.message = edited;
           } catch (error) {
-            if (
-              (
-                error as {
-                  code?: number;
-                }
-              ).code !== 10008
-            )
-              throw error;
+            const { code } = Object(error) as { code?: number };
+            if (code === TOO_MANY_OLD_EDITS) return refused();
+            if (code !== 10008) throw error;
             this.message = null;
           }
         }

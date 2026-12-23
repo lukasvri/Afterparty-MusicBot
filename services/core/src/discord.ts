@@ -121,6 +121,37 @@ function logFailure(action: string, error: unknown) {
   const { name, code } = Object(error) as { name?: string; code?: string | number };
   console.warn(`Discord action ${action} failed: ${name ?? 'unknown'} ${code ?? ''}`.trim());
 }
+/** How long a private answer waits for the card. Discord may hold a refused edit back for long. */
+const CARD_WAIT_MS = 5000;
+/**
+ * Draws the card after something was done. That is done whether or not Discord takes the card,
+ * so a failure here gives a sentence to add and never an error.
+ */
+async function drawn(draw: () => Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      draw(),
+      new Promise((resolve) => (timer = setTimeout(resolve, CARD_WAIT_MS))),
+    ]);
+    return '';
+  } catch (error) {
+    logFailure('card', error);
+    return error instanceof UserError
+      ? error.message
+      : 'Done. The player could not be shown right now.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** Ends a private reply: the card is the answer, unless there is something more to say. */
+async function answerOnCard(
+  interaction: ChatInputCommandInteraction | ButtonInteraction,
+  draw: () => Promise<unknown>,
+) {
+  const said = await drawn(draw);
+  await (said ? interaction.editReply(said) : interaction.deleteReply()).catch(() => {});
+}
 export class DiscordBot {
   metrics: Metrics;
   ownsClient: boolean;
@@ -822,8 +853,7 @@ export class DiscordBot {
           await this.sameVoice(interaction, { join: true });
           if (!e.current && e.queue.length)
             await this.commands.execute({ action: 'resume' }, 'discord', interaction.user.id);
-          await this.updateMessage(true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, () => this.updateMessage(true));
           return;
         }
         if (id === 'restore') {
@@ -834,8 +864,7 @@ export class DiscordBot {
             'discord',
             interaction.user.id,
           );
-          await this.updateMessage(true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, () => this.updateMessage(true));
           return;
         }
         if (id === 'again') {
@@ -847,8 +876,9 @@ export class DiscordBot {
             interaction.user.id,
             { concert: last.concert === true },
           );
-          await this.playerMessage.confirmQueue(count, last.concert === true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, () =>
+            this.playerMessage.confirmQueue(count, last.concert === true),
+          );
           return;
         }
         await this.sameVoice(interaction, { ending: id === 'stop' });
@@ -892,8 +922,7 @@ export class DiscordBot {
             'discord',
             interaction.user.id,
           );
-          await this.updateMessage(true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, () => this.updateMessage(true));
           return;
         }
         const action =
@@ -905,8 +934,7 @@ export class DiscordBot {
               ? 'unskip'
               : id;
         await this.commands.execute({ action }, 'discord', interaction.user.id);
-        await this.updateMessage(true);
-        await interaction.deleteReply();
+        await answerOnCard(interaction, () => this.updateMessage(true));
         return;
       }
       const name = interaction.commandName,
@@ -939,9 +967,10 @@ export class DiscordBot {
           immediate: boolean('now') || boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false);
-        await this.updateMessage(true);
-        await interaction.deleteReply();
+        await answerOnCard(interaction, async () => {
+          await this.playerMessage.confirmQueue(count, false);
+          await this.updateMessage(true);
+        });
         return;
       }
       if (name === 'config' || name === 'crossfade') {
@@ -967,9 +996,10 @@ export class DiscordBot {
           const start = startTime(link),
             video = start ? `https://www.youtube.com/watch?v=${id}&t=${start}s` : id,
             count = await this.commands.add(video, interaction.user.id, { concert: true });
-          await this.playerMessage.confirmQueue(count, true);
-          await this.updateMessage(true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, async () => {
+            await this.playerMessage.confirmQueue(count, true);
+            await this.updateMessage(true);
+          });
         } else {
           const url = concertLink(this.site, this.guildId);
           await interaction.editReply(
@@ -1019,8 +1049,7 @@ export class DiscordBot {
           immediate: boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false);
-        await interaction.deleteReply();
+        await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false));
         return;
       }
       if (name === 'grab') {
