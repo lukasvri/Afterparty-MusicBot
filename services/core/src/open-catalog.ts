@@ -88,12 +88,12 @@ export class CatalogPace {
 }
 const sharedPace = new CatalogPace();
 
-const REPOSITORY = 'https://github.com/lukasvri/Afterparty-MusicBot';
+const PROJECT_PAGE = 'https://ap.openworks.no/support';
 /** MetaBrainz asks for a page where the people behind an application can be reached. */
 export function contactAgent(site: string, version: string) {
   const url = URL.parse(site),
     own = url?.protocol === 'https:' && url.hostname.includes('.');
-  return `Afterparty/${version || '3.0'} ( ${own ? `https://${url.host}/support` : REPOSITORY} )`;
+  return `Afterparty/${version || '3.0'} ( ${own ? `https://${url.host}/support` : PROJECT_PAGE} )`;
 }
 
 /** How long a busy service wants to be left alone, in milliseconds. */
