@@ -1,5 +1,13 @@
 [
   {
+    "version": "3.0.0-alpha.11",
+    "date": "2026-12-23",
+    "title": "Black edges in theater mode",
+    "items": [
+      "What the video leaves of the window in theater mode is black again. The room keeps its light around the video. This remains a preview release."
+    ]
+  },
+  {
     "version": "3.0.0-alpha.10",
     "date": "2026-12-23",
     "title": "Theater mode fills the window again",
