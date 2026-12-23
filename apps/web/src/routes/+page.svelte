@@ -556,6 +556,12 @@
     --dock-space: 356px;
     padding-bottom: calc(var(--dock-space) + env(safe-area-inset-bottom));
   }
+  /* There the player is as wide as the screen, see RoomView. */
+  @media (max-width: 700px) and (min-height: 501px) {
+    .with-dock:not(.silent) {
+      --dock-space: calc(max(200px, 56.25vw) + 72px);
+    }
+  }
   .with-dock.silent {
     --dock-space: 100px;
   }

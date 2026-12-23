@@ -572,3 +572,33 @@ test('a card says only what its heading does not, and all text grows with the sc
     assert(!line.includes('Amsterdam RAI'), line);
   assert.deepEqual(errors, []);
 });
+
+for (const [width, height] of [
+  [320, 640],
+  [600, 900],
+  [768, 1024],
+  [667, 375],
+  [932, 430],
+  [1440, 900],
+] as const)
+  test(`a message about a set is free of the player, at ${width}x${height}`, async (t) => {
+    const { page, state, errors } = await open(t, `/?room=${code}&view=sets`, {
+      width,
+      height,
+      touch: width < 1000,
+    });
+    await page.locator('.audio-stage iframe').waitFor();
+    state.refusal = 'The room is restarting. Try again in a moment.';
+    await cards(page).first().locator('.cover').click();
+    const alert = page.locator('.sets').getByRole('alert');
+    await alert.waitFor();
+    assert(await inView(alert), 'the whole message is in view');
+    const box = (await alert.boundingBox())!,
+      player = (await page.locator('.now-playing').boundingBox())!;
+    assert(
+      box.y + box.height <= player.y || box.x + box.width <= player.x,
+      JSON.stringify({ box, player }),
+    );
+    assert(await noScroll(page));
+    assert.deepEqual(errors, []);
+  });

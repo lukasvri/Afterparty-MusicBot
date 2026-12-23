@@ -448,13 +448,13 @@
   {#if full && place === 'room'}<p class="note" role="status">
       The queue in this room is full. Remove a song to make room for a set.
     </p>{/if}
-  {#if failed}<div class="toast failure" role="alert">
+  {#if failed}<div class={['toast failure', { beside: room }]} role="alert">
       <p>{failed}</p>
       <button aria-label="Close message" onclick={closeFailure}>
         <Icon name="close" size={18} />
       </button>
     </div>{/if}
-  <p class="toast" role="status">{message}</p>
+  <p class={['toast', { beside: room }]} role="status">{message}</p>
 
   <div id="set-results">
     {#if browsing}
@@ -809,7 +809,8 @@
     left: 50%;
     bottom: calc(24px + var(--dock-space, 0px) + env(safe-area-inset-bottom));
     z-index: 30;
-    max-width: min(420px, calc(100vw - 40px));
+    width: max-content;
+    max-width: min(clamp(420px, 24vw, 640px), calc(100vw - 40px));
     padding: 12px 20px;
     border: 1px solid #3b404c;
     border-radius: 24px;
@@ -817,7 +818,28 @@
     box-shadow: 0 12px 40px #0009;
     font-size: clamp(14px, 0.65vw, 18px);
     font-weight: 600;
+    line-height: 1.45;
     transform: translateX(-50%);
+  }
+  /* Wide enough for the player in its corner and this in the middle. */
+  @media (min-width: 1400px) {
+    .toast {
+      bottom: 24px;
+    }
+  }
+  @media (max-width: 700px) and (min-height: 501px) {
+    .toast {
+      bottom: calc(12px + var(--dock-space, 0px) + env(safe-area-inset-bottom));
+    }
+  }
+  /* A phone on its side has no room above the player, so this stands beside it. */
+  @media (min-width: 520px) and (max-height: 500px) {
+    .toast.beside {
+      left: max(12px, env(safe-area-inset-left));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: min(420px, calc(100vw - 396px));
+      transform: none;
+    }
   }
   .toast:empty {
     visibility: hidden;
@@ -826,13 +848,11 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    width: max-content;
     padding: 8px 8px 8px 18px;
     border-color: #713a4a;
     border-radius: 14px;
     background: #2a171f;
     color: #ff9cab;
-    line-height: 1.5;
   }
   .failure p {
     min-width: 0;
