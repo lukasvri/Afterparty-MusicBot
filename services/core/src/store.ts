@@ -47,6 +47,10 @@ export class Store {
       'INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
     ).run(key, JSON.stringify(value));
   }
+  /** An answer worth keeping, but not worth losing when the disk is full. */
+  cache(key: string, value: unknown) {
+    this.trySave(() => this.set(key, value));
+  }
   /** One durable order across requests, publisher instances and process restarts. */
   nextBridgeRevision(): number {
     const row = this.prepare(
@@ -73,8 +77,8 @@ export class Store {
     }
   }
   /**
-   * Only for what playback saves by itself, where nobody waits for the answer: the place in a
-   * song, the queue and what was played. Whoever asks for something to be saved must hear that
+   * Only for what is saved without anybody waiting for it: the place in a song, the queue, what
+   * was played and the caches. Whoever asks for something to be saved must hear that
    * it failed, so settings, favorites and bridge revisions never go through here.
    * False means that nothing was saved.
    */
