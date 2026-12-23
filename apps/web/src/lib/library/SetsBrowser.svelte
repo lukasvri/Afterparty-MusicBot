@@ -1,5 +1,10 @@
+<script module lang="ts">
+  /** For Back: how much of a list was drawn when somebody left it, and what was pressed there. */
+  const leftAt = new Map<string, { limit: number; from: string }>();
+</script>
+
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
@@ -25,7 +30,10 @@
     busy,
     capacity = 0,
     queuedIds = [],
+    pendingIds = [],
+    returned = 0,
     onChoose,
+    onTitle,
     onPlay,
   }: {
     choice: SetChoice;
@@ -34,8 +42,14 @@
     busy: boolean;
     capacity?: number;
     queuedIds?: readonly string[];
+    /** Sent by guests, and waiting for the host's yes. */
+    pendingIds?: readonly string[];
+    /** Counts the steps Back and Forward. Zero when the list was opened in another way. */
+    returned?: number;
     /** Typing changes the address in place, and a wider choice goes back to it. */
     onChoose: (choice: SetChoice, how: 'open' | 'close' | 'typing') => void;
+    /** What is shown, for the title of the page. Empty when that is everything. */
+    onTitle: (title: string) => void;
     onPlay: (set: FestivalSet) => Promise<void>;
   } = $props();
 
@@ -49,10 +63,13 @@
   let copied = $state('');
   let message = $state('');
   let failed = $state('');
+  /** The set that `failed` is about, or nothing for a whole list. */
+  let failedAt = '';
   let turn = $state(Math.floor(Date.now() / 86_400_000));
   let limit = $state(CHUNK);
   let width = $state(0);
   let resultHeading = $state<HTMLElement>();
+  let knownHeading = $state<HTMLElement>();
   let search = $state<HTMLInputElement>();
 
   const festival = $derived(FESTIVALS.find(({ id }) => id === choice.festival));
@@ -81,6 +98,17 @@
         : query
           ? `“${capital(instead || query)}”`
           : scope || 'All sets',
+  );
+  $effect(() =>
+    onTitle(
+      shared
+        ? `${shared.artist} at ${shared.eventName} ${shared.year}`
+        : browsing
+          ? ''
+          : artist && scope
+            ? `${artist} at ${scope}`
+            : title,
+    ),
   );
   const count = $derived(
     `${found.sets.length.toLocaleString('en')} ${found.sets.length === 1 ? 'set' : 'sets'}`,
@@ -124,21 +152,53 @@
       : FEATURED_SETS,
   );
   const inQueue = $derived(new Set(queuedIds));
+  const pending = $derived(new Set(pendingIds));
   const full = $derived(Boolean(room) && capacity < 1);
   const action = $derived(place === 'room' && room ? 'Add' : 'Play');
   const discordLink = (set: FestivalSet) => `/discord?set=${set.videoId}`;
 
-  function choose(change: Partial<SetChoice>, how: 'open' | 'close' | 'typing' = 'open') {
+  const address = () => setsLink(location.origin, choice);
+  function choose(
+    change: Partial<SetChoice>,
+    how: 'open' | 'close' | 'typing' = 'open',
+    from?: string,
+  ) {
     const next = { ...choice, ...change };
+    if (from) leaveFrom(from);
+    else leftAt.delete(address());
     limit = CHUNK;
     if (!sameChoice(next, choice)) onChoose(next, how);
   }
+  function leaveFrom(from: string) {
+    leftAt.set(address(), { limit, from });
+  }
+  // The player takes the lower half of a phone, so the list starts where there is something to hear.
+  onMount(() => {
+    if (room && !choice.set && matchMedia('(max-width: 700px) and (min-height: 501px)').matches)
+      search?.form?.scrollIntoView({ block: 'start' });
+  });
+  async function comeBack() {
+    const left = leftAt.get(address());
+    limit = left?.limit ?? CHUNK;
+    await tick();
+    // Not the old scroll position, because parts of a long list are only measured when seen.
+    if (left) focusPlace(left.from)?.scrollIntoView({ block: 'center' });
+  }
+  $effect(() => {
+    if (returned) untrack(() => void comeBack());
+  });
   /** The button that was pressed may be gone, so reading goes on at the new list. */
-  async function show(change: Partial<SetChoice>, how: 'open' | 'close' = 'open') {
-    choose(change, how);
+  async function show(change: Partial<SetChoice>, how: 'open' | 'close' = 'open', from?: string) {
+    choose(change, how, from);
     await tick();
     resultHeading?.focus({ preventScroll: true });
     resultHeading?.scrollIntoView({ block: 'start' });
+  }
+  /** For a button that disappears with what it closes. The search field stays in view. */
+  async function close(change: Partial<SetChoice>) {
+    choose(change, 'close');
+    await tick();
+    (resultHeading ?? knownHeading)?.focus();
   }
   /** The same artist often plays both weekends. */
   const weekendOf = ({ title }: FestivalSet) => {
@@ -150,7 +210,7 @@
   function moreBy(set: FestivalSet) {
     const key = normalized(set.artist);
     return key !== choice.artist && setsBy(everything, key).length > 1
-      ? () => void show({ ...EVERY_SET, artist: key })
+      ? () => void show({ ...EVERY_SET, artist: key }, 'open', set.videoId)
       : undefined;
   }
   function clearSearch() {
@@ -159,16 +219,36 @@
   }
   async function play(set: FestivalSet) {
     if (busy || playing) return;
-    playing = set.videoId;
     failed = message = '';
+    failedAt = set.videoId;
+    if (full) {
+      failed = 'The queue in this room is full. Remove a song to make room for a set.';
+      return;
+    }
+    playing = set.videoId;
+    if (!room) leaveFrom(set.videoId);
     try {
       await onPlay(set);
-      if (room) message = `${set.artist} is in the queue.`;
+      if (room)
+        message = pendingIds.includes(set.videoId)
+          ? `${set.artist} was sent to the host for approval.`
+          : `${set.artist} is in the queue.`;
     } catch (error) {
       failed = error instanceof Error ? error.message : 'The set could not be added. Try again.';
     } finally {
       playing = '';
     }
+  }
+  /** The first button there that works gets the keyboard, and the page stays where it is. */
+  function focusPlace(id: string) {
+    const item = document.querySelector(`#set-results [data-place="${CSS.escape(id)}"]`);
+    const control = item?.querySelector<HTMLElement>(':is(button, a):not(:disabled)');
+    control?.focus({ preventScroll: true });
+    return control;
+  }
+  function closeFailure() {
+    failed = '';
+    if (!focusPlace(failedAt)) (resultHeading ?? knownHeading)?.focus({ preventScroll: true });
   }
   /** A phone shows part of the row, so a choice from a link is moved into it. */
   const showChosen = (chosen: unknown) => (row: HTMLElement) => {
@@ -191,6 +271,7 @@
       message = `Link to ${name} copied.`;
       forget = setTimeout(() => (copied = message = ''), 4000);
     } catch {
+      failedAt = link.set;
       failed = `This browser did not copy the link. It is ${url}`;
     }
   }
@@ -221,14 +302,15 @@
 {#snippet card(set: FestivalSet, where: (string | number | undefined)[])}
   <SetCard
     {set}
-    where={[...where, weekendOf(set)].filter(Boolean).join(' · ') || `${set.eventName} ${set.year}`}
+    where={[...where, weekendOf(set)].filter(Boolean).join(' · ')}
     {action}
     href={place === 'discord' ? discordLink(set) : undefined}
-    disabled={busy || Boolean(playing) || full}
+    disabled={busy || Boolean(playing)}
     active={playing === set.videoId}
-    queued={inQueue.has(set.videoId)}
+    queued={place === 'room' && inQueue.has(set.videoId)}
+    pending={place === 'room' && pending.has(set.videoId)}
     copied={copied === set.videoId}
-    onPlay={() => void play(set)}
+    onPlay={() => (place === 'room' ? void play(set) : leaveFrom(set.videoId))}
     onArtist={moreBy(set)}
     onCopy={() => void copy({ ...EVERY_SET, set: set.videoId }, set.artist)}
   />
@@ -272,18 +354,21 @@
               <Icon name="play" size={18} />Play in Discord
             </a>{:else}<button
               class="button primary"
-              disabled={busy || Boolean(playing) || full || inQueue.has(shared.videoId)}
+              disabled={busy ||
+                Boolean(playing) ||
+                inQueue.has(shared.videoId) ||
+                pending.has(shared.videoId)}
               onclick={() => void play(shared)}
             >
               <Icon name={room ? 'add' : 'play'} size={18} />{inQueue.has(shared.videoId)
                 ? 'In the queue'
-                : room
-                  ? 'Add to this room'
-                  : 'Play in a new room'}
+                : pending.has(shared.videoId)
+                  ? 'Waiting for the host'
+                  : room
+                    ? 'Add to this room'
+                    : 'Play in a new room'}
             </button>{/if}
-          <button class="button secondary" onclick={() => choose({ set: '' }, 'close')}>
-            Close
-          </button>
+          <button class="button secondary" onclick={() => void close({ set: '' })}> Close </button>
         </div>
       </div>
     </article>
@@ -363,14 +448,19 @@
   {#if full && place === 'room'}<p class="note" role="status">
       The queue in this room is full. Remove a song to make room for a set.
     </p>{/if}
-  {#if failed}<p class="error" role="alert">{failed}</p>{/if}
-  <p class="toast" role="status">{message}</p>
+  {#if failed}<div class={['toast failure', { beside: room }]} role="alert">
+      <p>{failed}</p>
+      <button aria-label="Close message" onclick={closeFailure}>
+        <Icon name="close" size={18} />
+      </button>
+    </div>{/if}
+  <p class={['toast', { beside: room }]} role="status">{message}</p>
 
   <div id="set-results">
     {#if browsing}
       <section class="row" aria-labelledby="known-title">
         <div class="row-heading">
-          <h2 id="known-title">Big names</h2>
+          <h2 id="known-title" bind:this={knownHeading} tabindex="-1">Big names</h2>
           <button class="more" onclick={() => turn++}>
             <Icon name="shuffle" size={15} />Show others
           </button>
@@ -383,19 +473,19 @@
       </section>
       {#each FESTIVALS as { id, name, count: size, years: [newest] } (id)}
         <section class="row" aria-labelledby={`festival-${id}`}>
-          <div class="row-heading">
+          <div class="row-heading" data-place={id}>
             <h2 id={`festival-${id}`}>{name} <span>{newest}</span></h2>
             <button
               class="more"
               aria-label={`See all ${size} sets from ${name}`}
-              onclick={() => void show({ festival: id, set: '' })}
+              onclick={() => void show({ festival: id, set: '' }, 'open', id)}
             >
               All {size} sets <Icon name="arrow" size={15} />
             </button>
           </div>
           <ul class="covers" style:--columns={columns}>
             {#each highlights(concertSets(id), columns) as set (set.videoId)}
-              {@render card(set, [set.stage])}
+              {@render card(set, [set.stage, set.year === newest ? '' : set.year])}
             {/each}
           </ul>
         </section>
@@ -442,8 +532,11 @@
             <h3 id={`artists-${letter === '#' ? 'other' : letter}`} tabindex="-1">{letter}</h3>
             <ul>
               {#each entries as { key, name, count: size } (key)}
-                <li>
-                  <button onclick={() => void show({ artist: key, artists: false, query: '' })}>
+                <li data-place={key}>
+                  <button
+                    onclick={() =>
+                      void show({ artist: key, artists: false, query: '' }, 'open', key)}
+                  >
                     <span>{name}</span><small>{size}<span class="sr-only"> sets</span></small>
                   </button>
                 </li>
@@ -464,7 +557,7 @@
               Search all festivals
             </button>{:else}<button
               class="button secondary"
-              onclick={() => choose({ ...EVERY_SET }, 'close')}
+              onclick={() => void close({ ...EVERY_SET })}
             >
               Show all sets
             </button>{/if}
@@ -519,7 +612,7 @@
     float: left;
     padding: 0 8px 0 12px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: clamp(13px, 0.65vw, 18px);
   }
   .places label {
     position: relative;
@@ -596,6 +689,7 @@
   }
   .search {
     position: relative;
+    scroll-margin-top: 12px;
   }
   .search > :global(svg) {
     position: absolute;
@@ -695,8 +789,7 @@
     background: var(--surface-hover);
     color: var(--text);
   }
-  .note,
-  .error {
+  .note {
     margin: 16px 0 0;
     padding: 12px 16px;
     border: 1px solid var(--line);
@@ -707,11 +800,6 @@
     line-height: 1.5;
     overflow-wrap: anywhere;
   }
-  .error {
-    border-color: #713a4a;
-    background: #2a171f;
-    color: #ff9cab;
-  }
   .gone {
     margin: 0 0 16px;
   }
@@ -721,18 +809,68 @@
     left: 50%;
     bottom: calc(24px + var(--dock-space, 0px) + env(safe-area-inset-bottom));
     z-index: 30;
-    max-width: min(420px, calc(100vw - 40px));
+    width: max-content;
+    max-width: min(clamp(420px, 24vw, 640px), calc(100vw - 40px));
     padding: 12px 20px;
     border: 1px solid #3b404c;
     border-radius: 24px;
     background: #1b1e24f5;
     box-shadow: 0 12px 40px #0009;
-    font-size: 14px;
+    font-size: clamp(14px, 0.65vw, 18px);
     font-weight: 600;
+    line-height: 1.45;
     transform: translateX(-50%);
+  }
+  /* Wide enough for the player in its corner and this in the middle. */
+  @media (min-width: 1400px) {
+    .toast {
+      bottom: 24px;
+    }
+  }
+  @media (max-width: 700px) and (min-height: 501px) {
+    .toast {
+      bottom: calc(12px + var(--dock-space, 0px) + env(safe-area-inset-bottom));
+    }
+  }
+  /* A phone on its side has no room above the player, so this stands beside it. */
+  @media (min-width: 520px) and (max-height: 500px) {
+    .toast.beside {
+      left: max(12px, env(safe-area-inset-left));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      max-width: min(420px, calc(100vw - 396px));
+      transform: none;
+    }
   }
   .toast:empty {
     visibility: hidden;
+  }
+  .failure {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 18px;
+    border-color: #713a4a;
+    border-radius: 14px;
+    background: #2a171f;
+    color: #ff9cab;
+  }
+  .failure p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .failure button {
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+  }
+  .failure button:hover {
+    background: #ffffff14;
   }
   #set-results {
     margin-top: 30px;
@@ -818,7 +956,7 @@
     gap: 10px;
     margin-top: 34px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: clamp(13px, 0.65vw, 18px);
   }
   .nothing {
     display: grid;
@@ -842,12 +980,12 @@
   .letters a {
     display: grid;
     place-items: center;
-    min-width: 44px;
-    height: 44px;
+    min-width: clamp(44px, 2vw, 72px);
+    height: clamp(44px, 2vw, 72px);
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface);
-    font-size: 14px;
+    font-size: clamp(14px, 0.65vw, 18px);
     font-weight: 650;
   }
   .letters a:hover {
@@ -907,7 +1045,7 @@
   .fine-print {
     margin-top: 44px;
     color: #8e909d;
-    font-size: 12px;
+    font-size: clamp(12px, 0.55vw, 16px);
     line-height: 1.6;
   }
   @media (max-width: 760px) {

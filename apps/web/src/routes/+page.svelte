@@ -7,6 +7,7 @@
   import LazyScenery from '#lib/ui/LazyScenery.svelte';
 
   import { onMount } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { createRoomClient, type RoomClientState } from '#lib/rooms/room-client.ts';
   import Icon from '#lib/ui/Icon.svelte';
@@ -58,6 +59,13 @@
   let list = $state<'' | 'rooms' | 'sets'>(listIn(opened));
   const directory = $derived(list !== '');
   let sets = $state<SetChoice>(readSetChoice(opened));
+  /** The server names the first list. Later choices change the address without asking it. */
+  let setsTitle = $state<string>();
+  /** Back and Forward lead to the place in the sets that somebody left. The menu does not. */
+  let returned = $state(0);
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') returned++;
+  });
   let publicRoom = $state(false);
   let importing = $state(false);
   let theater = $state(false);
@@ -72,6 +80,11 @@
   let { data } = $props();
   const startTitle = 'Your music. Your people.';
   const preview = $derived(data.preview);
+  const listTitle = $derived(
+    setsTitle === undefined
+      ? (preview?.title ?? 'Festival sets')
+      : [setsTitle, 'Festival sets'].filter(Boolean).join(' · '),
+  );
   const sharedTitle = $derived(
     preview?.title ?? (openedRoom ? 'You’re invited to listen together' : startTitle),
   );
@@ -103,6 +116,7 @@
     clearTimeout(typed);
     list = listIn(searchParams);
     sets = readSetChoice(searchParams);
+    returned++;
     tv = searchParams.get('tv') === '1';
     if (code === room?.code) return;
     if (room || opening) closeRoom();
@@ -252,6 +266,7 @@
   function toggleList(name: 'rooms' | 'sets') {
     list = list === name ? '' : name;
     sets = EVERY_SET;
+    returned = 0;
     if (!list) return void closeAddress(leaveList);
     void openAddress((url) => {
       leaveList(url);
@@ -283,7 +298,7 @@
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${list === 'sets' ? (preview?.title ?? 'Festival sets') : opening ? sharedTitle : startTitle} · Afterparty`}
+      : `${list === 'sets' ? listTitle : opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -364,11 +379,12 @@
               busy={!client || view.busy || importing || view.connection === 'connecting'}
               capacity={room ? roomQueueCapacity(room.queue.length, room.requests?.length) : 0}
               queuedIds={room
-                ? [room.current, ...room.queue, ...(room.requests ?? [])].flatMap((video) =>
-                    video ? [video.id] : [],
-                  )
+                ? [room.current, ...room.queue].flatMap((video) => (video ? [video.id] : []))
                 : []}
+              pendingIds={room?.requests?.map((video) => video.id) ?? []}
+              {returned}
               onChoose={chooseSets}
+              onTitle={(title) => (setsTitle = title)}
               onPlay={playSet}
             />
           {:catch}<p class="error-message" role="alert">
@@ -539,6 +555,12 @@
   .workspace.with-dock {
     --dock-space: 356px;
     padding-bottom: calc(var(--dock-space) + env(safe-area-inset-bottom));
+  }
+  /* There the player is as wide as the screen, see RoomView. */
+  @media (max-width: 700px) and (min-height: 501px) {
+    .with-dock:not(.silent) {
+      --dock-space: calc(max(200px, 56.25vw) + 72px);
+    }
   }
   .with-dock.silent {
     --dock-space: 100px;

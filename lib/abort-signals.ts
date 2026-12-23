@@ -3,10 +3,10 @@
 // Chromium 100. Browser code uses these instead, and a lint rule keeps it so.
 
 function abort(controller: AbortController, reason: unknown) {
-  controller.abort(reason);
   // Chromium 94 does not keep the reason, and the callers read it to tell a timeout from a cancel.
-  if (controller.signal.reason === undefined)
-    Object.defineProperty(controller.signal, "reason", { value: reason });
+  // Some of them read it while the abort runs, so it is there first.
+  if (!("reason" in controller.signal)) Object.defineProperty(controller.signal, "reason", { value: reason });
+  controller.abort(reason);
 }
 
 export function timeoutSignal(milliseconds: number): AbortSignal {
