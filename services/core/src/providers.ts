@@ -534,7 +534,7 @@ export class Providers {
     const remember = (track: Track) => {
       signal.throwIfAborted();
       if (!active(track.id)) return;
-      this.store.set('metadata:v6:' + track.id, { at: Date.now(), track });
+      this.store.cache('metadata:v6:' + track.id, { at: Date.now(), track });
       found.set(track.id, track);
     };
     try {
@@ -761,7 +761,7 @@ export class Providers {
             this.searchContinuations.delete(key);
             // Only empty discovery proves a negative cache entry is safe.
             if (tracks.length || (!ids.length && partial))
-              this.store.set(key, { at: Date.now(), tracks, ...unverified });
+              this.store.cache(key, { at: Date.now(), tracks, ...unverified });
           } else if (!continuation && ids.length) {
             // Preserve the candidate order across a retry. Provider rankings can change
             // between requests. Keep only IDs in memory and write only completed results to the cache.
@@ -1373,7 +1373,7 @@ export class Providers {
         });
       }
       // An empty mix may only be a passing answer, so it is asked for again.
-      if (entries.length) this.store.set(key, { at: Date.now(), entries });
+      if (entries.length) this.store.cache(key, { at: Date.now(), entries });
     }
     const ids = entries
       .filter(eligible)
@@ -1589,7 +1589,7 @@ export class Providers {
       catalog: matchedCatalog(song, ranked[0].track),
       entryId: randomUUID(),
     };
-    this.store.set(key, { at: Date.now(), track });
+    this.store.cache(key, { at: Date.now(), track });
     return track;
   }
   // Catalog songs without an acceptable upload, cleared when it grows large.

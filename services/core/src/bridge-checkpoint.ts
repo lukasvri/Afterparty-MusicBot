@@ -36,3 +36,11 @@ export function sameBridgeIntent(
     (left.buffering === true) === (right.buffering === true)
   );
 }
+
+/**
+ * Tells the visitors of live reads apart, so that one cannot take the places of all others. The
+ * website sends a keyed hash and never the address. Core believes it only in a signed call.
+ */
+export const LIVE_VISITOR_HEADER = 'x-afterparty-visitor';
+export const readLiveVisitor = (value: unknown) =>
+  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value) ? value : null;

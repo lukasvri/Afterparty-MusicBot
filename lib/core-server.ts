@@ -1,5 +1,5 @@
 import {readLiveState} from './live-room.ts';
-import { CORE_PRESENCE_DEADLINE_MS, validBridgeIntent } from '../services/core/src/bridge-checkpoint.ts';
+import { CORE_PRESENCE_DEADLINE_MS, LIVE_VISITOR_HEADER, validBridgeIntent } from '../services/core/src/bridge-checkpoint.ts';
 import type { DiscordState } from './types';
 import { GUESS_AUDIO_MAX_BYTES, guessWaveSeconds, readGuessBytes } from '../services/core/src/guess-audio-format.ts';
 import {env} from 'cloudflare:workers';
@@ -8,7 +8,25 @@ export async function commandTicket(input:Record<string,unknown>){const origin=c
 export async function coreRequest<T>(path:string,method='GET',input?:unknown,extraHeaders:Record<string,string>={},callerSignal?:AbortSignal):Promise<T>{const origin=coreUrl(),key=(env as unknown as {ADMIN_BRIDGE_KEY?:string}).ADMIN_BRIDGE_KEY;if(!origin||!key)throw new Error('Sanntidstjenesten mangler konfigurasjon.');const response=await fetch(origin+path,{method,headers:{Authorization:'Bearer '+key,'Content-Type':'application/json',...extraHeaders},...(input===undefined?{}:{body:JSON.stringify(input)}),redirect:'manual',signal:callerSignal?AbortSignal.any([callerSignal,AbortSignal.timeout(25000)]):AbortSignal.timeout(25000)});if(!response.ok){const data=await response.json().catch(()=>({})) as {error?:string};const error=new Error(data.error??'Sanntidstjenesten svarer ikke.') as Error&{status:number};error.status=response.status;throw error;}return response.json() as Promise<T>;}
 
 /** Live reads are signed like every other call to Core, which counts them as the website's own. The key stays in the Worker. */
-export function coreLiveHeaders(request:Request):Record<string,string>{const key=(env as unknown as {ADMIN_BRIDGE_KEY?:string}).ADMIN_BRIDGE_KEY;return {Origin:coreOrigin(request),...(key?{Authorization:'Bearer '+key}:{})};}
+export async function coreLiveHeaders(request:Request):Promise<Record<string,string>>{
+ const key=(env as unknown as {ADMIN_BRIDGE_KEY?:string}).ADMIN_BRIDGE_KEY,headers={Origin:coreOrigin(request)};
+ if(!key)return headers;
+ const address=request.headers.get('cf-connecting-ip');
+ return {...headers,Authorization:'Bearer '+key,...(address?{[LIVE_VISITOR_HEADER]:await liveVisitor(address,key)}:{})};
+}
+/** Core gives each visitor a fair part of the live connections. It gets this hash, never the address. */
+async function liveVisitor(address:string,key:string){
+ const text=new TextEncoder(),secret=await crypto.subtle.importKey('raw',text.encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+ const bytes=new Uint8Array(await crypto.subtle.sign('HMAC',secret,text.encode('live-visitor:'+visitorNetwork(address))));
+ return Array.from(bytes.slice(0,16),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+/** One home has a whole IPv6 /64, so every address in it is the same visitor. */
+function visitorNetwork(address:string){
+ if(!address.includes(':'))return address;
+ const [start,end]=address.split('::').map(part=>part?part.split(':'):[]);
+ const groups=end?[...start,...Array<string>(Math.max(0,8-start.length-end.length)).fill('0'),...end]:start;
+ return groups.slice(0,4).map(group=>parseInt(group,16).toString(16)).join(':');
+}
 export function coreOrigin(request:Request){return new URL((env as unknown as {GUTTA_CORE_SITE_ORIGIN?:string}).GUTTA_CORE_SITE_ORIGIN??request.url).origin;}
 
 /** Binary game preview only. No provider URLs, redirects or upstream headers reach the browser. */

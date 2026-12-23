@@ -135,6 +135,10 @@ export class Engine extends EventEmitter {
   private idleQueue = new Set<string>();
   /** Playback that lost its voice connection. The next start continues it. */
   private suspension: Recovery | null = null;
+  /** What a full disk refused. It is saved again until it succeeds, so a restart finds it. */
+  private queueUnsaved = false;
+  private recoveryUnsaved: { value: (Recovery & Sound) | null } | null = null;
+  private ticksToRetry = 0;
   constructor(store: Store, providers: Providers, sink: Sink) {
     super();
     this.store = store;
@@ -192,6 +196,7 @@ export class Engine extends EventEmitter {
     return job;
   }
   tick() {
+    if (this.queueUnsaved || this.recoveryUnsaved) this.retrySaving();
     // Keep the audible segment and any prepared future segment, even during pause.
     // A single crossfading mixer can otherwise retain every track for days.
     const duration = this.sink.duration(),
@@ -347,11 +352,25 @@ export class Engine extends EventEmitter {
   private saveRecovery(recovery: Recovery | null) {
     const { volume, loop, loopQueue } = this,
       sound: Sound = { volume, loop, loopQueue };
-    this.store.trySave(() => this.store.set('recovery', recovery && { ...recovery, ...sound }));
+    this.writeRecovery(recovery && { ...recovery, ...sound });
+  }
+  private writeRecovery(value: (Recovery & Sound) | null) {
+    this.recoveryUnsaved = this.store.trySave(() => this.store.set('recovery', value))
+      ? null
+      : { value };
+  }
+  /** Once a second, also when nothing plays. */
+  private retrySaving() {
+    if (this.ticksToRetry-- > 0) return;
+    this.ticksToRetry = 9;
+    if (this.queueUnsaved) this.persist();
+    if (this.recoveryUnsaved) this.writeRecovery(this.recoveryUnsaved.value);
   }
   /** A new volume or repeat, also for a song that is paused or held for a voice channel. */
   saveSound() {
-    const recovery = this.store.get<Recovery | null>('recovery', null);
+    const recovery = this.recoveryUnsaved
+      ? this.recoveryUnsaved.value
+      : this.store.get<Recovery | null>('recovery', null);
     if (recovery?.track) this.saveRecovery(recovery);
   }
   private playbackClock(duration?: number) {
@@ -362,7 +381,7 @@ export class Engine extends EventEmitter {
       : positionFromSegments(this.segments, duration ?? this.sink.duration());
   }
   persist() {
-    this.store.trySave(() =>
+    this.queueUnsaved = !this.store.trySave(() =>
       this.store.setMany({
         queue: this.queue,
         current: this.current,

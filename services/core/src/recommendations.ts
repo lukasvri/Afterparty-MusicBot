@@ -95,12 +95,12 @@ export class Recommendations {
       }
     }
     if (!value?.related.length && kept) {
-      this.store.set(cacheKey, { at: cached!.at, value: kept, refreshAt: now });
+      this.store.cache(cacheKey, { at: cached!.at, value: kept, refreshAt: now });
       return kept;
     }
     if (!value && outage) throw outage;
     // Nothing found while a catalog was away says nothing about tomorrow.
-    if (value || !openAway) this.store.set(cacheKey, { at: now, value });
+    if (value || !openAway) this.store.cache(cacheKey, { at: now, value });
     return value;
   }
   private async discover(
@@ -139,14 +139,14 @@ export class Recommendations {
         now - lastAttempt >= EXHAUSTED_REFRESH_INTERVAL_MS &&
         !this.refreshing
       ) {
-        this.store.set(cacheKey, { at: cached.at, songs, refreshAt: now });
+        this.store.cache(cacheKey, { at: cached.at, songs, refreshAt: now });
         this.refreshing = true;
         // The existing search stages can still choose a track while the next pool loads.
         void this.fetchCatalog(method, artist, title)
           .then((fresh) => {
             const current = this.store.get<CatalogCache | null>(cacheKey, null);
             if (fresh.length && current?.at === cached.at && current.refreshAt === now)
-              this.store.set(cacheKey, { at: Date.now(), songs: fresh });
+              this.store.cache(cacheKey, { at: Date.now(), songs: fresh });
           })
           .catch(() => {
             /* Keep the valid cache and its retry interval on provider failure. */
@@ -170,10 +170,10 @@ export class Recommendations {
       songs = [];
     }
     if (!songs.length && kept) {
-      this.store.set(cacheKey, { at: cached!.at, songs: kept, refreshAt: now });
+      this.store.cache(cacheKey, { at: cached!.at, songs: kept, refreshAt: now });
       return kept;
     }
-    this.store.set(cacheKey, { at: Date.now(), songs });
+    this.store.cache(cacheKey, { at: Date.now(), songs });
     return songs;
   }
   private async deezer(path: string, query: Record<string, string> = {}) {
