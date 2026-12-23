@@ -444,6 +444,15 @@
                     </li>{/each}
                 </ul>
               </details>
+              {#if Object.keys(detail.audio.counters ?? {}).length}<details>
+                  <summary>Totals since the bot started</summary>
+                  <p class="muted">All servers together.</p>
+                  <ul>
+                    {#each Object.entries(detail.audio.counters ?? {}) as [name, count]}<li>
+                        {name} · {count}
+                      </li>{/each}
+                  </ul>
+                </details>{/if}
             </section>{/if}
         {:else if tab === 'settings'}
           <form

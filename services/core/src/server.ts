@@ -17,6 +17,7 @@ import type { LiveReaction } from './social-protocol.ts';
 import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
 import { QuizHttp } from './quiz-http.ts';
+import { counters } from './counters.ts';
 import { verifyTicket } from './tickets.ts';
 import {
   LIVE_SNAPSHOT_INTERVAL_MS,
@@ -459,6 +460,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
             audio: {
               ...target.engine.diagnostics.snapshot(),
               ...target.engine.sink.diagnostics?.(),
+              // Totals for this Core, not for the selected server.
+              counters: counters.snapshot(),
             },
             guildId: target.id,
             roomCode: target.roomCode,

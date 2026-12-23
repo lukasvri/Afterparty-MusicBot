@@ -11,6 +11,7 @@ import { Store } from '../src/store.ts';
 import { Engine } from '../src/engine.ts';
 import { Commands } from '../src/commands.ts';
 import { Providers } from '../src/providers.ts';
+import { counters } from '../src/counters.ts';
 import { createServers } from '../src/server.ts';
 import type { Sink } from '../src/audio.ts';
 const A = '100000000000000001',
@@ -124,6 +125,11 @@ test('guilds isolate state, queue, settings, favorites, commands and streams wit
       ).status,
       403,
     );
+    counters.add('synthetic-event');
+    const diagnostics = await fetch(base + '/v1/admin?guildId=' + A, {
+      headers: { ...header, 'X-Discord-Grant': grant },
+    }).then((r) => r.json() as Promise<{ audio: { counters: Record<string, number> } }>);
+    assert.equal(diagnostics.audio.counters['synthetic-event'], 1);
     const id = 'public:' + randomUUID(),
       input = { id, scope: 'public', guildId: B, action: 'pause', playbackKey: 'core:' + B };
     const invoke = () =>

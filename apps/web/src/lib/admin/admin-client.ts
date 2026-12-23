@@ -22,6 +22,7 @@ export type AdminDetail = {
     interruptions: number;
     maxInterruptionMs: number;
     missedFrames?: number;
+    counters?: Record<string, number>;
     events: Array<{ at: number; reason: string; durationMs: number }>;
   };
   performance?: { eventLoopP95Ms: number; eventLoopMaxMs: number };
