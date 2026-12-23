@@ -6,6 +6,15 @@ import { defaultSettings, type Settings, type PublicTrack } from './types.ts';
 /** SQLite refuses to write: a read-only file, a failing disk or a full one. */
 const DISK_ERRORS = new Set([8, 10, 13]);
 const SAVE_WARNING_MS = 60000;
+/** Commands in memory while the disk is full. A command can be sent again for 30 seconds. */
+const UNSAVED_JOBS = 500;
+type Job = {
+  id: string;
+  status: string;
+  result: string;
+  createdAt: number;
+  payload: Record<string, unknown>;
+};
 export class Store {
   db: DatabaseSync;
   /** Playback goes on without its automatic saves. Set until they have worked for a while. */
@@ -13,6 +22,8 @@ export class Store {
   onSaveFailed: (() => void) | null = null;
   private saveFailedAt = 0;
   private saveWarnedAt = -Infinity;
+  /** Commands that a full disk did not take. They still run, once, and tell how it went. */
+  private unsavedJobs = new Map<string, Job>();
   private statements = new Map<string, StatementSync>();
   /** Reuse fixed SQL across clock ticks without retaining unbounded dynamic statements. */
   prepare(sql: string): StatementSync {
@@ -161,24 +172,56 @@ export class Store {
   removeFavorite(author: string, name: string) {
     this.prepare('DELETE FROM favorites WHERE author=? AND name=?').run(author, name);
   }
-  job(id: string, payload: unknown) {
-    const previous = this.prepare('SELECT status,result FROM jobs WHERE id=?').get(id);
-    if (previous) return previous as { status: string; result: string };
-    this.prepare("INSERT INTO jobs(id,payload,status,result,at) VALUES(?,?,'processing','',?)").run(
-      id,
-      JSON.stringify(payload),
-      Date.now(),
+  jobStatus(id: string): { id: string; status: string; result: string } | null {
+    const kept = this.unsavedJobs.get(id);
+    if (kept) return { id, status: kept.status, result: kept.result };
+    const saved = this.prepare('SELECT id,status,result FROM jobs WHERE id=?').get(id);
+    return (saved as { id: string; status: string; result: string } | undefined) ?? null;
+  }
+  private keepJob(job: Job) {
+    this.unsavedJobs.set(job.id, job);
+    if (this.unsavedJobs.size > UNSAVED_JOBS)
+      this.unsavedJobs.delete(this.unsavedJobs.keys().next().value!);
+  }
+  /** Null means that the command is new and may run. */
+  job(id: string, payload: Record<string, unknown>) {
+    const previous = this.jobStatus(id);
+    if (previous) return previous;
+    const createdAt = Date.now();
+    const saved = this.trySave(() =>
+      this.prepare(
+        "INSERT INTO jobs(id,payload,status,result,at) VALUES(?,?,'processing','',?)",
+      ).run(id, JSON.stringify(payload), createdAt),
     );
+    if (!saved) this.keepJob({ id, status: 'processing', result: '', createdAt, payload });
     return null;
   }
   finishJob(id: string, status: string, result: string) {
     // The bot can be removed from a server while one of its commands still runs.
     if (!this.db.isOpen) return;
-    this.prepare('UPDATE jobs SET status=?,result=? WHERE id=?').run(
-      status,
-      result.slice(0, 250),
-      id,
+    const end = { status, result: result.slice(0, 250) },
+      kept = this.unsavedJobs.get(id);
+    if (kept) {
+      Object.assign(kept, end);
+      return;
+    }
+    const saved = this.trySave(() =>
+      this.prepare('UPDATE jobs SET status=?,result=? WHERE id=?').run(end.status, end.result, id),
     );
+    if (saved) return;
+    const row = this.prepare(
+      'SELECT id,payload,status,result,at AS createdAt FROM jobs WHERE id=?',
+    ).get(id);
+    if (row) this.keepJob({ ...this.readJob(row), ...end });
+  }
+  private readJob(row: Record<string, unknown>): Job {
+    return {
+      id: String(row.id),
+      status: String(row.status),
+      result: String(row.result),
+      createdAt: Number(row.createdAt),
+      payload: JSON.parse(String(row.payload)) as Record<string, unknown>,
+    };
   }
   bridgeResults() {
     return this.prepare(
@@ -199,17 +242,15 @@ export class Store {
       });
   }
   jobs() {
-    return this.prepare(
+    const saved = this.prepare(
       'SELECT id,payload,status,result,at AS createdAt FROM jobs ORDER BY at DESC LIMIT 30',
     )
       .all()
-      .map((r) => ({
-        id: String(r.id),
-        status: String(r.status),
-        result: String(r.result),
-        createdAt: Number(r.createdAt),
-        payload: JSON.parse(String(r.payload)) as Record<string, unknown>,
-      }));
+      .map((row) => this.readJob(row))
+      .filter((job) => !this.unsavedJobs.has(job.id));
+    return [...saved, ...this.unsavedJobs.values()]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 30);
   }
 
   close() {

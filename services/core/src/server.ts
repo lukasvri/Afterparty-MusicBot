@@ -378,9 +378,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
         execute(id, { ...input, bridge: true }, input.scope === 'public' ? 'public' : 'admin');
         const deadline = Date.now() + 25000;
         while (!response.destroyed && Date.now() < deadline) {
-          const job = target.engine.store
-            .prepare('SELECT id,status,result FROM jobs WHERE id=?')
-            .get(id);
+          const job = target.engine.store.jobStatus(id);
           if (job && job.status !== 'processing') {
             json(response, 200, { command: job, state: snapshot(target) });
             return;
@@ -731,10 +729,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           200,
           id
             ? {
-                command:
-                  target.engine.store
-                    .prepare('SELECT id,status,result FROM jobs WHERE id=?')
-                    .get(id) ?? null,
+                command: target.engine.store.jobStatus(id),
               }
             : { commands: target.engine.store.jobs() },
         );

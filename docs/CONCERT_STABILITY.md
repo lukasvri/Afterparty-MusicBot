@@ -82,8 +82,9 @@ Admin diagnostics expose missing frames, longest interruption, maximum event-loo
 up to 50 recent fixed-code audio events. FFmpeg stderr is reduced to fixed categories, never
 stored or displayed verbatim. Voice reconnects include elapsed time. Rare events are also counted
 by fixed names for all servers together. Diagnostics are in memory and reset on restart. When the
-disk does not take Core's automatic saves (position, queue and history), the music goes on and
-administration says so until saving works again; the log and `save-failed` in the events repeat it
+disk does not take Core's automatic saves (position, queue and history), the music goes on, new
+songs can still be found, and commands from the website are kept in memory. The queue and the
+position are tried again every second, and administration says so until saving works again; the log and `save-failed` in the events repeat it
 at most once a minute. `/health` includes aggregate audio buffering/interruption information.
 Browser-local `window.afterpartyPlaybackDiagnostics()` returns bounded anonymous buffer and
 correction events; it does not upload them.
