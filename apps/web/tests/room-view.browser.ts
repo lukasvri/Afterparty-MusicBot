@@ -510,8 +510,12 @@ for (const [width, height] of [
       }, shot.toString('base64'));
     };
     // Beside the muted text above and below the video there is only the page and its light.
-    for (const text of ['.page-note > span:last-child', '.playback-footer .track-meta p']) {
-      const line = page.locator(text);
+    for (const text of [
+      '.page-note > span:last-child',
+      '.playback-footer .track-meta p',
+      '.queue-panel .track-info > :last-child',
+    ]) {
+      const line = page.locator(text).first();
       await line.scrollIntoViewIfNeeded();
       const end = await line.evaluate((node) => {
         const words = document.createRange();

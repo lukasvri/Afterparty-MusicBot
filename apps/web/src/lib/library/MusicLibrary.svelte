@@ -373,7 +373,7 @@
     gap: 8px;
     padding: 14px 18px;
     border-bottom: 1px solid var(--line);
-    background: #111113;
+    background: var(--panel-bar, #111113);
   }
   .library-nav a {
     display: flex;

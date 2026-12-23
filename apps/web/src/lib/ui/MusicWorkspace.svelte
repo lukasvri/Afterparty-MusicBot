@@ -41,11 +41,17 @@
     library: 0,
     room: 0,
   };
+  /** A wide screen scrolls the part under the tabs. A phone scrolls everything around them. */
+  function scrollerOf(tab: typeof active) {
+    const panel = workspace.querySelector<HTMLElement>(`[data-panel="${tab}"]`);
+    return panel && getComputedStyle(panel).overflowY === 'auto' ? panel : workspace.parentElement;
+  }
   async function select(value: typeof active) {
-    const scroller = workspace.parentElement;
-    if (scroller) scrollPositions[active] = scroller.scrollTop;
+    const before = scrollerOf(active);
+    if (before) scrollPositions[active] = before.scrollTop;
     active = value;
     await tick();
+    const scroller = scrollerOf(value);
     if (scroller) scroller.scrollTop = scrollPositions[value];
     if (value === 'discover') document.getElementById(searchInputId)?.focus();
     else {
@@ -195,7 +201,7 @@
     padding: 6px;
     gap: 2px;
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
-    background: #111113;
+    background: var(--panel-bar, #111113);
     border-bottom: 1px solid var(--line);
   }
   .workspace-nav button {
@@ -215,11 +221,11 @@
     border-radius: 12px;
   }
   .workspace-nav button:hover {
-    background: #1b1b20;
+    background: var(--panel-hover, #1b1b20);
     color: var(--text);
   }
   .workspace-nav button.chosen {
-    background: #222227;
+    background: var(--panel-chosen, #222227);
     color: var(--text);
   }
   .workspace-nav button.chosen > :global(svg) {

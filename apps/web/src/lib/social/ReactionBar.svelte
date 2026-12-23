@@ -115,8 +115,7 @@
     .toggle {
       display: grid;
       place-content: center;
-      border: 1px solid var(--line);
-      background: var(--surface-raised);
+      border: 1px solid transparent;
       color: var(--text);
     }
     .open > .toggle {

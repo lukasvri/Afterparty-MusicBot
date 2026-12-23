@@ -807,10 +807,10 @@ for (const [width, height] of [
 test('joining another room from the Room tab opens it on its music', async (t) => {
   const { page } = await openRoom(t, { width: 390, height: 844, touch: true });
   await videoReady(page);
-  const other = await page.evaluate(
-    async (code) => ({ ...(await (await fetch(`/api/rooms/${code}`)).json()), code: 'ROOM0000' }),
-    code,
-  );
+  const other = await page.evaluate(async (code) => {
+    const room = (await (await fetch(`/api/rooms/${code}`)).json()) as object;
+    return { ...room, code: 'ROOM0000' };
+  }, code);
   await page.route('**/api/rooms/ROOM0000*', (route) => route.fulfill({ json: other }));
   await openRoomTab(page);
   await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
@@ -867,3 +867,27 @@ for (const width of [1440, 1920])
     }
     assert.deepEqual(errors, []);
   });
+
+test('what scrolls in the side panel never passes behind its tabs, and each tab keeps its place', async (t) => {
+  const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  await openRoomTab(page);
+  const settings = page.locator('[data-panel="room"]');
+  await page.getByRole('heading', { name: 'Music', exact: true }).hover();
+  await page.mouse.wheel(0, 260);
+  await page.waitForFunction(() => document.querySelector('[data-panel="room"]')!.scrollTop > 200);
+  const tabs = (await page.getByRole('navigation', { name: 'Music workspace' }).boundingBox())!;
+  const box = (await settings.boundingBox())!;
+  assert(box.y >= tabs.y + tabs.height - 1, 'the part that scrolls begins under the tabs');
+  const place = await settings.evaluate((node) => node.scrollTop);
+  await tab(page, 'Queue 6').click();
+  await tab(page, 'Room').click();
+  assert.equal(await settings.evaluate((node) => node.scrollTop), place);
+  // The last control can be scrolled clear of the soft lower edge.
+  const last = page.getByText('Playback diagnostics', { exact: true });
+  await settings.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  const end = (await last.boundingBox())!;
+  const panel = (await page.locator('.side-panel').boundingBox())!;
+  assert(end.y + end.height <= panel.y + panel.height - 40);
+  assert.deepEqual(errors, []);
+});

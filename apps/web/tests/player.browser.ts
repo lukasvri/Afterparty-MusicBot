@@ -2346,11 +2346,15 @@ test('music tabs restore their own scroll position with a single workspace scrol
     const navigation = page.getByRole('navigation', { name: 'Music workspace', exact: true });
     await navigation.getByRole('button', { name: 'Library & playlists', exact: true }).click();
     await page.getByRole('heading', { name: 'Your collection', exact: true }).waitFor();
-    const scroller = page.locator('.room-side');
+    const scroller = page.locator('.workspace-panel:not([hidden])');
     await scroller.evaluate((node) => {
       node.scrollTop = 300;
     });
     assert.equal(await scroller.evaluate((node) => node.scrollTop), 300);
+    assert(
+      await page.locator('.room-side').evaluate((node) => node.scrollHeight <= node.clientHeight),
+      'the panel around it does not scroll too',
+    );
     assert(
       await page
         .locator('.music-library ol, .music-library ul')

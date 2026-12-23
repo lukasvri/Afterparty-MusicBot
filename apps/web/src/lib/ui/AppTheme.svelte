@@ -612,19 +612,49 @@
     .side-panel .invite-panel {
       margin: 12px;
     }
-    /* What continues below fades out instead of being cut off. */
+    /* Beside the video the panel is a shade in its light, not a box. What continues below fades
+       out, and only the part under the tabs scrolls. */
     @media (min-width: 901px) {
-      .side-panel::after {
+      .side-panel {
+        --line: #ffffff14;
+        --surface: #ffffff09;
+        --panel-bar: transparent;
+        --panel-chosen: #ffffff17;
+        --panel-hover: #ffffff0d;
+        border-color: transparent;
+        background: #0c0d1080;
+        mask-image: linear-gradient(#000 calc(100% - 52px), transparent);
+      }
+      .side-panel,
+      .side-panel .music-workspace {
+        display: flex;
+        flex-direction: column;
+      }
+      .side-panel .music-workspace {
+        flex: 0 1 auto;
+        min-height: 300px;
+      }
+      .side-panel .workspace-nav,
+      .side-panel .invite-panel {
+        flex: none;
+        border-color: transparent;
+      }
+      .side-panel .workspace-panel.workspace-panel {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        scrollbar-color: #ffffff2e transparent;
+        mask-image: linear-gradient(transparent, #000 14px);
+      }
+      .side-panel .workspace-panel::after {
         display: block;
-        position: sticky;
-        bottom: 0;
-        z-index: 5;
-        height: 44px;
-        margin-top: -20px;
-        border-radius: 0 0 var(--panel-radius) var(--panel-radius);
-        background: linear-gradient(#11111300, #111113 85%);
-        pointer-events: none;
+        height: 36px;
         content: '';
+      }
+      .side-panel .workspace-panel #festival-title {
+        scroll-margin-top: 24px;
       }
     }
     /* While a video plays, its light reaches the whole page, and stops at no line. */
@@ -696,6 +726,11 @@
     .song-line .next-track {
       width: 48px;
       padding: 0;
+    }
+    /* One of the row, like the reactions beside it. */
+    .song-line .next-track:not(:hover) {
+      border-color: transparent;
+      background: transparent;
     }
     .song-line .next-track span {
       position: absolute;

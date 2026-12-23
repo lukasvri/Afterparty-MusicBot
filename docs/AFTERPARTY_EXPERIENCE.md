@@ -34,12 +34,13 @@ owners. Classic is retired; there is no second frontend.
 - `lib/browser-api.ts`, `lib/playback-sync.ts` and `lib/youtube-player.ts` retain
   shared transport, clock rules and official player bootstrap.
 
-The familiar horizontal navigation and one player card are composed in native
-Svelte. `ui/MusicWorkspace.svelte` keeps Queue, Search and Library in one tabbed
-side panel, stacked below the player on narrow screens. Hidden panels are inert,
+The familiar horizontal navigation and the player are composed in native
+Svelte. `ui/MusicWorkspace.svelte` keeps Queue, Search, Library and Room in one tabbed
+side panel, stacked below the player on narrow screens. On a wide screen only the part
+under the tabs scrolls, and each tab keeps its place. Hidden panels are inert,
 while searches, unfinished library fields and metadata jobs retain their state.
 The library mounts only after its first explicit visit. Room and device settings
-share the player disclosure; optional social extras stay within the player card.
+and the shared moments share the Room tab; the reactions stand under the video.
 On a phone the video stays above the tabs for queue, search, library and room. One room
 invitation panel beside the video groups sharing, public-link copying and the QR code, with
 selection after clipboard failure. The library groups collection, import and festival sections under local jump links.
