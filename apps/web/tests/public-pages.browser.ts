@@ -42,7 +42,6 @@ for (const [width, height] of [
         | { brand: number; menu: number; headingX: number; headingY: number; titleSize: string }
         | undefined;
       for (const [path, active, title = active] of [
-        ['/', 'Music'],
         ['/?view=rooms', 'Open rooms'],
         ['/?view=sets', 'Sets', 'Festival sets'],
         ['/discord', 'Concerts'],
@@ -108,6 +107,22 @@ for (const [width, height] of [
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.goto(origin);
+      // The start page says one thing: its slogan is the heading, without a toolbar above.
+      await page
+        .getByRole('heading', { level: 1, name: 'Good music needs good company.' })
+        .waitFor();
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.equal(await page.locator('.page-toolbar').count(), 0);
+      assert.equal(await page.locator('.site-header [aria-current="page"]').innerText(), 'Music');
+      assert.equal(await page.locator('main a[href="/install"]').count(), 1);
+      assert.equal(await page.locator('.site-footer a[href="/install"]').count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const name of ['Create private room', 'Join room']) {
+        const button = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        // A common phone shows 844 pixels. A smaller one may scroll.
+        if (width >= 390)
+          assert(button.y + button.height <= 844 || width > 1440, `${name} is on the first screen`);
+      }
       // Both forms are on the page itself, so no shortcut has to lead to them.
       for (const [field, action] of [
         ['Room name', 'Create private room'],

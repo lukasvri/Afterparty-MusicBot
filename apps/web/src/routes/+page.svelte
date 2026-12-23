@@ -388,7 +388,6 @@
           </button>
         </div>
       {:else if !room && !directory}
-        <PageToolbar title="Music" description="Create a listening room or join your people." />
         <RecentRooms
           busy={!client || view.busy || view.connection === 'connecting'}
           onReturn={(code) => void join(code)}
@@ -396,14 +395,12 @@
         <section class="welcome">
           <div class="welcome-hero">
             <div class="welcome-copy">
-              <p class="welcome-statement">
-                Good music needs <span class="together">good company</span><span class="red">
-                  .
+              <h1 class="welcome-statement">
+                Good music needs <span class="together">
+                  good company<span class="red">.</span>
                 </span>
-              </p>
-              <p class="intro">
-                Play music and video together. One room, one shared soundtrack. No account needed.
-              </p>
+              </h1>
+              <p class="intro">Watch and listen in sync with your friends. No account needed.</p>
             </div>
             <div class="welcome-stage">
               {#if welcomeScene}<LazyScenery composition="welcome" />{/if}
@@ -416,7 +413,6 @@
                 }}
               >
                 <h2>Start something good</h2>
-                <p>Create a private room and invite your people.</p>
                 <label for="room-name">Room name</label><input
                   id="room-name"
                   bind:value={roomName}
@@ -437,13 +433,13 @@
                 </button>
               </form>
               <form
+                class="join"
                 onsubmit={(event) => {
                   event.preventDefault();
                   void join(roomCode);
                 }}
               >
                 <h2>Already invited?</h2>
-                <p>Enter the code your friend shared to listen along.</p>
                 <label for="room-code">Room code</label><input
                   id="room-code"
                   bind:value={roomCode}
@@ -477,6 +473,15 @@
                 {/await}
               {/if}
             </div>
+            <aside class="welcome-discord" aria-labelledby="discord-title">
+              <div>
+                <h2 id="discord-title">Use it in Discord too</h2>
+                <p>Afterparty plays in your voice channel, and everybody can watch along here.</p>
+              </div>
+              <a class="button secondary" href="/install">
+                Add to Discord <Icon name="arrow" size={16} />
+              </a>
+            </aside>
           </div>
         </section>
       {:else if room}
@@ -554,36 +559,35 @@
     max-width: none;
     padding-top: 0;
   }
-  /* The forms and the stage share one row, so their edges line up. */
+  /* What to do stands beside the stage, and both end on the same line. */
   .welcome-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    column-gap: 24px;
-    row-gap: clamp(24px, 2.2vw, 56px);
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: clamp(24px, 2.6vw, 72px);
+    row-gap: clamp(24px, 2vw, 48px);
   }
   .welcome-copy {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 20px 48px;
+    align-self: end;
   }
   .welcome-statement {
-    font-size: clamp(52px, 4.9vw, 150px);
+    margin: 0;
+    font-size: clamp(48px, 4.7vw, 142px);
     font-weight: 750;
     line-height: 1.02;
-    letter-spacing: -0.065em;
+    letter-spacing: -0.06em;
   }
   .together {
     white-space: nowrap;
   }
   .welcome .intro {
     max-width: none;
-    font-size: clamp(17px, 1.25vw, 30px);
-    line-height: 1.55;
+    margin-top: clamp(12px, 1.1vw, 30px);
+    font-size: clamp(17px, 1.2vw, 30px);
+    line-height: 1.5;
   }
   .welcome-stage {
+    grid-column: 2;
+    grid-row: 1 / 3;
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -593,12 +597,10 @@
     border-radius: var(--panel-radius);
     background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
     overflow: hidden;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 10;
     place-self: stretch;
   }
   .room-forms {
-    grid-column: 1;
-    grid-row: 2;
     max-width: none;
     margin: 0;
     gap: 14px;
@@ -607,17 +609,18 @@
     display: flex;
     flex-direction: column;
     padding: var(--panel-space);
+    border-top-width: 2px;
     border-radius: var(--panel-radius);
     background: linear-gradient(150deg, #19181e, #111216);
   }
-  .room-forms h2 {
+  .room-forms h2,
+  .welcome-discord h2 {
     font-size: var(--panel-title);
-  }
-  .room-forms p {
-    font-size: var(--body-size);
+    letter-spacing: -0.035em;
+    line-height: 1.25;
   }
   .room-forms label {
-    margin-top: 20px;
+    margin-block: 16px 8px;
     font-size: clamp(13px, 0.6vw, 18px);
   }
   .room-forms input:not([type='checkbox']) {
@@ -630,7 +633,7 @@
     font-size: var(--control-font);
   }
   .room-forms .checkbox-label {
-    margin-block: 14px 18px;
+    margin-block: 10px 14px;
     font-size: clamp(12px, 0.55vw, 17px);
     line-height: 1.5;
     min-height: 36px;
@@ -640,35 +643,73 @@
     min-width: 0;
     padding-top: clamp(8px, 0.6vw, 20px);
   }
+  .welcome-discord {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    padding: var(--panel-space) 0 0;
+    border-top: 1px solid var(--line);
+  }
+  .welcome-discord p {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: var(--body-size);
+    line-height: 1.55;
+  }
   @media (max-width: 1100px) {
     .welcome-hero {
       grid-template-columns: minmax(0, 1fr);
     }
     .welcome-stage {
+      grid-column: 1;
       grid-row: 4;
+      aspect-ratio: 16 / 9;
     }
   }
+  /* Start and Join are both on the first screen of a phone. */
   @media (max-width: 650px) {
     .welcome-hero {
       gap: 20px;
     }
-    .welcome-copy {
-      gap: 10px;
-    }
     .welcome-statement {
-      font-size: clamp(34px, 10.6vw, 56px);
+      font-size: clamp(32px, 10.4vw, 56px);
       letter-spacing: -0.055em;
     }
     .welcome .intro {
-      max-width: none;
+      margin-top: 10px;
       font-size: 15px;
     }
     .room-forms {
       grid-template-columns: 1fr;
-      gap: 16px;
+      gap: 12px;
     }
-    .room-forms > form + form .button {
-      margin-top: 18px;
+    .room-forms > form {
+      padding: 16px;
+    }
+    .room-forms label {
+      margin-top: 10px;
+    }
+    .room-forms .checkbox-label {
+      margin-block: 6px 8px;
+    }
+    .room-forms > .join {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 10px;
+    }
+    .join > :is(h2, label) {
+      grid-column: 1 / -1;
+    }
+    .join .button {
+      width: auto;
+      margin: 0;
+    }
+    .welcome-discord .button {
+      width: 100%;
+      justify-content: space-between;
     }
   }
   .app-shell {
