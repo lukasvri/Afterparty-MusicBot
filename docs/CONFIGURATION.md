@@ -27,7 +27,7 @@ File: `services/core/.env`. Docker Compose loads this file. After editing it, ru
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Yes | Your Discord bot token, not the OAuth client secret |
 | `DISCORD_GUILD_ID` | Yes | The initial owner server ID; the bot must already be installed there |
-| `PUBLIC_SITE_URL` | Yes | Your website origin, for example `https://afterparty.example.com` |
+| `PUBLIC_SITE_URL` | Yes | Your website origin, for example `https://afterparty.example.com`. Core also names its `/support` page as the contact when it asks the open music catalogs |
 | `PUBLIC_SITE_ADMIN_KEY` | Yes | A random bridge secret shared only with your website runtime |
 | `DISCORD_CLIENT_ID` | For admin setup | Your Discord Application ID; the running bot can also supply its own ID |
 | `DISCORD_CLIENT_SECRET` | For Discord admin login | The OAuth client secret for the same application |

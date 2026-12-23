@@ -181,8 +181,13 @@ Without enough mix songs, open catalogs supply the song relationships. `open-cat
 original song and artist at ListenBrainz (MusicBrainz and Apple's catalog help with names it does not know),
 reads which artists the same people listen to, and puts those with the same genre tags first. Songs by the
 nearest artists come from ListenBrainz, and top songs from Apple's public catalog. Neither needs a key. One song
-costs at most five requests and is remembered for a day. A refusal from a catalog rests it for six hours, a busy
-answer for a minute. Shared listeners alone favour the biggest pop stars, which is why genre decides first.
+usually costs five requests and is remembered for a day. All servers in one Core process share the pace that
+ListenBrainz and MusicBrainz ask for: at most one request a second to each, with a User-Agent that names the
+version and a public contact page (the `/support` page of `PUBLIC_SITE_URL`, or this repository). A lookup that
+would wait more than eight seconds for its turn is given up. A refusal from a catalog rests it for six hours. A
+busy answer rests it for as long as it asks, or a minute, and so does a web page in place of data. While every
+catalog is away, or finds nothing, radio uses the last good answer for up to 14 days and tries again every five
+minutes. Shared listeners alone favour the biggest pop stars, which is why genre decides first.
 
 Deezer is the fallback while it exists: its keyless API closes in January 2027. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 

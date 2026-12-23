@@ -7,6 +7,10 @@ const LISTENBRAINZ = 'https://api.listenbrainz.org/1/';
 const MUSICBRAINZ = 'https://musicbrainz.org/ws/2/';
 const REST_MS = 60_000;
 const REFUSED_REST_MS = 6 * 3600_000;
+/** Both services allow one request a second from an application. */
+const SPACING_MS = 1100;
+/** A longer queue is worse than doing without: somebody is waiting for the next song. */
+const LONGEST_WAIT_MS = 8000;
 /** People who listened to both in one sitting, over about twenty years of listening. */
 const TOGETHER =
   'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30';
@@ -44,36 +48,111 @@ function likeness(a: Map<string, number> | undefined, b: Map<string, number> | u
 }
 
 /**
+ * Turns and pauses for the open services. Every Discord server has its own catalog, but the rules
+ * count the whole application, so all catalogs in a process share one of these.
+ */
+export class CatalogPace {
+  private readonly next = new Map<string, number>();
+  private readonly resting = new Map<string, number>();
+  private readonly now: () => number;
+  private readonly wait: (ms: number) => Promise<unknown>;
+  constructor(
+    // Unlike the time of day, this clock is never set back or forward.
+    now: () => number = () => performance.now(),
+    wait: (ms: number) => Promise<unknown> = (ms) =>
+      new Promise((resolve) => setTimeout(resolve, ms)),
+  ) {
+    this.now = now;
+    this.wait = wait;
+  }
+  private check(host: string) {
+    if ((this.resting.get(host) ?? 0) > this.now())
+      throw new Error('The open music catalog is resting');
+  }
+  /** Resolves when a request to this host may start. */
+  async turn(host: string) {
+    this.check(host);
+    // The labs and the ordinary address are one service.
+    const service = host.split('.').slice(-2).join('.'),
+      now = this.now(),
+      start = Math.max(now, this.next.get(service) ?? 0);
+    if (start - now > LONGEST_WAIT_MS) throw new Error('The open music catalog is busy');
+    this.next.set(service, start + SPACING_MS);
+    if (start === now) return;
+    await this.wait(start - now);
+    this.check(host);
+  }
+  rest(host: string, ms: number) {
+    this.resting.set(host, this.now() + ms);
+  }
+}
+const sharedPace = new CatalogPace();
+
+const REPOSITORY = 'https://github.com/lukasvri/Afterparty-MusicBot';
+/** MetaBrainz asks for a page where the people behind an application can be reached. */
+export function contactAgent(site: string, version: string) {
+  const url = URL.parse(site),
+    own = url?.protocol === 'https:' && url.hostname.includes('.');
+  return `Afterparty/${version || '3.0'} ( ${own ? `https://${url.host}/support` : REPOSITORY} )`;
+}
+
+/** How long a busy service wants to be left alone, in milliseconds. */
+function restFor(headers: Headers) {
+  const after = headers.get('retry-after') ?? headers.get('x-ratelimit-reset-in');
+  if (!after?.trim()) return REST_MS;
+  const ms = /^\s*\d+(?:\.\d+)?\s*$/.test(after)
+    ? Number(after) * 1000
+    : Date.parse(after) - Date.now();
+  return Number.isFinite(ms) ? Math.min(REFUSED_REST_MS, Math.max(SPACING_MS, ms)) : REST_MS;
+}
+
+/**
  * Related artists and their most played songs from ListenBrainz and MusicBrainz. Both are open
  * databases (CC0) that need no account. They supply names only, never audio.
  */
 export class OpenCatalog {
   private readonly request: typeof fetch;
-  private readonly now: () => number;
-  /** A service that asks for fewer requests is left alone for a while. */
-  private readonly resting = new Map<string, number>();
-  constructor(request: typeof fetch = fetch, now: () => number = Date.now) {
+  private readonly pace: CatalogPace;
+  private readonly agent: string;
+  constructor(
+    request: typeof fetch = fetch,
+    {
+      pace = sharedPace,
+      agent = contactAgent('', ''),
+    }: { pace?: CatalogPace; agent?: string } = {},
+  ) {
     this.request = request;
-    this.now = now;
+    this.pace = pace;
+    this.agent = agent;
   }
   private async read(url: URL, body?: unknown): Promise<unknown> {
-    if ((this.resting.get(url.host) ?? 0) > this.now())
-      throw new Error('The open music catalog is resting');
+    await this.pace.turn(url.host);
     const response = await this.request(url, {
       signal: AbortSignal.timeout(6000),
       headers: {
-        'User-Agent': 'Afterparty/3.0',
+        'User-Agent': this.agent,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       },
       ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
     });
-    if (response.status === 429 || response.status === 503)
-      this.resting.set(url.host, this.now() + REST_MS);
+    if (
+      response.status === 429 ||
+      response.status === 503 ||
+      Number(response.headers.get('x-ratelimit-remaining') ?? 1) <= 0
+    )
+      this.pace.rest(url.host, restFor(response.headers));
     // Some parts now ask for an account. A refusal is an answer, not something to try again.
     if (response.status === 401 || response.status === 403)
-      this.resting.set(url.host, this.now() + REFUSED_REST_MS);
+      this.pace.rest(url.host, REFUSED_REST_MS);
     if (!response.ok) throw new Error('The open music catalog is unavailable');
-    return response.json();
+    const answer = await response.text();
+    try {
+      return JSON.parse(answer);
+    } catch {
+      // An overloaded or guarded service can answer with a web page and still call it a success.
+      this.pace.rest(url.host, REST_MS);
+      throw new Error('The open music catalog is unavailable');
+    }
   }
   private url(base: string, path: string, query: Record<string, string> = {}) {
     const url = new URL(path, base);

@@ -39,7 +39,8 @@ import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deeze
 import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Audius, audiusStream, audiusUrl } from './audius.ts';
 import { appleRef, isAppleMusic, loadApple } from './apple-music.ts';
-import { OpenCatalog } from './open-catalog.ts';
+import { contactAgent, OpenCatalog } from './open-catalog.ts';
+import { packageVersion } from './guess-source-config.ts';
 import type { ListedSong } from './playlist-songs.ts';
 import { Recommendations } from './recommendations.ts';
 import {
@@ -342,7 +343,13 @@ export class Providers {
     this.deezerMetadata = env.DEEZER_METADATA === '1';
     this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP !== '0';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
-    this.recommendations = new Recommendations(store, undefined, new OpenCatalog());
+    this.recommendations = new Recommendations(
+      store,
+      undefined,
+      new OpenCatalog(undefined, {
+        agent: contactAgent(env.PUBLIC_SITE_URL ?? '', packageVersion),
+      }),
+    );
   }
   async youtube<K extends keyof YouTubeResponses>(
     path: K,
