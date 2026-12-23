@@ -2315,3 +2315,51 @@ for (const sampleAge of [4900, 5990])
       f.client.destroy();
     }
   });
+
+test('a remote control never delays a start, and tells its real delay before it plays', async () => {
+  for (const [saved, real] of [
+    [null, ''],
+    ['{"load":0.82}', '&lead=820'],
+  ] as const) {
+    const f = streamFixture();
+    if (saved) f.data.set('afterparty-player-lead-v1', saved);
+    f.client.setSilent(true);
+    await f.client.join('ROOM0001');
+    assert.deepEqual(f.streamUrls, ['/api/realtime/stream?room=ROOM0001&lead=0']);
+    const silent = f.sources[0];
+    silent.open();
+    await flush();
+    silent.send({ ...f.snapshot, version: 2, serverTime: 1100 });
+    f.client.setSilent(false);
+    // At once, because the player starts in the same press.
+    assert.deepEqual(f.streamUrls.slice(1), [`/api/realtime/stream?room=ROOM0001${real}`]);
+    assert.equal(silent.readyState, 2, 'the silent stream is closed');
+    f.client.setSilent(false);
+    assert.equal(f.sources.length, 2, 'the stream is replaced once');
+    assert.equal(f.state.connection, 'connected');
+    assert.equal(f.state.room?.version, 2, 'the room stays while the stream is replaced');
+    f.sources[1].open();
+    f.now = 200;
+    silent.send({ ...f.snapshot, version: 9, serverTime: 1200 });
+    assert.equal(f.state.room?.version, 2, 'the old stream is retired');
+    f.sources[1].send({ ...f.snapshot, version: 3, serverTime: 1200 });
+    assert.equal(f.state.room?.version, 3, 'the measured clock is still trusted');
+    f.client.destroy();
+  }
+});
+
+test('leaving silent mode while the stream waits to try again does not open it twice', async () => {
+  const f = streamFixture();
+  f.client.setSilent(true);
+  await f.client.join('ROOM0001');
+  f.sources[0].open();
+  await flush();
+  f.sources[0].fail(true);
+  const retries = f.scheduled.slice();
+  f.client.setSilent(false);
+  assert.equal(f.sources.length, 2);
+  retries.forEach((retry) => retry());
+  await flush();
+  assert.equal(f.sources.filter((source) => source.readyState !== 2).length, 1);
+  f.client.destroy();
+});

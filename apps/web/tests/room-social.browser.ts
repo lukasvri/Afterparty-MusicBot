@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
 import type { SocialState } from '../../../services/core/src/social.ts';
+import { openRoomTab } from './room-fixture.ts';
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
 const code = 'TESTROOM',
@@ -138,6 +139,7 @@ for (const width of [1440, 390])
     try {
       await page.goto(`${origin}/?room=${code}`);
       await page.getByText('Synthetic soundtrack', { exact: true }).first().waitFor();
+      await openRoomTab(page);
       const games = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', {
         name: 'Games',
         exact: true,

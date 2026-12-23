@@ -127,16 +127,22 @@
     line-height: 1;
     animation: rise 2.6s ease-out both;
   }
+  /* On a TV they float over the foot of the column beside the video and take no space. */
   .reaction-bar.tv {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: block;
     padding: 0;
     border: 0;
+    pointer-events: none;
   }
   .tv .stage {
-    height: calc(var(--tv-body) * 7);
+    height: calc(26 * var(--u));
   }
   .tv .stage span {
-    font-size: calc(var(--tv-body) * 3);
+    font-size: calc(7 * var(--u));
   }
   p {
     grid-column: 1 / -1;

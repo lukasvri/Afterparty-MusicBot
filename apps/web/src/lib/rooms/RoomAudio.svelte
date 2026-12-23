@@ -199,6 +199,8 @@
     playing,
     clock = () => ({ position, playing, startsIn: 0 }),
     autoStart = false,
+    remote = false,
+    onStart,
     canControl = false,
     canSeek = canControl,
     controlBusy = false,
@@ -214,6 +216,10 @@
     /** The shared clock at this very moment. The two values above are from the last update. */
     clock?: () => { position: number; playing: boolean; startsIn: number };
     autoStart?: boolean;
+    /** The video plays on another screen, and this device only controls the room. */
+    remote?: boolean;
+    /** Just before this device starts a player of its own. */
+    onStart?: () => void;
     canControl?: boolean;
     canSeek?: boolean;
     controlBusy?: boolean;
@@ -903,6 +909,7 @@
       return;
     }
     if (loading) return;
+    if (!enabled) onStart?.();
     loading = true;
     const current = ++generation;
     startupTimer = setTimeout(() => {
@@ -1095,6 +1102,11 @@
     }, 250);
     return () => clearInterval(timer);
   });
+  /** Nothing to tell: small screens and a TV then leave the status line out. */
+  const well = $derived(
+    !failedSource &&
+      (!enabled || Boolean(nativePending) || (ready && !localPaused && (playing || room.playing))),
+  );
   onDestroy(() => {
     disposed = true;
     clearTimeout(startTimer);
@@ -1149,9 +1161,17 @@
           <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
         {/if}
         <button class="button primary" onclick={activate} disabled={loading}>
-          <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
+          <Icon name="headphones" />{loading
+            ? 'Connecting audio…'
+            : remote
+              ? 'Watch here too'
+              : 'Enable room audio'}
         </button>
-        <p>Listen together. Audio starts when you choose.</p>
+        <p>
+          {remote
+            ? 'This is a remote. The video plays on the other screen.'
+            : 'Listen together. Audio starts when you choose.'}
+        </p>
       </div>
     {/if}
   </div>
@@ -1179,7 +1199,7 @@
     </div>
   {/if}
 </div>
-<div class="player-status" role="status">
+<div class={['player-status', { well }]} role="status">
   <span
     class={['status-dot', { online: enabled && ready && !failedSource && playing && !localPaused }]}
   ></span>
@@ -1330,7 +1350,7 @@
     gap: 9px;
     margin-top: 14px;
     color: var(--muted);
-    font-size: var(--tv-body, 13px);
+    font-size: 13px;
   }
   .control-scope {
     margin-left: auto;

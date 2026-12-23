@@ -350,7 +350,8 @@ The original real-world #37 disconnect remains unverified.
 Review additionally exposed an automatic remount resuming a guest's local pause
 after browsing Open rooms. The new regression failed on that sequence. The room
 view now remains mounted behind the directory, retaining the actual iframe and
-local pause, while its hidden keyboard shortcuts are disabled. Browser fixtures
+local pause. The player was hidden there at first; since 3.0 it stays in view beside
+the directory, at least 200 by 200 pixels, so its keyboard shortcuts work there too. Browser fixtures
 simulate the official player boundary, with no provider media or Discord account;
 their success does not establish real-device autoplay permission or audible quality.
 

@@ -81,9 +81,6 @@
   .compact {
     margin-bottom: 0;
   }
-  .compact h1 {
-    font-size: var(--tv-title);
-  }
   .compact .page-eyebrow {
     display: none;
   }

@@ -40,9 +40,9 @@ side panel, stacked below the player on narrow screens. Hidden panels are inert,
 while searches, unfinished library fields and metadata jobs retain their state.
 The library mounts only after its first explicit visit. Room and device settings
 share the player disclosure; optional social extras stay within the player card.
-A mobile dock returns directly to player, search, queue and library. One room
-invitation panel groups QR and public-link copying, with selection after clipboard
-failure. The library groups collection, import and festival sections under local jump links.
+On a phone the video stays above the tabs for queue, search, library and room. One room
+invitation panel beside the video groups sharing, public-link copying and the QR code, with
+selection after clipboard failure. The library groups collection, import and festival sections under local jump links.
 `rooms/RoomQueue.svelte` owns compact native track disclosures and keyboard focus;
 existing clients retain command authority and revision checks. Room discovery
 filters the loaded list locally, preserves good cards after a failed refresh and

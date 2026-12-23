@@ -5,6 +5,7 @@
   import DJDesk from '#lib/admin/DJDesk.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
+  import { queueKeys } from '#lib/rooms/queue-keys.ts';
 
   import { onMount } from 'svelte';
   import {
@@ -45,6 +46,7 @@
   const selected = $derived(view.guilds.find((guild) => guild.id === view.guildId));
   const detail = $derived(view.detail);
   const playback = $derived(detail?.state);
+  const rowKeys = $derived(queueKeys(playback?.queue ?? []));
   const invite = $derived(safeAdminLink(view.invite, view.guildId || undefined));
   onMount(() => {
     client = createAdminClient();
@@ -387,7 +389,7 @@
             </form>
             <h3>Up next <span class="muted">{playback?.queue.length ?? 0}</span></h3>
             <ol class="queue">
-              {#each playback?.queue ?? [] as video, index (`${video.entryId ?? video.id}:${index}`)}<li>
+              {#each playback?.queue ?? [] as video, index (rowKeys[index])}<li>
                   <QueueTrack {video} {index} />
                   <div class="queue-actions">
                     <button

@@ -7,6 +7,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import type { Room, Video } from '../../../lib/types.ts';
+import { openRoomTab } from './room-fixture.ts';
 
 const preview = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(preview).hostname));
@@ -594,6 +595,7 @@ test(
       assert.equal(await host.page.getByRole('button', { name: 'Next track' }).isEnabled(), true);
       assert.equal(await guest.page.getByRole('button', { name: 'Next track' }).isDisabled(), true);
       await host.page.getByText('Room settings', { exact: true }).click();
+      await openRoomTab(guest.page);
       await guest.page.getByText('Room settings', { exact: true }).click();
       assert.equal(
         await host.page.getByRole('button', { name: 'Invite a co-host', exact: true }).isVisible(),

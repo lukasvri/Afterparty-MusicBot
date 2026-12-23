@@ -4,6 +4,9 @@ import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
+  // TV browsers stay on the Chromium they were sold with. A newer target would write media
+  // queries they cannot read, and TV mode would lose its layout.
+  build: { cssTarget: ['chrome94', 'edge94', 'firefox100', 'safari15.4'] },
   resolve: { alias: { '@': fileURLToPath(new URL('../..', import.meta.url)) } },
   plugins: [
     sveltekit({

@@ -67,6 +67,8 @@ export type RoomClientState = {
 type Storage = Pick<typeof browserStorage, 'get' | 'set'>;
 type RoomStream = Pick<EventSource, 'addEventListener' | 'close' | 'readyState'>;
 export type RoomClientOptions = {
+  /** A room is not there any more. */
+  onEnded?: (code: string) => void;
   request?: typeof browserRequest;
   storage?: Storage;
   now?: () => number;
@@ -87,6 +89,8 @@ type Realtime = {
   epoch: string;
   latest: Room | null;
   freshUntil: number;
+  /** Opens the stream again at once, with what this device now says about itself. */
+  reopen?: () => void;
   retry?: ReturnType<typeof setTimeout>;
   measure?: ReturnType<typeof setTimeout>;
   lease?: ReturnType<typeof setTimeout>;
@@ -170,6 +174,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       : options.eventSource;
   const listeners = new Set<(state: RoomClientState) => void>();
   const reactionListeners = new Set<(reaction: LiveReaction) => void>();
+  /** This device plays nothing, so no song has to wait for it. */
+  let silent = false;
   let state: RoomClientState = {
     room: null,
     connection: 'idle',
@@ -408,13 +414,17 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     target.realtime = live;
     const activeStream = () => current(target) && target.realtime === live;
     const connect = () => {
-      if (!activeStream() || !eventSource) return;
+      if (!activeStream() || !eventSource || live.source) return;
       let source: RoomStream;
       try {
         const lead = createPlayerLead(storage.get(PLAYER_LEAD_KEY));
         source = eventSource(
           `/api/realtime/stream?room=${target.code}` +
-            (lead.knows('load') ? `&lead=${Math.round(lead.seconds('load') * 1000)}` : ''),
+            (silent
+              ? '&lead=0'
+              : lead.knows('load')
+                ? `&lead=${Math.round(lead.seconds('load') * 1000)}`
+                : ''),
         );
       } catch {
         live.retry = schedule(connect, 10000);
@@ -533,6 +543,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (live.source) void sampleClock(target, live);
       live.measure = schedule(measure, 10000);
     };
+    live.reopen = () => {
+      if (live.retry !== undefined) cancel(live.retry);
+      live.source?.close();
+      live.source = null;
+      connect();
+    };
     connect();
     // Measured while the stream opens, so its first message can start the music.
     if (live.source) void sampleClock(target, live);
@@ -558,6 +574,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (current(target) && target.serial === serial && !clockDiscontinuity()) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) target.accessLost = true;
+        if (status === 404) options.onEnded?.(target.code);
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
         publish({
           connection: 'reconnecting',
@@ -870,6 +887,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       await read(target, true);
       poll(target);
       return current(target) && state.room !== null;
+    },
+    /** A remote control is silent. It must stop being so before its player starts. */
+    setSilent(value: boolean) {
+      if (silent === value) return;
+      silent = value;
+      session?.realtime?.reopen?.();
     },
     async refresh() {
       if (clockDiscontinuity()) return;
