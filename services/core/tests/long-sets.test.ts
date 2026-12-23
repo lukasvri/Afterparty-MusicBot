@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ComponentType, ModalSubmitFields } from 'discord.js';
+import { ComponentType, MessageFlags, ModalSubmitFields } from 'discord.js';
 import { jumpForm } from '../src/player-forms.ts';
 import { formatTime } from '../src/player-message.ts';
 import {
@@ -102,6 +102,54 @@ test('the saved moment can become the whole set, in the same private message', a
   await settle();
   assert.match(twice.at(-1)!.text, /no longer saved/);
   assert.deepEqual(favorites(f), [[set.title, link]]);
+});
+
+test('a disk that takes nothing keeps the saved moment and the bot', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const [why, refuse, allow] of [
+    ['no write at all', 'PRAGMA query_only=ON', 'PRAGMA query_only=OFF'],
+    [
+      'only the new favorite',
+      "CREATE TRIGGER full BEFORE INSERT ON favorites BEGIN SELECT RAISE(ABORT, 'full'); END",
+      'DROP TRIGGER full',
+    ],
+  ])
+    await t.test(why, async (each) => {
+      const f = discordFixture(each);
+      await play(f, set, 2540);
+      const said = f.press('krutt:favorite');
+      await settle();
+      const [button] = buttons(said.at(-1)!),
+        moment = [['42:10 · Live at the Main Stage', link + '&t=2530s']];
+      f.store.db.exec(refuse);
+      const refused = f.press(button.custom_id!);
+      await settle();
+      // An own answer, so that the button is still there for another try.
+      assert.deepEqual(
+        refused.map(({ how }) => how),
+        ['reply'],
+      );
+      assert.match(refused[0].text, /could not be completed/);
+      assert.equal((refused[0].reply as { flags: number }).flags, MessageFlags.Ephemeral);
+      assert.deepEqual(favorites(f), moment);
+      f.store.db.exec(allow);
+      f.press(button.custom_id!);
+      await settle();
+      assert.deepEqual(favorites(f), [[set.title, link]]);
+    });
+});
+
+test('many saved moments leave room for the ordinary favorites', async (t) => {
+  const f = discordFixture(t);
+  await play(f);
+  for (let n = 1; n <= 12; n++)
+    f.store.favorite(ME, `1:${n + 10}:00 · Big set`, `${link}&t=${4200 + n * 60}s`);
+  f.store.favorite(ME, 'Levels', 'https://www.youtube.com/watch?v=' + song(5).id);
+  const [added] = f.press('krutt:add');
+  const form = (added.reply as { toJSON(): Form }).toJSON();
+  const offered = form.components[1].component.options!.map(({ label }) => label);
+  assert.equal(offered[0], '⭐ Levels');
+  assert.equal(offered.filter((label) => label.includes('Big set')).length, 5);
 });
 
 test('the Jump form offers moments and even times that Discord accepts', () => {

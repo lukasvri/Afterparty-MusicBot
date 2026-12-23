@@ -389,6 +389,42 @@ test('a sleep timer still stops the music when the disk is full', async (t) => {
   }
 });
 
+test('a saved sleep time lets a server start while the disk is full', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  t.mock.method(console, 'warn', () => {});
+  for (const [when, minutes] of [
+    ['passed', -1],
+    ['still to come', 1],
+  ] as const)
+    await t.test(when, () => {
+      const s = session(A),
+        until = Date.now() + minutes * 60_000;
+      try {
+        s.store.set('sleep-until', until);
+        s.store.db.exec('PRAGMA query_only=ON');
+        const stop = t.mock.method(s.engine, 'stop', () => {});
+        s.commands.restoreSleep();
+        assert.equal(stop.mock.callCount(), when === 'passed' ? 1 : 0);
+        assert.equal(s.commands.sleepUntil, when === 'passed' ? null : until);
+        t.mock.timers.tick(60_000);
+        assert.equal(stop.mock.callCount(), 1);
+      } finally {
+        s.close();
+      }
+    });
+});
+
+test('somebody who sets a sleep timer still hears that it was not saved', async () => {
+  const s = session(A);
+  try {
+    s.store.db.exec('PRAGMA query_only=ON');
+    await assert.rejects(s.commands.execute({ action: 'sleep', minutes: 1 }), /readonly/);
+  } finally {
+    s.commands.cancelSleep();
+    s.close();
+  }
+});
+
 test('a failed transaction reports its own error, also when SQLite has already undone it', () => {
   const dir = mkdtempSync(join(tmpdir(), 'afterparty-rollback-')),
     store = new Store(join(dir, 'core.sqlite'));

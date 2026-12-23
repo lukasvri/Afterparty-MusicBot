@@ -84,6 +84,17 @@ test('the line under the voice channel names no song of the game, right or wrong
   for (const line of lines) for (const name of named) assert(!line!.includes(name), name);
 });
 
+test('a game goes on while the disk is full', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const g = setup(t);
+  g.store.db.exec('PRAGMA query_only=ON');
+  await g.command('start', { rounds: 3 });
+  await g.question(1);
+  for (const who of PEOPLE) await g.press(who, g.right().custom_id);
+  await g.question(2);
+  await g.command('stop');
+});
+
 test('the music waits for the first song and continues at its place afterwards', async (t) => {
   const g = setup(t);
   await g.engine.startTrack(song(1), 0);

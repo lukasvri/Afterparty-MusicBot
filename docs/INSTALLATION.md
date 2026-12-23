@@ -37,7 +37,7 @@ Commands below run from the repository root unless a step explicitly changes dir
 6. Enable Developer Mode in your Discord client. Right-click the test server and copy its server ID into `DISCORD_GUILD_ID`.
 7. Optionally copy a text channel ID into `MUSIC_TEXT_CHANNEL_ID` to choose where the player appears.
 
-**Set Voice Channel Status** lets the bot show the song under the name of the voice channel. The install link asks for it, but a server that already has the bot must grant it by hand: open **Server Settings**, **Roles**, the bot's role, and turn it on. Without it the bot works as before and shows no status. It leaves a status that somebody else wrote until that is removed. Turn the feature off with **Show the song under the voice channel** in the admin settings.
+**Set Voice Channel Status** lets the bot show the song under the name of the voice channel. The install link asks for it, but a server that already has the bot must grant it by hand: open **Server Settings**, **Roles**, the bot's role, and turn it on. Without it the bot works as before and shows no status. It leaves a status that somebody else wrote until that is removed. If somebody disconnects or moves the bot by hand, its last line can stay under the old channel, because a bot may only change the status of the channel it is in: use `/disconnect` to stop the bot, or remove the line by hand. Turn the feature off with **Show the song under the voice channel** in the admin settings.
 
 Core uses the Guilds and Guild Voice States gateway intents. It does not require the privileged Message Content intent for slash commands. You do not need to configure an HTTP Interactions Endpoint for Core: it receives interactions through the gateway.
 

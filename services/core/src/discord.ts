@@ -212,7 +212,7 @@ function chooseMusicChannel(
     guild.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ?? channel;
   if (!target?.isTextBased() || !('send' in target)) return;
   bot.musicChannelId = target.id;
-  bot.engine.store.set('music-channel', target.id);
+  bot.engine.store.cache('music-channel', target.id);
 }
 export class DiscordBot {
   metrics: Metrics;
@@ -435,20 +435,27 @@ export class DiscordBot {
     const { store } = this.engine,
       author = interaction.user.id,
       [, id, seconds] = playerAction(interaction.customId).split(':'),
-      link = 'https://www.youtube.com/watch?v=' + id,
-      moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
-    if (moment) {
-      store.removeFavorite(author, moment.name);
-      store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
-    }
-    await interaction
-      .update({
+      link = 'https://www.youtube.com/watch?v=' + id;
+    try {
+      const moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
+      if (moment)
+        store.transaction(() => {
+          store.removeFavorite(author, moment.name);
+          store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
+        });
+      await interaction.update({
         content: moment
           ? '⭐ Saved the whole set to your favorites.'
           : 'That moment is no longer saved.',
         components: [],
-      })
-      .catch((error) => logFailure('save-whole', error));
+      });
+    } catch (error) {
+      logFailure('save-whole', error);
+      // An own answer leaves the button there for another try.
+      await interaction
+        .reply({ content: refusal(error), flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+    }
   }
   /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
   async playMessage(interaction: MessageContextMenuCommandInteraction) {
@@ -523,11 +530,14 @@ export class DiscordBot {
         return value.trim() && value.length <= 100 && words.every((word) => text.includes(word));
       },
       choices = new Map<string, string>();
-    // Leave room for recent songs below a long list of favorites.
-    for (const f of this.engine.store
-      .favorites(author)
-      .filter((f) => matches(f.query, f.name))
-      .slice(0, 10))
+    const favorites = this.engine.store.favorites(author).filter((f) => matches(f.query, f.name)),
+      isMoment = ({ query }: { query: string }) => startTime(query) > 0;
+    // Leave room for recent songs below a long list of favorites. The name of a moment starts
+    // with its time, so by name alone a few long sets would push every song out.
+    for (const f of [
+      ...favorites.filter((f) => !isMoment(f)).slice(0, 10),
+      ...favorites.filter(isMoment).slice(0, 5),
+    ])
       choices.set(f.query, '⭐ ' + f.name);
     const videos = new Set([...choices.keys()].map(youtubeId));
     // A long set that was left goes first, with a link to where it stopped.

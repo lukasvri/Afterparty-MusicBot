@@ -9,6 +9,7 @@ import {
 import { CORE_OFFLINE } from '../../../../../services/core/src/bridge-checkpoint.ts';
 import { LiveClock } from '../../../../../lib/live-clock.ts';
 import {
+  ROOM_ANSWER_MS,
   ROOM_COAST_MS,
   ROOM_QUEUE_LIMIT,
   roomQueueCapacity,
@@ -169,6 +170,11 @@ export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
 const CLOCK_MEMORY_MS = 60000;
 /** An authenticated read this close to its end cannot carry the music until the next answer. */
 const NEXT_READ_MS = 1500;
+/**
+ * Frames come every second. With this much left of the lease of the last one, the stream has gone
+ * quiet, and a read still gets its answer, also when Core has none, before the video would stop.
+ */
+const FRAME_MISSING_MS = ROOM_ANSWER_MS + 500;
 /** Browser rooms only. The existing website owns authorization, persistence and progression. */
 export function createRoomClient(options: RoomClientOptions = {}) {
   const request = options.request ?? browserRequest;
@@ -610,8 +616,10 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
         // Every change goes through Core, so while it is away there is nothing newer to miss.
         // A device that slept first needs a fresh answer about where the music is.
+        // The website's own read limit, which one home can reach together, says nothing about Core.
         target.coreAway =
-          (error as { code?: string })?.code === CORE_OFFLINE &&
+          ((error as { code?: string })?.code === CORE_OFFLINE ||
+            (status === 429 && coasting(target))) &&
           target.authority !== null &&
           !target.accessLost &&
           !target.awaitingClock;
@@ -627,21 +635,24 @@ export function createRoomClient(options: RoomClientOptions = {}) {
   };
   const poll = (target: Session) => {
     if (!current(target)) return;
+    const interval = options.pollMs ?? 1000,
+      quietIn = (target.realtime?.freshUntil ?? 0) - now() - FRAME_MISSING_MS,
+      wait = quietIn > 0 ? Math.min(interval, quietIn) : interval;
     timer = schedule(() => {
       if (!current(target) || clockDiscontinuity()) return;
       const live = target.realtime;
       // SSE supplies the live timeline. Keep authenticated roles and presence
       // bounded to five seconds without repeating the same snapshot each second.
-      // The local one-second timer restores reads as soon as the live lease fails.
+      // The local timer restores reads as soon as the frames stay away.
       const liveFresh =
         live?.calibrated &&
         live.source?.readyState === 1 &&
-        live.freshUntil > now() &&
+        live.freshUntil - now() > FRAME_MISSING_MS &&
         state.connection === 'connected';
       const authorityFresh = target.authority && now() - target.authority.receivedAt < 5000;
       if (liveFresh && authorityFresh) poll(target);
       else void read(target).finally(() => poll(target));
-    }, options.pollMs ?? 1000);
+    }, wait);
   };
   const mutate = async (
     action: RoomAction,

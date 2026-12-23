@@ -128,7 +128,10 @@ test('player posts a regular bot message, serializes updates and recovers a dele
       queue: [],
       paused: false,
       loop: false,
-      store: { get: (k: string) => saved.get(k), set: (k: string, v: unknown) => saved.set(k, v) },
+      store: {
+        get: (k: string) => saved.get(k),
+        cache: (k: string, v: unknown) => saved.set(k, v),
+      },
     },
   };
   const player = new PlayerMessage(bot as never);
@@ -245,7 +248,10 @@ function playerFixture() {
       queue: [],
       paused: false,
       loop: false,
-      store: { get: (k: string) => saved.get(k), set: (k: string, v: unknown) => saved.set(k, v) },
+      store: {
+        get: (k: string) => saved.get(k),
+        cache: (k: string, v: unknown) => saved.set(k, v),
+      },
     },
   };
   return {

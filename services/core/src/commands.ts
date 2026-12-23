@@ -247,9 +247,12 @@ export class Commands {
   }
   /** Stops the music at a moment that also holds when the bot restarts before it. */
   private sleepAt(until: number) {
+    this.engine.store.set('sleep-until', until);
+    this.sleepTimer(until);
+  }
+  private sleepTimer(until: number) {
     if (this.sleep) clearTimeout(this.sleep);
     this.sleepUntil = until;
-    this.engine.store.set('sleep-until', until);
     this.sleep = setTimeout(
       () => {
         this.cancelSleep();
@@ -270,8 +273,9 @@ export class Commands {
   restoreSleep() {
     const until = this.engine.store.get<number | null>('sleep-until', null);
     if (until === null) return;
-    if (until > Date.now()) return this.sleepAt(until);
-    this.engine.store.set('sleep-until', null);
+    if (until > Date.now()) return this.sleepTimer(until);
+    // A full disk must not keep the server from starting.
+    this.engine.store.cache('sleep-until', null);
     this.engine.stop();
   }
   async execute(

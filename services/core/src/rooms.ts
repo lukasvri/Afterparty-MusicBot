@@ -32,6 +32,7 @@ export const ROOM_CHECK_MS = 500;
 /** Radio stops choosing songs when nobody has been in the room for this long. */
 export const ROOM_WAIT_MS = 600000;
 const SWEEP_MS = 3600000;
+const SAVE_AGAIN_MS = 5000;
 type Saved = {
   code: string;
   name: string;
@@ -53,7 +54,7 @@ export class Rooms extends EventEmitter {
   radioCatalog: () => RadioCatalog = () => ({});
   /** How long a new video has to wait for the devices in this room. */
   startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
-  /** How many devices have this room's live stream open, when somebody counts them. */
+  /** How many devices are in this room, when somebody counts them. */
   devices: (code: string) => number | undefined = () => undefined;
   /** When somebody was last known to be here. Without an entry: when Core started. */
   private seen = new Map<string, number>();
@@ -61,6 +62,7 @@ export class Rooms extends EventEmitter {
   private sweptAt = -Infinity;
   /** Rooms that moved on by themselves while the disk was full. Newer than their rows. */
   private unsaved = new Map<string, Saved>();
+  private savedAgainAt = -Infinity;
   private endings = new Map<string, ReturnType<typeof setTimeout>>();
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
@@ -280,6 +282,12 @@ export class Rooms extends EventEmitter {
     this.emit('change', code);
     return this.snapshot(code);
   }
+  /** A long set can play for hours without another change to save the room with. */
+  private saveKept() {
+    this.savedAgainAt = this.now();
+    for (const room of this.unsaved.values())
+      if (!this.store.trySave(() => this.save(room))) return;
+  }
   /** Rooms last 48 hours. Their rows are of no use to anybody after that. */
   private sweep() {
     const now = this.now();
@@ -296,6 +304,7 @@ export class Rooms extends EventEmitter {
   async tick() {
     if (this.stopped) return;
     this.sweep();
+    if (this.now() - this.savedAgainAt >= SAVE_AGAIN_MS) this.saveKept();
     const rows = this.store
       .prepare(
         "SELECT data FROM video_rooms WHERE json_extract(data,'$.expiresAt')>? AND json_extract(data,'$.state.playing')=1",
@@ -365,6 +374,7 @@ export class Rooms extends EventEmitter {
     this.endings.set(room.code, ending);
   }
   dispose() {
+    if (!this.stopped) this.saveKept();
     this.stopped = true;
     for (const ending of this.endings.values()) clearTimeout(ending);
     this.endings.clear();

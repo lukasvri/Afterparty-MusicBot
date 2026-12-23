@@ -24,6 +24,27 @@ function catalog(f: Fixture) {
 const titles = (tracks: (Track | null)[]) => tracks.map((track) => track?.title);
 const heard = (f: Fixture) => titles([f.engine.current, ...f.engine.queue]);
 
+test('a full disk does not make a song that was added look refused', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const channel of ['music', ''])
+    await t.test(channel || 'no music channel chosen yet', async (each) => {
+      const f = discordFixture(each);
+      catalog(f);
+      f.bot.musicChannelId = channel;
+      f.store.db.exec('PRAGMA query_only=ON');
+      const said = f.slash('play', { query: 'Song 1' });
+      await settle();
+      assert.deepEqual(heard(f), ['Song 1']);
+      assert.equal(f.cards().length, 1);
+      assert.equal(f.bot.musicChannelId, 'music');
+      assert.deepEqual(
+        said.map(({ how }) => how),
+        ['deferReply', 'deleteReply'],
+        said.at(-1)!.text,
+      );
+    });
+});
+
 test('what somebody pastes is read as one entry for each song', () => {
   const [a, b, c] = [video(1), video(2), video(3)];
   for (const [text, lines] of [
