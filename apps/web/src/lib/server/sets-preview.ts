@@ -1,9 +1,10 @@
 import { readSetChoice } from '../library/set-address.ts';
-import { FESTIVALS, artistName, concertSets, setById } from '../library/set-index.ts';
 
 /** What a shared link to festival sets says in a chat. Only words of our own catalog appear there. */
-export function setsPreview(search: URLSearchParams) {
+export async function setsPreview(search: URLSearchParams) {
   if (search.get('view') !== 'sets') return null;
+  // Every other page leaves the list alone.
+  const { FESTIVALS, artistName, concertSets, setById } = await import('../library/set-index.ts');
   const choice = readSetChoice(search),
     set = setById(choice.set),
     festival = FESTIVALS.find(({ id }) => id === choice.festival),

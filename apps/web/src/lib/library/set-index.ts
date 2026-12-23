@@ -46,18 +46,34 @@ const membersOf = (artist: string) => {
   const all = performersOf(artist);
   return all.length > 1 ? all.slice(1) : all;
 };
-const members = new Map(
-  SET_INDEX.map((set) => [set, membersOf(set.artist).map((name) => normalized(name))]),
-);
-const credits = new Map(SET_INDEX.map((set) => [normalized(set.artist), set]));
-const names = new Map(
-  SET_INDEX.flatMap((set) => membersOf(set.artist).map((name) => [normalized(name), name])),
-);
-export const artistName = (key: string) => names.get(key) ?? credits.get(key)?.artist;
+let known: ReturnType<typeof readPeople> | undefined;
+/** Read when a page first needs the artists. */
+const people = () => (known ??= readPeople());
+function readPeople() {
+  const members = new Map<FestivalSet, string[]>(),
+    credits = new Map<string, FestivalSet>(),
+    names = new Map<string, string>(),
+    counts = new Map<string, number>();
+  for (const set of SET_INDEX) {
+    const own = membersOf(set.artist).map((name) => {
+      const key = normalized(name);
+      names.set(key, name);
+      return key;
+    });
+    members.set(set, own);
+    credits.set(normalized(set.artist), set);
+  }
+  for (const set of concertSets())
+    for (const key of members.get(set) ?? []) counts.set(key, (counts.get(key) ?? 0) + 1);
+  return { members, credits, names, counts };
+}
+export const artistName = (key: string) =>
+  key ? (people().names.get(key) ?? people().credits.get(key)?.artist) : undefined;
 
 /** Everybody who plays in these sets, by name. */
 export function artistsIn(sets: readonly FestivalSet[]): SetArtist[] {
-  const counts = new Map<string, number>();
+  const { members, names } = people(),
+    counts = new Map<string, number>();
   for (const key of sets.flatMap((set) => members.get(set) ?? []))
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
   return [...counts]
@@ -66,20 +82,24 @@ export function artistsIn(sets: readonly FestivalSet[]): SetArtist[] {
 }
 /** The sets of an artist, or of everybody on a shared set. */
 export function setsBy(sets: readonly FestivalSet[], key: string) {
+  const { members, credits, names } = people();
   const credit = names.has(key) ? undefined : credits.get(key),
     wanted = (credit && members.get(credit)) ?? [key];
   return sets.filter((set) => members.get(set)?.some((name) => wanted.includes(name)));
 }
 
-const fame = new Map(artistsIn(concertSets()).map(({ key, count }) => [key, count]));
 /** The best known artists of the newest year, each once. */
 export function highlights(sets: readonly FestivalSet[], count: number) {
-  const known = (set: FestivalSet) => fame.get(normalized(set.artist)) ?? 0,
-    newest = sets.filter(({ year }) => year === sets[0]?.year),
+  const { counts } = people(),
     seen = new Set<string>();
-  return [...newest]
-    .sort((a, b) => known(b) - known(a))
-    .concat(sets.filter((set) => !newest.includes(set)))
-    .filter(({ artist }) => !seen.has(normalized(artist)) && seen.add(normalized(artist)))
-    .slice(0, count);
+  return sets
+    .map((set) => ({ set, key: normalized(set.artist) }))
+    .sort(
+      (a, b) =>
+        b.set.year - a.set.year ||
+        (a.set.year === sets[0]?.year ? (counts.get(b.key) ?? 0) - (counts.get(a.key) ?? 0) : 0),
+    )
+    .filter(({ key }) => !seen.has(key) && seen.add(key))
+    .slice(0, count)
+    .map(({ set }) => set);
 }

@@ -9,5 +9,5 @@ export const load: PageServerLoad = async ({ url, fetch }) => {
   if (destination.kind === 'concert') redirect(307, destination.location);
   if (destination.kind === 'unmapped')
     error(404, 'This concert link could not be matched to a Discord server.');
-  return { spotifyClientId: spotifyClientId(), preview: setsPreview(url.searchParams) };
+  return { spotifyClientId: spotifyClientId(), preview: await setsPreview(url.searchParams) };
 };

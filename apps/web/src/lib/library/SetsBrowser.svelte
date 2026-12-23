@@ -143,7 +143,8 @@
   /** The same artist often plays both weekends. */
   const weekendOf = ({ title }: FestivalSet) => {
     const number = /\b(?:weekend ?|we|w)(\d)\b/i.exec(title)?.[1];
-    return number && `Weekend ${number}`;
+    // The two never stand on different lines.
+    return number && `Weekend\u00a0${number}`;
   };
   /** Leads to the artist's other sets, when there are any. */
   function moreBy(set: FestivalSet) {
@@ -169,6 +170,16 @@
       playing = '';
     }
   }
+  /** A phone shows part of the row, so a choice from a link is moved into it. */
+  const showChosen = (chosen: unknown) => (row: HTMLElement) => {
+    void chosen;
+    const chip = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!chip) return;
+    const { left, width: wide } = chip.getBoundingClientRect(),
+      frame = row.getBoundingClientRect();
+    if (left < frame.left || left + wide > frame.right)
+      row.scrollLeft += left - frame.left - (frame.width - wide) / 2;
+  };
   let forget: ReturnType<typeof setTimeout> | undefined;
   async function copy(link: SetChoice, name: string) {
     clearTimeout(forget);
@@ -314,7 +325,7 @@
       </button>{/if}
   </form>
 
-  <div class="chips" role="group" aria-label="Festival">
+  <div class="chips" role="group" aria-label="Festival" {@attach showChosen(choice.festival)}>
     <button aria-pressed={!festival} onclick={() => choose({ festival: '', year: 0 }, 'close')}>
       All festivals
     </button>
@@ -327,7 +338,7 @@
       </button>
     {/each}
   </div>
-  <div class="second">
+  <div class="second" {@attach showChosen(choice.year)}>
     <div class="chips small" role="group" aria-label="Year">
       <button aria-pressed={!year} onclick={() => choose({ year: 0 }, 'close')}>All years</button>
       {#each years as value (value)}

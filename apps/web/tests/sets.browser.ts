@@ -70,6 +70,15 @@ test('every festival set can be browsed by festival, year and artist', async (t)
   await page.goBack();
   await page.getByRole('button', { name: 'Create private room' }).waitFor();
 
+  // Without a room, Music in the menu leads from any list to the start page.
+  for (const view of ['sets', 'rooms']) {
+    await page.goto(`${origin}/?view=${view}`);
+    await page.getByRole('heading', { level: 1, name: /sets|rooms/ }).waitFor();
+    await page.getByRole('link', { name: 'Music', exact: true }).click();
+    await page.getByRole('button', { name: 'Create private room' }).waitFor();
+    assert.equal(new URL(page.url()).search, '');
+  }
+
   await page.goto(`${origin}/?view=sets`);
   await page.getByRole('button', { name: 'Artists A to Z' }).click();
   await page.getByRole('link', { name: 'M', exact: true }).click();
@@ -222,6 +231,9 @@ test('the sets fit on small screens, and every press is large enough', async (t)
     });
     await cards(page).first().waitFor();
     assert(await noScroll(page), `${width}px`);
+    const chosen = page.getByRole('button', { name: 'Ultra Miami', exact: true });
+    const chip = (await chosen.boundingBox())!;
+    assert(chip.x >= 0 && chip.x + chip.width <= width, 'the festival of a link is in view');
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     assert((await nav.boundingBox())!.height < 60, `the menu is one row at ${width}px`);
     const small = await page

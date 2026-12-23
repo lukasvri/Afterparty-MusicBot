@@ -28,7 +28,9 @@ export function setLibrary<Entry extends FestivalSet>(
   catalog: readonly Entry[],
   wordsIn: (entry: Entry) => string[] = wordsOf,
 ) {
-  const words = new Map(catalog.map((entry) => [entry, wordsIn(entry)]));
+  let read: Map<Entry, string[]> | undefined;
+  /** Read at the first search, because most pages with sets on them never see one. */
+  const words = () => (read ??= new Map(catalog.map((entry) => [entry, wordsIn(entry)])));
   /** Sets from one festival or all of them, newest year first. Zero means every year. */
   function concertSets(eventId = '', year = 0): Entry[] {
     const seen = new Set<string>();
@@ -57,27 +59,30 @@ export function setLibrary<Entry extends FestivalSet>(
     };
     return sets
       .filter((entry) =>
-        terms.every((term, index) => hasWord(words.get(entry) ?? [], term, index === last)),
+        terms.every((term, index) => hasWord(words().get(entry) ?? [], term, index === last)),
       )
       .map((entry) => ({ entry, rank: rank(entry) }))
       .sort((a, b) => a.rank - b.rank)
       .map(({ entry }) => entry);
   }
 
-  const vocabulary = [...new Set([...words.values()].flat())];
-  const festivalWords = new Set(catalog.flatMap((entry) => setWords(entry.eventName)));
+  let vocabulary: string[] | undefined, festivalWords: Set<string> | undefined;
 
   /** Like searchSets, and when that finds nothing, what somebody most likely meant. */
   function findSets(sets: readonly Entry[], query: string): FoundSets<Entry> {
     const exact = searchSets(sets, query);
     if (exact.length) return { sets: exact };
+    vocabulary ??= [...new Set([...words().values()].flat())];
     const typed = setWords(query),
       meant = closestWords(typed, vocabulary),
       corrected = meant?.join(' ');
     const near = corrected ? searchSets(sets, corrected) : [];
     if (near.length) return { sets: near, corrected };
+    const festivals = (festivalWords ??= new Set(
+      catalog.flatMap((entry) => setWords(entry.eventName)),
+    ));
     const others = (meant ?? typed)
-      .filter((word) => !festivalWords.has(word) && !/\d/.test(word))
+      .filter((word) => !festivals.has(word) && !/\d/.test(word))
       .join(' ');
     const elsewhere =
       others && others !== (corrected ?? typed.join(' '))

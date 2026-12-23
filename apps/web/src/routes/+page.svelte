@@ -207,6 +207,8 @@
     panel = 'queue';
   }
   function leave() {
+    list = '';
+    clearTimeout(typed);
     closeRoom();
     void closeAddress((url) => (url.search = ''));
   }
@@ -371,7 +373,6 @@
             busy={view.busy || view.connection === 'connecting'}
             onJoin={join}
             onCreate={() => {
-              list = '';
               leave();
             }}
           />
