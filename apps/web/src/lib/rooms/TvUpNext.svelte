@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Video } from '../../../../../lib/types.ts';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import { queueKeys } from './queue-keys.ts';
   let { queue }: { queue: Video[] } = $props();
+  const keys = $derived(queueKeys(queue));
 </script>
 
 <!-- The next songs, read from the sofa. Rooms and concerts show the same list. -->
@@ -9,7 +11,7 @@
   <section class="tv-next" aria-labelledby="tv-next-title">
     <h2 id="tv-next-title">Up next</h2>
     <ol>
-      {#each queue.slice(0, 5) as video, index (`${video.entryId ?? video.id}:${index}`)}
+      {#each queue.slice(0, 5) as video, index (keys[index])}
         <li>
           <TrackThumbnail image={video.image} />
           <div>

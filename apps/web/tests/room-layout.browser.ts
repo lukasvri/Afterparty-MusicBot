@@ -544,3 +544,46 @@ test('the TV shows the code of the remote, and Invite friends the ordinary one',
   await page.getByAltText('QR code to join this listening room').waitFor();
   assert.equal(await scanned(), `${origin}/?room=${code}`);
 });
+
+test('the rows that stay keep their place and an open menu when a song leaves the queue', async (t) => {
+  const { page, errors, state } = await openRoom(t, { width: 1440, height: 900, host: true });
+  const rows = page.locator('.queue-list > li');
+  await rows.nth(5).waitFor();
+  const third = state.queue[2].title;
+  await page.getByLabel(`Track options for ${third}`).click();
+  await rows.evaluateAll((nodes) =>
+    nodes.forEach((node, index) => ((node as HTMLElement).dataset.before = String(index))),
+  );
+  state.queue = state.queue.slice(1);
+  state.version++;
+  await page.waitForFunction(() => document.querySelectorAll('.queue-list > li').length === 5);
+  assert.deepEqual(
+    await rows.evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.before)),
+    ['1', '2', '3', '4', '5'],
+  );
+  assert.equal(await page.getByRole('group', { name: `Actions for ${third}` }).isVisible(), true);
+  assert.deepEqual(errors, []);
+});
+
+test('the pictures of the next songs on a TV are not drawn again when the first one starts', async (t) => {
+  const { page, state } = await openRoom(t, {
+    width: 1280,
+    height: 720,
+    path: `/?room=${code}&tv=1`,
+  });
+  const rows = page.locator('.tv-next li');
+  await rows.nth(4).waitFor();
+  await rows.evaluateAll((nodes) =>
+    nodes.forEach((node, index) => ((node as HTMLElement).dataset.before = String(index))),
+  );
+  const next = state.queue[1].title;
+  [state.current, ...state.queue] = state.queue;
+  state.version++;
+  await rows.first().filter({ hasText: next }).waitFor();
+  assert.deepEqual(
+    await rows.evaluateAll((nodes) =>
+      nodes.map((node) => (node as HTMLElement).dataset.before ?? 'new'),
+    ),
+    ['1', '2', '3', '4', 'new'],
+  );
+});

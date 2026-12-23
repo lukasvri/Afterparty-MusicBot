@@ -7,6 +7,7 @@
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
   import SongProgress from '#lib/rooms/SongProgress.svelte';
+  import { queueKeys } from '#lib/rooms/queue-keys.ts';
   import { queueTime } from '#lib/rooms/queue-time.ts';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
   import { onMount, tick as afterRender } from 'svelte';
@@ -79,6 +80,7 @@
   const canChange = $derived(chosen && (view.loading || Boolean(concert)));
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
   const queueTotal = $derived(queueTime(queue));
+  const rowKeys = $derived(queueKeys(queue));
   const online = $derived(view.connected && concert?.online === true);
   const canManage = $derived(view.queue?.canManage === true);
   const browserPlayerAvailable = $derived(
@@ -518,7 +520,7 @@
                   </div>
                   {#if queue.length}
                     <ol class="queue-list">
-                      {#each queue as video, index (video.entryId ?? video.id)}
+                      {#each queue as video, index (rowKeys[index])}
                         <li>
                           <QueueTrack {video} {index} />
                           <div class="song-actions">

@@ -4,6 +4,7 @@
   import type { Room, Video } from '../../../../../lib/types.ts';
   import Icon from '#lib/ui/Icon.svelte';
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
+  import { queueKeys } from './queue-keys.ts';
   import { queueTime } from './queue-time.ts';
   let {
     room,
@@ -19,6 +20,7 @@
   const id = $props.id();
   let panel: HTMLElement;
   const total = $derived(queueTime(room.queue));
+  const keys = $derived(queueKeys(room.queue));
   async function act(
     event: MouseEvent,
     video: Video,
@@ -63,7 +65,7 @@
   </div>
   {#if room.queue.length}
     <ol class="queue-list">
-      {#each room.queue as video, index (`${video.entryId ?? video.id}:${index}`)}
+      {#each room.queue as video, index (keys[index])}
         <li>
           {#if room.isHost}
             <details
