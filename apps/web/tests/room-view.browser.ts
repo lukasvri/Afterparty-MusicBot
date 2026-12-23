@@ -307,12 +307,13 @@ test('TV mode fills the whole screen, and the video can fill it alone', async (t
     button('Exit fullscreen').boundingBox(),
     video.boundingBox(),
   ]);
-  assert(exit && picture && exit.y + exit.height <= picture.y, 'nothing lies on the video');
-  // After a while the video gets the whole screen. The first press only brings the button back.
-  await page.locator('.audio-stage.exit-row').waitFor({ state: 'detached' });
-  assert.equal((await video.boundingBox())?.y, 0);
+  const screen = page.viewportSize()!;
+  assert.deepEqual(picture, { x: 0, y: 0, ...screen }, 'the video fills it all');
+  assert(exit && exit.x + exit.width <= 1920 - 168, "YouTube's own buttons stay free");
+  // After a while only the video is left. The first press only brings the button back.
+  await page.locator('.audio-stage.exit-shown').waitFor({ state: 'detached' });
   await page.keyboard.press('Enter');
-  await page.locator('.audio-stage.exit-row').waitFor();
+  await page.locator('.audio-stage.exit-shown').waitFor();
   await until('audio-stage');
   await button('Exit fullscreen').click();
   await until('page');

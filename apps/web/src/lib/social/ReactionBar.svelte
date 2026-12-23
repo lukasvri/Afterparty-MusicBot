@@ -42,7 +42,7 @@
 {#if eligible}
   <section class={['reaction-bar', { open }]} aria-label="Reactions">
     <button
-      class="toggle"
+      class="toggle on-video"
       aria-label="Reactions"
       aria-expanded={open}
       onclick={() => (open = !open)}
@@ -142,6 +142,34 @@
       overflow: hidden;
       clip-path: inset(50%);
     }
+  }
+  /* In theater mode one button stands beside the way out or under it, and the row opens below. */
+  :global(.theater-mode) .reaction-bar.reaction-bar {
+    display: block;
+    position: fixed;
+    z-index: 102;
+    top: calc(var(--exit-top) + var(--under));
+    left: calc(var(--exit-left) - var(--exit-size) - 8px + var(--under));
+  }
+  :global(.theater-mode) .reaction-bar:not(.open) > p,
+  :global(.theater-mode) .reaction-bar:not(.open) > .buttons.buttons {
+    display: none;
+  }
+  :global(.theater-mode) .reaction-bar > .buttons.buttons,
+  :global(.theater-mode) .reaction-bar > p:not(.empty) {
+    position: absolute;
+    top: calc(100% + 6px);
+    /* Under the two buttons, but never past the left edge of a narrow window. */
+    right: calc(min(-1 * var(--exit-size) - 8px, var(--exit-left) - 290px) + var(--under));
+    border-radius: 14px;
+    background: #101114d9;
+  }
+  :global(.theater-mode) .reaction-bar > p:not(.empty) {
+    top: calc(100% + 56px);
+    width: 260px;
+    margin: 0;
+    padding: 10px 14px;
+    color: white;
   }
   @media (prefers-reduced-motion: reduce) {
     button:active {

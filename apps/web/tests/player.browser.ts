@@ -2390,7 +2390,12 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       [3840, 2160],
       [2560, 1440],
       [1920, 1080],
+      [1920, 945],
+      [1380, 780],
+      [1280, 900],
       [390, 844],
+      [667, 331],
+      [320, 568],
     ]) {
       await page.setViewportSize({ width, height });
       await openRoomTab(page);
@@ -2400,6 +2405,11 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       assert(
         player && Math.abs(player.width - width) <= 1 && Math.abs(player.height - height) <= 1,
         'the video surface fills the entire browser tab',
+      );
+      assert.equal(
+        await page.locator('.audio-stage').evaluate((node) => getComputedStyle(node).borderRadius),
+        '0px',
+        'the page does not show through its corners',
       );
       const exit = page.getByRole('button', { name: 'Exit theater mode', exact: true });
       const exitBox = await exit.boundingBox();
@@ -2411,10 +2421,18 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
           exitBox.y + exitBox.height <= height,
       );
       const video = await page.locator('.audio-stage iframe').boundingBox();
+      assert(video && exitBox);
+      assert(exitBox.width <= 44 && exitBox.height <= 44, 'the way out is small');
+      // YouTube's volume, captions and gear take the last 168 pixels of the upper edge.
       assert(
-        video && exitBox && exitBox.y + exitBox.height <= video.y && video.height >= height - 80,
-        'the way out stands above the video, where YouTube has its own buttons',
+        Math.abs(video.x + video.width - 192 - exitBox.x - exitBox.width / 2) <= 1 &&
+          Math.abs(exitBox.y + exitBox.height / 2 - video.y - 24) <= 1,
+        `the way out stands next to the volume, ${width}`,
       );
+      const fits = Math.min(width, (height * 16) / 9);
+      assert(Math.abs(video.width - fits) <= 1, `the video fills the window, ${width}`);
+      assert(Math.abs(video.x * 2 + video.width - width) <= 1, 'the video is in the middle');
+      assert(Math.abs(video.y * 2 + video.height - height) <= 1 && video.height >= 200);
       assert.equal(
         await page.evaluate(() => getComputedStyle(document.documentElement).overflow),
         'hidden',

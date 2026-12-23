@@ -295,8 +295,8 @@
         --control-height: 56px;
       }
     }
-    body .theater-mode .audio-stage:not(.fullscreen),
-    body .theater-mode .concert-art {
+    body .theater-mode.theater-mode.theater-mode .audio-stage:not(.fullscreen),
+    body .theater-mode.theater-mode.theater-mode .concert-art {
       position: fixed;
       inset: 0;
       z-index: 100;
@@ -307,14 +307,95 @@
       margin: 0;
       border: 0;
       border-radius: 0;
-      background: black;
+      background: var(--stage, black);
     }
     .theater-mode .concert-art img {
       object-fit: contain;
     }
-    /* YouTube has buttons in every corner of the video, so the way out gets a row of its own. */
-    body .theater-mode .audio-stage:not(.fullscreen) > .player-mount,
-    body .audio-stage.exit-row > .player-mount {
+    /*
+     * The video is as large as the window allows. With a mouse the way out stands on it, next to
+     * the volume: YouTube has its buttons 48px apart, 24px below the upper edge, at every size.
+     * A touch screen shows other buttons there, so the way out stands beside the video or above
+     * it, whichever leaves the larger video.
+     */
+    .theater-mode {
+      --exit-size: 40px;
+      --window-high: 100vh;
+      --side: 0px;
+      --above: 0px;
+      --under: 0px;
+      --video-wide: max(
+        min(100vw - var(--side), var(--window-high) * 16 / 9),
+        min(100vw, (var(--window-high) - var(--above)) * 16 / 9)
+      );
+      --video-tall: max(200px, var(--video-wide) * 9 / 16);
+      --video-left: max(
+        0px,
+        min((100vw - var(--video-wide)) / 2, 100vw - var(--side) - var(--video-wide))
+      );
+      --video-top: min(
+        max((var(--window-high) - var(--video-tall)) / 2, var(--above)),
+        var(--window-high) - var(--video-tall)
+      );
+      --exit-left: calc(var(--video-left) + var(--video-wide) - 192px - var(--exit-size) / 2);
+      --exit-top: calc(var(--video-top) + 24px - var(--exit-size) / 2);
+    }
+    @supports (height: 100dvh) {
+      .theater-mode {
+        --window-high: 100dvh;
+      }
+    }
+    @media (pointer: coarse) {
+      .theater-mode {
+        --exit-size: 44px;
+        --side: calc(var(--exit-size) + 8px + env(safe-area-inset-right));
+        --above: calc(var(--exit-size) + 8px + env(safe-area-inset-top));
+        --exit-left: calc(100vw - var(--exit-size) - 4px - env(safe-area-inset-right));
+        --exit-top: calc(4px + env(safe-area-inset-top));
+        /* Beside the video there is room for one button, so the second goes under the first. */
+        --under: clamp(
+          0px,
+          (100vw - var(--side) - var(--video-left) - var(--video-wide) + 1px) * 1000,
+          var(--exit-size) + 8px
+        );
+      }
+    }
+    /* Our buttons on the video look like YouTube's own. Those leave after a while. Ours stay, but
+       do not draw the eye. */
+    body .theater-mode .on-video.on-video.on-video {
+      display: grid;
+      place-content: center;
+      width: var(--exit-size);
+      height: var(--exit-size);
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      border-color: transparent;
+      background: transparent;
+      color: white;
+      filter: drop-shadow(0 0 3px #000c);
+      animation: rest 0.6s 4s both;
+    }
+    body
+      .theater-mode
+      .on-video.on-video.on-video:is(:hover, :focus-visible, [aria-expanded='true']) {
+      background: #ffffff1f;
+      animation: none;
+    }
+    @keyframes rest {
+      to {
+        opacity: 0.4;
+      }
+    }
+    body .theater-mode .audio-stage:not(.fullscreen) > .player-mount {
+      position: absolute;
+      left: var(--video-left);
+      top: var(--video-top);
+      width: var(--video-wide);
+      height: var(--video-tall);
+    }
+    /* A phone without real full screen always shows the way out, in a row of its own. */
+    body .audio-stage.fullscreen-fallback > .player-mount {
       --exit-row: calc(
         max(var(--control-height), 5.6 * var(--u, 0px)) + 16px + env(safe-area-inset-top)
       );
