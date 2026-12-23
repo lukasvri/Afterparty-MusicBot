@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import type { RoomState } from "../lib/types.ts";
 import { watchPage } from "../services/core/tests/youtube-watch-fixture.ts";
 import { ProviderWork } from "../services/core/src/provider-work.ts";
+import { CORE_OFFLINE } from "../services/core/src/bridge-checkpoint.ts";
 import { ROOM_RESUME_LEAD_MS } from "../services/core/src/protocol.ts";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 
@@ -1128,6 +1129,20 @@ test('D1 search budget includes a held cache read and never starts a provider af
     await ready; context.mock.timers.tick(30000); await rejected; release(); await yieldTurn();
     assert.equal(calls, 0); assert.equal(f.sqlite.prepare('SELECT count(*) AS count FROM cached').get()?.count, 0);
   } finally { release(); await yieldTurn(); context.mock.timers.reset(); f.close(); }
+});
+
+test('a room hears that Core does not answer while its video can still play', async () => {
+  const f = fixture();
+  syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://core.example'; syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0 });
+    globalThis.fetch = (_url, init) => new Promise((_resolve, reject) =>
+      init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true }));
+    const began = performance.now();
+    await assert.rejects(publicRoom(f.request, f.roomRow()), { status: 503, code: CORE_OFFLINE });
+    // The device waited two of the five seconds of its lease for a frame.
+    assert(performance.now() - began < 2900, `${Math.round(performance.now() - began)} ms`);
+  } finally { delete syntheticEnv.GUTTA_CORE_PUBLIC_URL; delete syntheticEnv.ADMIN_BRIDGE_KEY; f.close(); }
 });
 
 test('D1 incomplete Core search results remain immediately retryable', async () => {

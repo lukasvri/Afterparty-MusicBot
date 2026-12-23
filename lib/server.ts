@@ -28,6 +28,7 @@ import {
   roomRecommendation,
   playableRoomQueue,
 } from "../services/core/src/room-radio.ts";
+import { ROOM_ANSWER_MS } from "../services/core/src/protocol.ts";
 import { CORE_OFFLINE, CORE_PRESENCE_CAPABILITY, BRIDGE_RECONCILIATION_REQUIRED, validBridgeCheckpoint } from "../services/core/src/bridge-checkpoint.ts";
 type Env = Cloudflare.Env & {
   YOUTUBE_API_KEY?: string;
@@ -493,8 +494,8 @@ export async function publicRoom(
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
         // The admin list looks at every room without being in any of them.
         watching: heartbeat,
-      // Shorter than the browser waits, so that it hears why it gets no answer.
-      }, {}, AbortSignal.timeout(8000)).catch((error: Error & { code?: string }) => {
+      // Shorter than the lease of a playing video, so that the browser hears why before it stops.
+      }, {}, AbortSignal.timeout(ROOM_ANSWER_MS)).catch((error: Error & { code?: string }) => {
         if (error.code === CORE_OFFLINE)
           throw new ApiError(503, "The room service is not responding. Trying again…", CORE_OFFLINE);
         return fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.");

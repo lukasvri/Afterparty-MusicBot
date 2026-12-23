@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import type { Room } from '../../../lib/types.ts';
+import { ROOM_ANSWER_MS } from '../../../services/core/src/protocol.ts';
 import type { RoomClientState } from '../src/lib/rooms/room-client.ts';
 
 // The shared browser helper predates Node's explicit TypeScript extensions.
@@ -16,7 +17,8 @@ const hook = registerHooks({
 const { createRoomClient } = await import('../src/lib/rooms/room-client.ts');
 hook.deregister();
 
-type Failure = 'core' | 'network' | 401 | 403 | 404 | 429 | 503;
+/** `silent`: the machine with Core is gone, so nothing answers and nothing closes either. */
+type Failure = 'core' | 'silent' | 'network' | 401 | 403 | 404 | 429 | 503;
 class Source {
   readyState = 0;
   listeners: Record<string, (event?: unknown) => void> = {};
@@ -28,7 +30,7 @@ class Source {
   }
 }
 
-function outage() {
+function outage(frames = 370) {
   const start = 1_000_000;
   let time = start,
     order = 0;
@@ -47,7 +49,8 @@ function outage() {
     epoch = 'epoch-one',
     playing = true,
     version = 1,
-    writes = 0;
+    writes = 0,
+    reads = 0;
   const snapshot = (): Room => ({
     code: 'ROOM0001',
     name: 'Synthetic room',
@@ -83,20 +86,25 @@ function outage() {
     if (!failure) for (const source of sources) send(source);
     set(beat, 1000);
   };
-  set(beat, 370);
+  set(beat, frames);
   const saved = new Map<string, string>();
   const client = createRoomClient({
     request: async <T>(_path: string, init: RequestInit = {}) => {
       if (init.method === 'POST') writes++;
+      else reads++;
       await wait(LATENCY * 2);
+      // The website gives up waiting for Core before it says that nobody answered.
+      const unanswered = failure === 'silent';
+      if (unanswered) await wait(ROOM_ANSWER_MS);
       if (failure === 'network') throw new TypeError('Failed to fetch');
-      if (failure === 'core')
+      if (failure === 'core' || unanswered)
         throw Object.assign(new Error('Synthetic outage'), { status: 503, code: 'CORE_OFFLINE' });
       if (failure) throw Object.assign(new Error('Synthetic refusal'), { status: failure });
       return snapshot() as T;
     },
     clockRequest: async () => {
       await wait(LATENCY * 2);
+      if (failure === 'silent') await wait(5000);
       return failure
         ? new Response('{}', { status: 502 })
         : Response.json({ serverTime: time - LATENCY });
@@ -104,7 +112,7 @@ function outage() {
     eventSource: () => {
       const source = new Source();
       set(() => {
-        if (source.readyState === 2) return;
+        if (source.readyState === 2 || failure === 'silent') return;
         if (failure) {
           source.readyState = 2;
           source.listeners.error?.();
@@ -141,6 +149,9 @@ function outage() {
     get writes() {
       return writes;
     },
+    get reads() {
+      return reads;
+    },
     /** How far the video is from the shared clock, in milliseconds. */
     get drift() {
       return Math.abs(client.playback()!.position * 1000 - (time - start));
@@ -151,6 +162,7 @@ function outage() {
     },
     fail(kind: Failure) {
       failure = kind;
+      if (kind === 'silent') return;
       for (const source of sources) {
         source.readyState = 2;
         source.listeners.error?.();
@@ -181,8 +193,8 @@ function outage() {
     },
   };
 }
-async function joined() {
-  const f = outage();
+async function joined(frames?: number) {
+  const f = outage(frames);
   void f.client.join('ROOM0001');
   await f.run(20000);
   assert.equal(f.state.connection, 'connected');
@@ -214,6 +226,32 @@ for (const seconds of [3, 8, 15, 30, 60, 110])
       f.client.destroy();
     }
   });
+
+test('the music plays through an outage in which nothing answers', async () => {
+  // The devices of a room start their reads at any moment between two frames.
+  for (const frames of [90, 370, 650, 930])
+    for (let phase = 0; phase < 5000; phase += 100) {
+      const f = await joined(frames);
+      await f.run(phase);
+      f.fail('silent');
+      assert.equal(await f.run(20000), 0, `silence, frames ${frames}, phase ${phase}`);
+      assert.equal(f.state.coasting, true);
+      assert.equal(f.state.error, '');
+      f.restart();
+      assert.equal(await f.run(20000), 0, 'the return is silent too');
+      assert.equal(f.state.connection, 'connected');
+      assert(f.drift < 100);
+      f.client.destroy();
+    }
+});
+
+test('a room whose frames arrive reads its access every five seconds, not more often', async () => {
+  const f = await joined();
+  const before = f.reads;
+  await f.run(60000);
+  assert(f.reads - before <= 13, `${f.reads - before} reads in a minute`);
+  f.client.destroy();
+});
 
 test('two minutes without Core is the limit, and a longer outage never starts it again', async () => {
   const f = await joined();

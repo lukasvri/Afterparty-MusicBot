@@ -39,7 +39,7 @@ means the full time, and so does a device that lost its stream in the last 15 se
 
 A room follows a live lease of five seconds, and an expired lease stops the video. There is one
 exception. When the website says that it could not reach Core (`CORE_OFFLINE`: no connection, no
-answer in time, or the tunnel's own 502, 504 or 520 to 530), nobody can change the room either,
+answer within 2.5 seconds, or the tunnel's own 502, 504 or 520 to 530), nobody can change the room either,
 so there is nothing newer to miss. The video then goes on by the clock it already has, for at
 most two minutes in one outage. All room controls are off meanwhile, and a quiet line says that the
 room service is restarting. Core saves the position as wall time, so the room is at the same
