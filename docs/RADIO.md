@@ -185,7 +185,9 @@ nearest artists come from ListenBrainz, and top songs from Apple's public catalo
 usually costs five requests and is remembered for a day. All servers in one Core process share the pace that
 ListenBrainz and MusicBrainz ask for: at most one request a second to each, with a User-Agent that names the
 version and a public contact page (the `/support` page of `PUBLIC_SITE_URL`, or this repository). A lookup that
-would wait more than eight seconds for its turn is given up. A refusal from a catalog rests it for six hours. A
+would wait more than eight seconds for its turn is given up, and no request starts more than twelve seconds after
+its lookup began, because a skip in a website room waits for the answer. Lookups that began first are finished
+first, so in a crowd some get an answer and the rest use the fallbacks below at once. A refusal from a catalog rests it for six hours. A
 busy answer rests it for as long as it asks, or a minute, and so does a web page in place of data. While every
 catalog is away, or finds nothing, radio uses the last good answer for up to 14 days and tries again every five
 minutes. Shared listeners alone favour the biggest pop stars, which is why genre decides first. When the genre

@@ -121,15 +121,13 @@ const fakePace = () => {
     first.resolve();
     setImmediate(next);
   };
-  const pace = new CatalogPace(
-    () => time,
-    (ms) =>
-      new Promise<void>((resolve) => {
-        waiting.push({ until: time + ms, resolve });
-        if (waiting.length === 1) setImmediate(next);
-      }),
-  );
-  return { pace, now: () => time, pass: (ms: number) => (time += ms) };
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => {
+      waiting.push({ until: time + ms, resolve });
+      if (waiting.length === 1) setImmediate(next);
+    });
+  const pace = new CatalogPace(() => time, wait);
+  return { pace, wait, now: () => time, pass: (ms: number) => (time += ms) };
 };
 
 test('the open catalog follows style, not only fame, and mixes the artists', async () => {
@@ -242,6 +240,53 @@ test('ListenBrainz gets one request a second from the whole process, and is told
   starts.sort((a, b) => a.at - b.at);
   assert.equal(starts.length, 4);
   for (let i = 1; i < starts.length; i++) assert(starts[i].at - starts[i - 1].at >= 1000);
+});
+
+test('many lookups at once end in time, and the first ones are finished first', async (t) => {
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`,
+    tag = { artist: [{ tag: 'house', count: 4, genre_mbid: id(9) }] };
+  const run = async (lookups: number) => {
+    const clock = fakePace();
+    let requests = 0;
+    const catalog = new OpenCatalog(
+      (async (input: URL) => {
+        requests++;
+        await clock.wait(400);
+        if (input.pathname === '/acr-lookup/json')
+          return Response.json([
+            { artist_credit_name: 'Aster', recording_name: 'Opening', artist_mbids: [id(1)] },
+          ]);
+        if (input.pathname === '/similar-artists/json')
+          return Response.json([{ artist_mbid: id(2), name: 'Beryl', score: 400 }]);
+        if (input.pathname === '/1/metadata/artist/')
+          return Response.json([1, 2].map((n) => ({ artist_mbid: id(n), tag })));
+        if (input.pathname === '/1/metadata/recording/')
+          return Response.json({
+            [id(5)]: { recording: { name: 'Most' }, artist: { name: 'Beryl' } },
+          });
+        return Response.json({ [id(2)]: [{ recording_mbid: id(5), total_listen_count: 1 }] });
+      }) as typeof fetch,
+      { pace: clock.pace },
+    );
+    const ends = await Promise.all(
+      Array.from({ length: lookups }, () =>
+        catalog.similar('Aster', 'Opening').then(
+          (songs) => (assert.equal(songs.length, 1), { ok: true, at: clock.now() }),
+          (error: Error) => (assert.match(error.message, /busy/), { ok: false, at: clock.now() }),
+        ),
+      ),
+    );
+    const found = ends.filter((end) => end.ok).length,
+      last = Math.max(...ends.map((end) => end.at));
+    t.diagnostic(`${lookups} at once: ${found} found, the last ended after ${last} ms`);
+    assert(last <= 12_000, `${lookups} lookups took ${last} ms`);
+    return { found, requests };
+  };
+  assert.deepEqual(await run(1), { found: 1, requests: 5 });
+  assert.equal((await run(2)).found, 2);
+  const crowd = await run(8);
+  assert.equal(crowd.found, 2, 'the others leave the turns to those that can still be finished');
+  assert(crowd.requests <= 12, `${crowd.requests} requests`);
 });
 
 test('the contact page is the own website, or the page of the project without one', () => {
