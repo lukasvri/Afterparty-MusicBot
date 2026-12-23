@@ -210,6 +210,7 @@ The 18 registered commands are `/play`, `/pause`, `/resume`, `/skip`, `/stop`,
 Two more, **Play this** and **Play this next**, are in the Apps menu of a message.
 Use optional `next`, `now` and `shuffle` fields on `/play` instead of separate
 advanced-play commands. Playback controls also remain on the player and in admin.
+**Add** on the player opens a form for links, song names and your own recent music.
 
 Open `/admin`, select an authorized Discord server and choose Settings for
 persistent defaults. Audio, queue and voice groups cover bitrate, crossfade,

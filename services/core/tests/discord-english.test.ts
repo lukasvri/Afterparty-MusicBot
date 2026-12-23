@@ -180,6 +180,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
       'krutt:pause-resume',
       'krutt:skip',
       'krutt:stop',
+      'krutt:add',
       'krutt:queue',
       'krutt:loop',
       'krutt:shuffle',
@@ -188,7 +189,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
   );
   assert.deepEqual(
     controls.map((c) => ('label' in c ? c.label : '')),
-    ['Previous', 'Resume', 'Skip', 'Stop', 'Queue', 'Loop', 'Shuffle', 'Save'],
+    ['Previous', 'Resume', 'Skip', 'Stop', 'Add', 'Queue', 'Loop', 'Shuffle', 'Save'],
   );
   assert.equal('emoji' in controls[1] && controls[1].emoji?.name, '▶️');
   assert.deepEqual(

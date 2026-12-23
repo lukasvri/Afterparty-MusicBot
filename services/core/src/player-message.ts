@@ -307,7 +307,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Play',
         value:
-          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.\nPaste several links on separate lines to add them together.\nRight-click or long-press a message and choose **Apps** and **Play this** to play its links.',
+          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.\nPaste several links on separate lines to add them together, or press **Add** on the player.\nRight-click or long-press a message and choose **Apps** and **Play this** to play its links.',
       },
       {
         name: 'Control',
@@ -379,6 +379,7 @@ const icons: Record<string, string> = {
   favorite: '⭐',
   again: '🔁',
   continue: '▶️',
+  add: '➕',
   restore: '↩️',
 };
 const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
@@ -400,19 +401,22 @@ export function playerComponents(bot: DiscordBot) {
     control('stop', 'Stop', ButtonStyle.Danger),
   );
   const extras = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control('add', 'Add'),
     control('queue', 'Queue'),
     control('loop', 'Loop', e.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
     control('shuffle', 'Shuffle').setDisabled((e.queue?.length ?? 0) < 2),
     control('favorite', 'Save'),
   );
-  const concert = e.current?.concert ? concertLink(bot.site, bot.guildId) : '';
+  const rows = [playback, extras],
+    concert = e.current?.concert ? concertLink(bot.site, bot.guildId) : '';
   if (concert)
-    extras.addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
+      ),
     );
   const { current } = e;
-  if (!current || current.live || !(current.duration >= LONG_SET_SECONDS))
-    return [playback, extras];
+  if (!current || current.live || !(current.duration >= LONG_SET_SECONDS)) return rows;
   const seek = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...(
       [
@@ -422,32 +426,27 @@ export function playerComponents(bot: DiscordBot) {
       ] as const
     ).map(([id, label]) => control(id, label).setDisabled(e.loading)),
   );
-  return [playback, seek, extras];
+  rows.splice(1, 0, seek);
+  return rows;
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
   if (bot.engine.lent) return [];
-  if (bot.engine.radioWaiting && !bot.engine.queue.length)
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        ...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []),
-        control('stop', 'Stop', ButtonStyle.Danger),
-      ),
-    ];
-  const cleared = bot.engine.cleared?.length ?? 0;
-  if (cleared && !bot.engine.suspended && !bot.engine.queue.length)
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`),
-      ),
-    ];
-  const waiting = bot.engine.queue.length > 0;
-  if (bot.engine.suspended || (!waiting && !bot.engine.historyEntries?.length)) return [];
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      waiting ? control('continue', 'Continue') : control('again', 'Play again'),
-    ),
+  const row = (...buttons: ButtonBuilder[]) => [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons, control('add', 'Add')),
   ];
+  if (bot.engine.radioWaiting && !bot.engine.queue.length)
+    return row(
+      ...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []),
+      control('stop', 'Stop', ButtonStyle.Danger),
+    );
+  // Only `/play` or the lost voice connection itself can continue what is held.
+  if (bot.engine.suspended) return [];
+  if (bot.engine.queue.length) return row(control('continue', 'Continue'));
+  const cleared = bot.engine.cleared?.length ?? 0;
+  if (cleared)
+    return row(control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`));
+  return row(...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []));
 }
 /** Secondary actions are private to the person opening the menu. */
 export function playerMoreComponents(bot: DiscordBot) {

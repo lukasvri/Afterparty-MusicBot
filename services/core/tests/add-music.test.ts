@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ComponentType, ModalSubmitFields } from 'discord.js';
+import { finishedComponents } from '../src/player-message.ts';
 import { MUSIC_LINES, messageMusic, musicLines } from '../src/music-links.ts';
 import { UserError, type Track } from '../src/types.ts';
-import { discordFixture, settle, song, type Fixture } from './discord-fixture.ts';
+import { discordFixture, settle, song, type Fixture, type Form } from './discord-fixture.ts';
 
 const video = (n: number, extra = '') => 'https://youtu.be/' + song(n).id + extra;
 /** The catalog knows songs by link or by name, and writes down what it was asked for. */
@@ -169,4 +171,109 @@ test('a message without music, or a person outside voice, is refused in private'
   assert.equal((outside[0].reply as { flags: number }).flags, 64);
   assert.deepEqual(asked, []);
   assert.equal(f.shown.length, 0);
+});
+
+/** What the form sends back, read by the real Discord library. */
+function submitted(values: { query?: string; own?: string[]; when?: string }) {
+  const label = (component: object) => ({ type: ComponentType.Label, id: 1, component });
+  return Reflect.construct(ModalSubmitFields, [
+    [
+      label({ type: ComponentType.TextInput, customId: 'query', value: values.query ?? '' }),
+      ...(values.own
+        ? [label({ type: ComponentType.StringSelect, customId: 'own', values: values.own })]
+        : []),
+      label({ type: ComponentType.RadioGroup, customId: 'when', value: values.when ?? 'end' }),
+    ],
+  ]) as ModalSubmitFields;
+}
+const submit = (f: Fixture, values: Parameters<typeof submitted>[0]) =>
+  f.send(
+    { isModalSubmit: () => true },
+    { customId: 'krutt:add', isFromMessage: () => true, fields: submitted(values) },
+  );
+const formOf = (said: { reply: unknown }[]) =>
+  (said[0].reply as { toJSON(): Form }).toJSON() as Form;
+
+test('Add opens its form as the very first answer, with the listener’s own music inside the limits', async (t) => {
+  const f = discordFixture(t);
+  const said = f.press('krutt:add');
+  assert.deepEqual(
+    said.map(({ how }) => how),
+    ['showModal'],
+  );
+  const empty = formOf(said);
+  assert.equal(empty.custom_id, 'krutt:add');
+  assert.deepEqual(
+    empty.components.map(({ component }) => component.custom_id),
+    ['query', 'when'],
+    'a menu without choices is refused by Discord',
+  );
+  for (let i = 0; i < 300; i++)
+    f.store.favorite(
+      '100000000000000001',
+      `${i} ` + '🎶'.repeat(60),
+      i % 7 ? 'https://example.com/' + 'x'.repeat(i) : 'selection ' + i,
+    );
+  // A favorite can be the very link a set was left at.
+  f.engine.places.leave(song(9, { duration: 7200 }), 1000);
+  f.store.favorite(
+    '100000000000000001',
+    '0 moment',
+    `https://www.youtube.com/watch?v=${song(9).id}&t=1000s`,
+  );
+  const { components } = formOf(f.press('krutt:add'));
+  assert(components.length <= 5);
+  assert(components.every(({ label }) => label.length <= 45));
+  const { options, required, max_values: most } = components[1].component;
+  assert.equal(required, false);
+  assert.equal(most, 5);
+  assert(options!.length > 5 && options!.length <= 25);
+  assert(options!.every(({ label, value }) => label.length <= 100 && value.length <= 100));
+  assert.equal(new Set(options!.map(({ value }) => value)).size, options!.length);
+});
+
+test('the form adds what was typed and what was chosen, at the time that was chosen', async (t) => {
+  const f = discordFixture(t);
+  catalog(f);
+  await f.engine.startTrack(song(50));
+  f.engine.queue = [song(60)];
+  submit(f, { query: 'a1\na2', own: [video(3), video(1)], when: 'next' });
+  await settle();
+  assert.deepEqual(heard(f), ['Song 50', 'Song 1', 'Song 2', 'Song 3', 'Song 60']);
+  submit(f, { own: [video(4)], when: 'now' });
+  await settle();
+  assert.equal(f.engine.current?.title, 'Song 4');
+  const said = submit(f, { query: 'a5' });
+  await settle();
+  assert.equal(heard(f).at(-1), 'Song 5');
+  assert.deepEqual(
+    said.map(({ how }) => how),
+    ['deferReply', 'deleteReply'],
+  );
+});
+
+test('an empty form, or one from outside voice, is refused in private', async (t) => {
+  const f = discordFixture(t),
+    { asked } = catalog(f);
+  const empty = submit(f, { query: ' \n ' });
+  await settle();
+  assert.match(empty.at(-1)!.text, /Write a song or a link/);
+  f.seat.channel = null;
+  const outside = submit(f, { query: 'a1' });
+  await settle();
+  assert.equal(outside.at(-1)!.text, 'Join a voice channel first.');
+  assert.deepEqual(asked, []);
+});
+
+test('every card has the Add button, except while something else holds the voice channel', async (t) => {
+  const f = discordFixture(t),
+    has = () =>
+      finishedComponents(f.bot).some((row) =>
+        row.toJSON().components.some((c) => 'custom_id' in c && c.custom_id === 'krutt:add'),
+      );
+  assert.equal(has(), true);
+  f.engine.queue = [song(1)];
+  assert.equal(has(), true);
+  f.engine.lent = true;
+  assert.equal(has(), false);
 });

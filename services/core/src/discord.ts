@@ -13,6 +13,7 @@ import {
   type ChatInputCommandInteraction,
   type ButtonInteraction,
   type MessageContextMenuCommandInteraction,
+  type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
   type VoiceBasedChannel,
   type Guild,
@@ -47,6 +48,7 @@ import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
+import { addForm, readAddForm } from './player-forms.ts';
 import { MUSIC_LINES, messageMusic, musicLines } from './music-links.ts';
 import { counters } from './counters.ts';
 import { suggestSets } from './festival-sets.ts';
@@ -154,7 +156,8 @@ async function drawn(draw: () => Promise<unknown>) {
 }
 /** Ends a private reply: the card is the answer, unless there is something more to say. */
 async function answerOnCard(
-  interaction: ChatInputCommandInteraction | MessageContextMenuCommandInteraction,
+  interaction:
+    ChatInputCommandInteraction | MessageContextMenuCommandInteraction | ModalSubmitInteraction,
   draw: () => Promise<unknown>,
   more = '',
 ) {
@@ -308,29 +311,50 @@ export class DiscordBot {
       playerAction(interaction.customId).startsWith('queue-')
     )
       void this.queueInteraction(interaction);
+    else if (interaction.isButton() && playerAction(interaction.customId) === 'add')
+      void this.openForm(interaction);
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
     else if (interaction.isMessageContextMenuCommand()) void this.playMessage(interaction);
+    else if (interaction.isModalSubmit() && playerAction(interaction.customId) === 'add')
+      void this.addChosen(interaction, () => readAddForm(interaction.fields));
+  }
+  /** Discord accepts a form only as the first answer, so whether it is allowed is checked later. */
+  private async openForm(interaction: ButtonInteraction) {
+    try {
+      await interaction.showModal(addForm(this.suggestions(interaction.user.id, '')));
+    } catch (error) {
+      logFailure('form', error);
+    }
   }
   /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
   async playMessage(interaction: MessageContextMenuCommandInteraction) {
-    try {
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    await this.addChosen(interaction, () => {
       const { targetMessage: message } = interaction,
         // A forwarded message has its words and previews in a copy of the original.
         sources = [message, ...message.messageSnapshots.values()];
-      const lines = messageMusic(
-        sources.map(({ content }) => content).join('\n'),
-        sources.flatMap(({ embeds }) => embeds.map(({ url }) => url)),
-      );
+      return {
+        lines: messageMusic(
+          sources.map(({ content }) => content).join('\n'),
+          sources.flatMap(({ embeds }) => embeds.map(({ url }) => url)),
+        ),
+        options: { next: interaction.commandName === 'Play this next' },
+      };
+    });
+  }
+  private async addChosen(
+    interaction: MessageContextMenuCommandInteraction | ModalSubmitInteraction,
+    read: () => { lines: string[]; options: Parameters<Commands['add']>[2] },
+  ) {
+    try {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const { lines, options } = read();
       await this.sameVoice(interaction, { join: true });
       chooseMusicChannel(this, interaction);
-      const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
-        next: interaction.commandName === 'Play this next',
-      });
+      const { count, more } = await addLines(this.commands, lines, interaction.user.id, options);
       await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false), more);
     } catch (error) {
-      logFailure('play-message', error);
+      logFailure('add', error);
       await interaction.editReply(refusal(error)).catch(() => {});
     }
   }
@@ -373,7 +397,7 @@ export class DiscordBot {
     const words = query.toLocaleLowerCase().split(/\s+/),
       matches = (value: string, name: string) => {
         const text = name.toLocaleLowerCase();
-        return value.length <= 100 && words.every((word) => text.includes(word));
+        return value.trim() && value.length <= 100 && words.every((word) => text.includes(word));
       },
       choices = new Map<string, string>();
     // Leave room for recent songs below a long list of favorites.
@@ -401,7 +425,8 @@ export class DiscordBot {
       videos.add(video.id);
       choices.set(link, name);
     }
-    return [...left, ...choices]
+    // Discord refuses a menu with the same choice twice.
+    return [...new Map([...left, ...choices])]
       .slice(0, 25)
       .map(([value, name]) => ({ name: cut(name, 100), value }));
   }

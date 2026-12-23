@@ -273,7 +273,7 @@ test('the card says that radio is still looking instead of calling the queue fin
     const labels = finishedComponents(bot as never)[0]
       .toJSON()
       .components.map((c) => ('label' in c ? c.label : ''));
-    assert.deepEqual(labels, ['Stop'], 'radio can be told not to go on');
+    assert.deepEqual(labels, ['Stop', 'Add'], 'radio can be told not to go on');
   } finally {
     t.close();
   }
