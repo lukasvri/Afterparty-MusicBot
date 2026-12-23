@@ -7,7 +7,7 @@ These are design references, not application dependencies.
 
 | Before | After | Why |
 | --- | --- | --- |
-| A large scene precedes the room forms on phones | Forms precede the scene; welcome shortcuts focus the room-name or room-code field | Get visitors to the music quickly |
+| A large scene precedes the room forms on phones | The slogan is the heading, and the buttons to create and to join a room are both on the first screen at 390 by 844 | Get visitors to the music quickly |
 | Shared buttons have hover feedback only | Separate press feedback, capability-gated hover and a 120 ms press transition | Touch needs immediate feedback; disabled controls must remain still |
 | Several touch inputs inherit small component text | A 16 px minimum for coarse pointers | Avoid involuntary input zoom without disabling user zoom |
 | Edge-to-edge layouts have no safe-area contract | Viewport metadata and inset-aware header, main and footer spacing | Keep actions clear of notches and home indicators |

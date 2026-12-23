@@ -16,8 +16,9 @@ export const normalized = (value: string) =>
     .toLowerCase()
     .replace(/ø/g, 'o')
     .replace(/æ/g, 'ae')
-    .replace(/(?<=\p{L})['’‘`´](?=\p{L})/gu, '')
-    .replace(/(?<=\p{L})\$(?=\p{L})/gu, 's')
+    // No lookbehind: the website runs this too, and Safari before 16.4 cannot read one.
+    .replace(/(\p{L})['’‘`´](?=\p{L})/gu, '$1')
+    .replace(/(\p{L})\$(?=\p{L})/gu, '$1s')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 const versions = [

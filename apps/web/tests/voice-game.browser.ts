@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { setup, until, website } from '../../../services/core/tests/voice-quiz-fixture.ts';
+import { screenHeld, watchScreen } from './screen-fixture.ts';
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
 const ANN = '200000000000000001',
@@ -25,6 +26,7 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
     const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => errors.push(error.message));
+    await watchScreen(page);
     await page.route(/^https:/, (route) => route.abort());
     await page.route('**/api/**', async (route) => {
       assert.equal(new URL(route.request().url()).pathname, '/api/quiz');
@@ -75,6 +77,7 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
     const names = await ann.locator('.choices strong').allTextContents(),
       right = names.indexOf(g.bot.quiz.playing!);
     assert(right >= 0);
+    await screenHeld(bob, 1);
     if (round === 1) {
       await picture(ann, 'question');
       await picture(bob, 'question-phone');
@@ -112,6 +115,7 @@ test('two people play a whole game on the website, one on a phone', async (t) =>
   await Promise.all(
     [ann, bob].map((page) => page.getByRole('heading', { name: `${ANN} wins!` }).waitFor()),
   );
+  for (const page of [ann, bob]) await screenHeld(page, 0);
   await picture(ann, 'over');
   await Promise.all([ann, bob].map(fits));
   await bob.getByText(/points behind/).waitFor();

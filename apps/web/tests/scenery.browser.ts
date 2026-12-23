@@ -60,7 +60,7 @@ for (const [width, height] of [
         await page.goto(`${origin}${path}`);
         await page
           .getByRole('heading', {
-            name: path === '/' ? 'Music' : 'Synthetic empty stage',
+            name: path === '/' ? 'Good music needs good company.' : 'Synthetic empty stage',
             exact: true,
           })
           .waitFor();

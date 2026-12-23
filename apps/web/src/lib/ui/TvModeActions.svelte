@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { AWAKE, keepAwake } from './screen-awake.ts';
   import {
     enterFullscreen,
     fullscreenElement,
@@ -8,10 +9,13 @@
   } from '../../../../../lib/fullscreen.ts';
   let {
     active,
+    resting,
     onToggle,
     onVideoOnly,
   }: {
     active: boolean;
+    /** Nothing plays, so no video keeps the screen on. */
+    resting: boolean;
     onToggle: () => void;
     /** Fills the screen with only the video. Absent while nothing plays. */
     onVideoOnly?: (() => void) | undefined;
@@ -38,6 +42,12 @@
       delete root.dataset.tvIdle;
       events.forEach((event) => document.removeEventListener(event, wake));
     };
+  });
+
+  // People still choose the first song, or come back from a break. An evening that is over ends dark.
+  const awake = $derived(active && resting);
+  $effect(() => {
+    if (awake) return keepAwake(AWAKE.television);
   });
 
   // The Back button closes TV mode without the button here.

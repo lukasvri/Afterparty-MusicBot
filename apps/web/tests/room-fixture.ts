@@ -280,8 +280,9 @@ export async function openRoom(
       const body = request.postDataJSON() as Record<string, unknown>;
       writes.push(body);
       if (body.action === 'add') {
-        const added = songs.find((item) => item.id === body.videoId);
-        assert(added);
+        const id = String(body.videoId);
+        assert.match(id, /^[\w-]{11}$/);
+        const added = songs.find((item) => item.id === id) ?? { ...songs[0]!, id };
         state.queue = [...state.queue, { ...added, entryId: `added-${state.version}` }];
       }
       if (body.action === 'skip-vote') state.skip = { skipVotes: 1, skipVotesNeeded: 2 };

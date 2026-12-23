@@ -133,6 +133,11 @@ none, before the player starts.
 
 ### TV mode
 
+On a TV, open `/tv`: one large field takes the room code and opens the room in TV mode.
+The invitation in a room shows that address. The page checks that the room exists first, and
+a pasted invitation link works as well as its code. It has no key handling of its own, because
+no TV browser has been seen to send its arrow keys to a page.
+
 TV mode fills the whole screen with the video, a guest QR code and the next
 songs. Everything on it is a share of the screen's height, so it reads the same
 from the sofa at 720p, 1080p, QHD and 4K, and nothing lies on the video.

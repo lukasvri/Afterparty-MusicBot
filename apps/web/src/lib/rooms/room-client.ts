@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import { createPlayerLead, PLAYER_LEAD_KEY } from '../../../../../lib/player-lead.ts';
@@ -219,7 +220,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     !destroyed && session === target && !target.controller.signal.aborted;
   const coasting = (target: Session) => target.coreAway && now() < target.coastUntil;
   const signal = (controller: AbortController, budget = 12000) =>
-    AbortSignal.any([controller.signal, AbortSignal.timeout(budget)]);
+    anySignal([controller.signal, timeoutSignal(budget)]);
   const message = (error: unknown) =>
     error instanceof Error ? error.message : 'The room is temporarily unavailable. Try again.';
   const headers = (code?: string) => {
@@ -990,12 +991,13 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         return;
       }
       publish({ searching: true });
+      // Preserve the existing cold-provider budget instead of the generic
+      // twelve-second API deadline. Editing or leaving still aborts promptly.
+      const budget = signal(controller, 35000);
       try {
         const result = await request<MusicSearchResponse>(
           `/api/search?q=${encodeURIComponent(query)}`,
-          // Preserve the existing cold-provider budget instead of the generic
-          // twelve-second API deadline. Editing or leaving still aborts promptly.
-          { headers: headers(), signal: signal(controller, 35000) },
+          { headers: headers(), signal: budget },
         );
         if (!destroyed && serial === searchSerial && roomGeneration === generation)
           publish({
@@ -1007,7 +1009,9 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         if (!destroyed && serial === searchSerial && roomGeneration === generation) {
           const timedOut =
             error instanceof Error &&
+            // An old browser rejects with its own error, and only the signal knows why.
             (error.name === 'TimeoutError' ||
+              (budget.reason as Error | undefined)?.name === 'TimeoutError' ||
               (error as Error & { status?: number }).status === 504);
           publish({
             searching: false,

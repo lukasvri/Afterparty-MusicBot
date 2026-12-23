@@ -160,6 +160,7 @@
     {#if tvLayout && room.current && room.isHost}{@render nextTrack()}{/if}
     {#if !remote}<TvModeActions
         active={tv}
+        resting={!docked && !(room.current && room.playing)}
         onToggle={onToggleTV}
         onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
       />{/if}

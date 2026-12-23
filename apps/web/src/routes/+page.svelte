@@ -14,9 +14,16 @@
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
   import RecentRooms from '#lib/rooms/RecentRooms.svelte';
   import { forgetRoom, noteRoom } from '#lib/rooms/recent-rooms.ts';
-  import { closeAddress, followAddress, openAddress } from '#lib/ui/address.ts';
+  import { closeAddress, followAddress, openAddress, replaceAddress } from '#lib/ui/address.ts';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
-  import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
+  import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
+  import {
+    EVERY_SET,
+    readSetChoice,
+    writeSetChoice,
+    type SetChoice,
+  } from '#lib/library/set-address.ts';
+  import type { FestivalSet } from '#lib/library/set-search.ts';
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
@@ -42,8 +49,15 @@
     roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : '');
   let panel = $state<'queue' | 'discover' | 'library'>('queue');
   let opening = $state(Boolean(openedRoom));
-  let directory = $state(opened.get('view') === 'rooms'),
-    publicRoom = $state(false);
+  /** A list that opens over the room, which plays on beneath it. */
+  const listIn = (search: Pick<URLSearchParams, 'get'>) => {
+    const view = search.get('view');
+    return view === 'rooms' || view === 'sets' ? view : '';
+  };
+  let list = $state<'' | 'rooms' | 'sets'>(listIn(opened));
+  const directory = $derived(list !== '');
+  let sets = $state<SetChoice>(readSetChoice(opened));
+  let publicRoom = $state(false);
   let importing = $state(false);
   let theater = $state(false);
   let tv = $state(opened.get('tv') === '1');
@@ -54,11 +68,18 @@
   // Decided from the address already, so a TV never flashes the menu while opening.
   const tvLayout = $derived(tv && !directory && (Boolean(room) || opening));
   // A link preview is public. It says what the link is for, never which room it opens.
+  let { data } = $props();
   const startTitle = 'Your music. Your people.';
-  const sharedTitle = openedRoom ? 'You’re invited to listen together' : startTitle;
-  const sharedText = openedRoom
-    ? 'Open the room and hear the same song at the same moment. No account needed.'
-    : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
+  const preview = $derived(data.preview);
+  const sharedTitle = $derived(
+    preview?.title ?? (openedRoom ? 'You’re invited to listen together' : startTitle),
+  );
+  const sharedText = $derived(
+    preview?.description ??
+      (openedRoom
+        ? 'Open the room and hear the same song at the same moment. No account needed.'
+        : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.'),
+  );
   /** A press before the page works would be lost without a trace. */
   let ready = $state(false);
   let answered = false;
@@ -78,7 +99,9 @@
   /** Back and Forward show what the address says. The player of the same room plays on. */
   function follow({ searchParams }: URL) {
     const code = searchParams.get('room')?.toUpperCase() ?? '';
-    directory = searchParams.get('view') === 'rooms';
+    clearTimeout(typed);
+    list = listIn(searchParams);
+    sets = readSetChoice(searchParams);
     tv = searchParams.get('tv') === '1';
     if (code === room?.code) return;
     if (room || opening) closeRoom();
@@ -118,6 +141,7 @@
     if (initial) void openRoom(initial, invitation);
     const unfollow = followAddress(follow);
     return () => {
+      clearTimeout(typed);
       unfollow();
       unsubscribe();
       client?.destroy();
@@ -134,17 +158,17 @@
       rememberRoom();
     }
   }
-  // A set chosen on the front page that could not be added to its new room yet.
-  let waiting = $state<{ set: ConcertRecording; code: string }>();
+  // A set chosen without a room that could not be added to its new room yet.
+  let waiting = $state<{ set: FestivalSet; code: string }>();
   const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
-  async function startSet(set: ConcertRecording) {
+  async function startSet(set: FestivalSet) {
     setRemote(false);
     if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
     panel = 'queue';
     rememberRoom();
     await addSet(set);
   }
-  async function addSet(set: ConcertRecording) {
+  async function addSet(set: FestivalSet) {
     waiting = undefined;
     const code = view.room?.code;
     try {
@@ -155,12 +179,12 @@
   }
   function rememberRoom() {
     if (!view.room) return;
-    directory = false;
+    list = '';
     const { code } = view.room;
     // Coming from the start page, Back leads there again.
     const change = new URL(location.href).searchParams.has('room') ? closeAddress : openAddress;
     void change((url) => {
-      url.searchParams.delete('view');
+      leaveList(url);
       url.searchParams.set('room', code);
       if (!remote) url.searchParams.delete('remote');
     });
@@ -184,6 +208,8 @@
     panel = 'queue';
   }
   function leave() {
+    list = '';
+    clearTimeout(typed);
     closeRoom();
     void closeAddress((url) => (url.search = ''));
   }
@@ -217,10 +243,38 @@
     event.preventDefault();
     showRoom();
   }
-  function toggleDirectory() {
-    directory = !directory;
-    if (directory) void openAddress((url) => url.searchParams.set('view', 'rooms'));
-    else void closeAddress((url) => url.searchParams.delete('view'));
+  function leaveList(url: URL) {
+    clearTimeout(typed);
+    url.searchParams.delete('view');
+    writeSetChoice(url.searchParams, null);
+  }
+  function toggleList(name: 'rooms' | 'sets') {
+    list = list === name ? '' : name;
+    sets = EVERY_SET;
+    if (!list) return void closeAddress(leaveList);
+    void openAddress((url) => {
+      leaveList(url);
+      url.searchParams.set('view', name);
+    });
+    scrollTo(0, 0);
+  }
+  const toggleRooms = () => toggleList('rooms');
+  const toggleSets = () => toggleList('sets');
+  let typed: ReturnType<typeof setTimeout> | undefined;
+  function chooseSets(choice: SetChoice, how: 'open' | 'close' | 'typing') {
+    clearTimeout(typed);
+    sets = choice;
+    const change = (url: URL) => {
+      if (url.searchParams.get('view') === 'sets') writeSetChoice(url.searchParams, choice);
+    };
+    // Browsers limit how often an address may change.
+    if (how === 'typing') typed = setTimeout(() => void replaceAddress(change), 400);
+    else void (how === 'open' ? openAddress : closeAddress)(change);
+  }
+  async function playSet(set: FestivalSet) {
+    if (room) return addTracks([set.videoId]);
+    await startSet(set);
+    if (!room) throw new Error(view.error || 'The room could not open. Try again.');
   }
 </script>
 
@@ -228,7 +282,7 @@
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${opening ? sharedTitle : startTitle} · Afterparty`}
+      : `${list === 'sets' ? (preview?.title ?? 'Festival sets') : opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -286,23 +340,46 @@
 >
   {#if room?.current && !directory}<Ambience image={room.current.image} />{/if}
   <AppHeader
-    active={directory ? 'rooms' : 'music'}
+    active={list || 'music'}
     roomCode={room?.code}
     onMusic={goListening}
-    onRooms={toggleDirectory}
+    onRooms={toggleRooms}
+    onSets={toggleSets}
     onHome={goHome}
     hidden={tvLayout}
   />
 
   <div class={['workspace', { 'with-dock': directory && room, silent: !room?.current }]}>
     <main class={['app-main', { 'directory-open': directory }]} id="main">
-      {#if directory}
+      {#if list === 'sets'}
+        <div class="directory-panel">
+          {#await import('#lib/library/SetsBrowser.svelte')}
+            <PageToolbar title="Festival sets" description="Getting the line-up." />
+            <div class="list-space"></div>
+          {:then { default: SetsBrowser }}
+            <SetsBrowser
+              choice={sets}
+              room={room?.name}
+              busy={!client || view.busy || importing || view.connection === 'connecting'}
+              capacity={room ? roomQueueCapacity(room.queue.length, room.requests?.length) : 0}
+              queuedIds={room
+                ? [room.current, ...room.queue, ...(room.requests ?? [])].flatMap((video) =>
+                    video ? [video.id] : [],
+                  )
+                : []}
+              onChoose={chooseSets}
+              onPlay={playSet}
+            />
+          {:catch}<p class="error-message" role="alert">
+              The sets could not load. Check your connection and open the page again.
+            </p>{/await}
+        </div>
+      {:else if list === 'rooms'}
         <div class="directory-panel">
           <RoomDirectory
             busy={view.busy || view.connection === 'connecting'}
             onJoin={join}
             onCreate={() => {
-              directory = false;
               leave();
             }}
           />
@@ -319,7 +396,6 @@
           </button>
         </div>
       {:else if !room && !directory}
-        <PageToolbar title="Music" description="Create a listening room or join your people." />
         <RecentRooms
           busy={!client || view.busy || view.connection === 'connecting'}
           onReturn={(code) => void join(code)}
@@ -327,14 +403,12 @@
         <section class="welcome">
           <div class="welcome-hero">
             <div class="welcome-copy">
-              <p class="welcome-statement">
-                Good music needs <span class="together">good company</span><span class="red">
-                  .
+              <h1 class="welcome-statement">
+                Good music needs <span class="together">
+                  good company<span class="red">.</span>
                 </span>
-              </p>
-              <p class="intro">
-                Play music and video together. One room, one shared soundtrack. No account needed.
-              </p>
+              </h1>
+              <p class="intro">Watch and listen in sync with your friends. No account needed.</p>
             </div>
             <div class="welcome-stage">
               {#if welcomeScene}<LazyScenery composition="welcome" />{/if}
@@ -347,7 +421,6 @@
                 }}
               >
                 <h2>Start something good</h2>
-                <p>Create a private room and invite your people.</p>
                 <label for="room-name">Room name</label><input
                   id="room-name"
                   bind:value={roomName}
@@ -368,13 +441,13 @@
                 </button>
               </form>
               <form
+                class="join"
                 onsubmit={(event) => {
                   event.preventDefault();
                   void join(roomCode);
                 }}
               >
                 <h2>Already invited?</h2>
-                <p>Enter the code your friend shared to listen along.</p>
                 <label for="room-code">Room code</label><input
                   id="room-code"
                   bind:value={roomCode}
@@ -401,12 +474,22 @@
                   <FestivalShelf
                     busy={!client || view.busy || view.connection === 'connecting'}
                     onStart={startSet}
+                    onAll={toggleSets}
                   />
                 {:catch}
                   <!-- The forms above work without it. -->
                 {/await}
               {/if}
             </div>
+            <aside class="welcome-discord" aria-labelledby="discord-title">
+              <div>
+                <h2 id="discord-title">Use it in Discord too</h2>
+                <p>Afterparty plays in your voice channel, and everybody can watch along here.</p>
+              </div>
+              <a class="button secondary" href="/install">
+                Add to Discord <Icon name="arrow" size={16} />
+              </a>
+            </aside>
           </div>
         </section>
       {:else if room}
@@ -433,14 +516,15 @@
                 active="music"
                 roomCode={room.code}
                 onMusic={goListening}
-                onRooms={toggleDirectory}
+                onRooms={toggleRooms}
+                onSets={toggleSets}
               />
               <AppFooter />
             {/snippet}
           </RoomView>
         {/key}
       {/if}
-      {#if !room}{@render problems()}{/if}
+      {#if !room && list !== 'sets'}{@render problems()}{/if}
     </main>
     <AppFooter hidden={tvLayout} />
   </div>
@@ -448,7 +532,7 @@
 
 <style>
   /* The room waits behind the list. Its player stays, see RoomView. */
-  .directory-open > :global(:not(.directory-panel, .room-view)) {
+  .directory-open > :global(:not(.directory-panel, .room-view, .error-message)) {
     display: none;
   }
   .workspace.with-dock {
@@ -462,6 +546,9 @@
     scroll-margin-block: 24px var(--dock-space);
   }
 
+  .list-space {
+    min-height: 90vh;
+  }
   .opening-room .record {
     color: var(--text);
   }
@@ -480,36 +567,35 @@
     max-width: none;
     padding-top: 0;
   }
-  /* The forms and the stage share one row, so their edges line up. */
+  /* What to do stands beside the stage, and both end on the same line. */
   .welcome-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    column-gap: 24px;
-    row-gap: clamp(24px, 2.2vw, 56px);
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: clamp(24px, 2.6vw, 72px);
+    row-gap: clamp(24px, 2vw, 48px);
   }
   .welcome-copy {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 20px 48px;
+    align-self: end;
   }
   .welcome-statement {
-    font-size: clamp(52px, 4.9vw, 150px);
+    margin: 0;
+    font-size: clamp(48px, 4.7vw, 142px);
     font-weight: 750;
     line-height: 1.02;
-    letter-spacing: -0.065em;
+    letter-spacing: -0.06em;
   }
   .together {
     white-space: nowrap;
   }
   .welcome .intro {
     max-width: none;
-    font-size: clamp(17px, 1.25vw, 30px);
-    line-height: 1.55;
+    margin-top: clamp(12px, 1.1vw, 30px);
+    font-size: clamp(17px, 1.2vw, 30px);
+    line-height: 1.5;
   }
   .welcome-stage {
+    grid-column: 2;
+    grid-row: 1 / 3;
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -519,12 +605,10 @@
     border-radius: var(--panel-radius);
     background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
     overflow: hidden;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 10;
     place-self: stretch;
   }
   .room-forms {
-    grid-column: 1;
-    grid-row: 2;
     max-width: none;
     margin: 0;
     gap: 14px;
@@ -533,17 +617,18 @@
     display: flex;
     flex-direction: column;
     padding: var(--panel-space);
+    border-top-width: 2px;
     border-radius: var(--panel-radius);
     background: linear-gradient(150deg, #19181e, #111216);
   }
-  .room-forms h2 {
+  .room-forms h2,
+  .welcome-discord h2 {
     font-size: var(--panel-title);
-  }
-  .room-forms p {
-    font-size: var(--body-size);
+    letter-spacing: -0.035em;
+    line-height: 1.25;
   }
   .room-forms label {
-    margin-top: 20px;
+    margin-block: 16px 8px;
     font-size: clamp(13px, 0.6vw, 18px);
   }
   .room-forms input:not([type='checkbox']) {
@@ -556,7 +641,7 @@
     font-size: var(--control-font);
   }
   .room-forms .checkbox-label {
-    margin-block: 14px 18px;
+    margin-block: 10px 14px;
     font-size: clamp(12px, 0.55vw, 17px);
     line-height: 1.5;
     min-height: 36px;
@@ -566,35 +651,73 @@
     min-width: 0;
     padding-top: clamp(8px, 0.6vw, 20px);
   }
+  .welcome-discord {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    padding: var(--panel-space) 0 0;
+    border-top: 1px solid var(--line);
+  }
+  .welcome-discord p {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: var(--body-size);
+    line-height: 1.55;
+  }
   @media (max-width: 1100px) {
     .welcome-hero {
       grid-template-columns: minmax(0, 1fr);
     }
     .welcome-stage {
+      grid-column: 1;
       grid-row: 4;
+      aspect-ratio: 16 / 9;
     }
   }
+  /* Start and Join are both on the first screen of a phone. */
   @media (max-width: 650px) {
     .welcome-hero {
       gap: 20px;
     }
-    .welcome-copy {
-      gap: 10px;
-    }
     .welcome-statement {
-      font-size: clamp(34px, 10.6vw, 56px);
+      font-size: clamp(32px, 10.4vw, 56px);
       letter-spacing: -0.055em;
     }
     .welcome .intro {
-      max-width: none;
+      margin-top: 10px;
       font-size: 15px;
     }
     .room-forms {
       grid-template-columns: 1fr;
-      gap: 16px;
+      gap: 12px;
     }
-    .room-forms > form + form .button {
-      margin-top: 18px;
+    .room-forms > form {
+      padding: 16px;
+    }
+    .room-forms label {
+      margin-top: 10px;
+    }
+    .room-forms .checkbox-label {
+      margin-block: 6px 8px;
+    }
+    .room-forms > .join {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 10px;
+    }
+    .join > :is(h2, label) {
+      grid-column: 1 / -1;
+    }
+    .join .button {
+      width: auto;
+      margin: 0;
+    }
+    .welcome-discord .button {
+      width: 100%;
+      justify-content: space-between;
     }
   }
   .app-shell {

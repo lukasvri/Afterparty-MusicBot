@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { headers as browserHeaders } from '../../../../../lib/browser-api.ts';
 import { validGuessCategories } from '../../../../../lib/guess-availability.ts';
 import {
@@ -157,11 +158,7 @@ export function createGameClient(
         method: 'POST',
         headers: headers(),
         cache: 'no-store',
-        signal: AbortSignal.any([
-          lifetime.signal,
-          current.controller.signal,
-          AbortSignal.timeout(8000),
-        ]),
+        signal: anySignal([lifetime.signal, current.controller.signal, timeoutSignal(8000)]),
         body: JSON.stringify({
           ...fields,
           scope: scope.scope,
@@ -294,7 +291,7 @@ export function createGameClient(
         wantJoin
       )
         throw Error('Reconnect before listening.');
-      const bounded = AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(12000)]);
+      const bounded = anySignal([signal, lifetime.signal, timeoutSignal(12000)]);
       const response = await request('/api/guess/media', {
         method: 'POST',
         headers: headers(),
