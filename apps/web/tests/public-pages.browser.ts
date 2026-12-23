@@ -289,3 +289,40 @@ test('a page that works after all, or has no network, is not loaded again', asyn
     await page.context().close();
   }
 });
+
+test('the site can be installed with the logo as its icon', async (t) => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
+  });
+  await page.goto(`${origin}/tv`);
+  const session = await page.context().newCDPSession(page);
+  // The browser's own reading of it, under the policy of the page.
+  const read = await session.send('Page.getAppManifest');
+  assert.equal(read.url, `${origin}/manifest.webmanifest`);
+  assert.deepEqual(read.errors, []);
+  assert.deepEqual(violations, []);
+  const response = await page.request.get(read.url);
+  assert.match(response.headers()['content-type'], /^application\/(manifest\+)?json/);
+  const manifest = await response.json();
+  assert.equal(manifest.name, 'Afterparty');
+  assert.equal(manifest.display, 'standalone');
+  for (const field of ['id', 'start_url', 'scope']) assert.equal(manifest[field], '/');
+  assert.equal('share_target' in manifest, false);
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  for (const { src, sizes } of [...manifest.icons, { src: touch, sizes: '180x180' }]) {
+    const icon = await page.request.get(new URL(src!, origin).href);
+    assert.equal(icon.headers()['content-type'], 'image/png', src);
+    const png = await icon.body();
+    assert.equal(png.subarray(1, 4).toString(), 'PNG');
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
+  }
+  assert.equal(await page.evaluate(() => navigator.serviceWorker?.controller ?? null), null);
+});
