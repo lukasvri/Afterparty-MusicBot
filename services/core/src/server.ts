@@ -748,6 +748,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
     });
   });
   wss.on('connection', (ws) => {
+    // Without a listener, a socket error is thrown and ends the whole process.
+    ws.on('error', () => ws.terminate());
     ws.send(
       JSON.stringify({
         type: 'state',
