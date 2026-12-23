@@ -360,6 +360,99 @@ test('a set that cannot be added says so where the person stands', async (t) => 
   assert.deepEqual(errors, []);
 });
 
+for (const [name, size] of [
+  ['a phone', phone],
+  ['a computer', { width: 1440, height: 900 }],
+] as const)
+  test(`Back from a set or an artist returns to the same place in the list, on ${name}`, async (t) => {
+    const { page, errors } = await open(t, '/?view=sets&festival=tomorrowland-belgium', size);
+    await cards(page).first().waitFor();
+    await browseTo(page, 170);
+    // An artist with several sets has a button.
+    const buttons = page.locator('#set-results .set-card button.artist');
+    const index = await buttons.evaluateAll((nodes) =>
+      nodes.findIndex((node) => {
+        const all = [...document.querySelectorAll('#set-results .set-card')];
+        return all.indexOf(node.closest('.set-card')!) >= 150;
+      }),
+    );
+    const link = await buttons
+      .nth(index)
+      .evaluate((node) =>
+        node.closest('.set-card')!.querySelector('.cover')!.getAttribute('aria-label'),
+      );
+    const same = page.locator('#set-results .set-card', {
+      has: page.getByRole('button', { name: link!, exact: true }),
+    });
+    const artistOf = same.locator('button.artist');
+    /** Nothing moves any more, and the set is in the middle of what is free. */
+    const returned = async (locator: Locator, when: string) => {
+      await locator.waitFor();
+      await page.waitForTimeout(600);
+      assert(await inView(locator), when);
+      assert.equal(
+        await locator.evaluate((node) => node.contains(document.activeElement)),
+        true,
+        `${when}: the keyboard goes on from there`,
+      );
+    };
+    await artistOf.click();
+    await page.waitForURL((url) => url.searchParams.has('artist'));
+    await page.goBack();
+    await page.waitForURL((url) => !url.searchParams.has('artist'));
+    await returned(same.locator('.cover'), 'Back from an artist');
+    // Forward and Back again.
+    await page.goForward();
+    await page.waitForURL((url) => url.searchParams.has('artist'));
+    await page.goBack();
+    await returned(same.locator('.cover'), 'Back a second time');
+
+    // The set opens a room of its own, and Back closes that.
+    await same.locator('.cover').click();
+    await page.locator('.audio-stage iframe').waitFor();
+    await page.waitForURL((url) => url.searchParams.has('room'));
+    await page.goBack();
+    await returned(same.locator('.cover'), 'Back from a new room');
+
+    // Or it leads to the page for Discord.
+    await page.getByRole('radio', { name: 'Discord' }).check();
+    const discord = page
+      .locator('#set-results .set-card', {
+        has: page.getByRole('link', { name: link!, exact: true }),
+      })
+      .locator('.cover');
+    await discord.click();
+    await page.waitForURL(/\/discord/);
+    await page.goBack();
+    await returned(same.locator('.cover'), 'Back from Discord');
+
+    // Somebody who left the list at its top finds the top again.
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.getByRole('button', { name: 'EDC Las Vegas', exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.get('festival') === 'edc-las-vegas');
+    await page.goBack();
+    await page.getByRole('heading', { level: 2, name: 'Tomorrowland Belgium' }).waitFor();
+    await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+
+    await page.getByRole('button', { name: 'Artists A to Z' }).click();
+    await page.getByRole('link', { name: 'S', exact: true }).click();
+    const letter = page.locator('.letter', { has: page.locator('#artists-S') });
+    const person = letter.getByRole('button').nth(15);
+    const text = (await person.locator('span').first().textContent())!;
+    await person.click();
+    await page.getByRole('heading', { level: 2, name: text, exact: true }).waitFor();
+    await page.goBack();
+    await returned(person, 'Back to the letter S');
+
+    // Opened again from the menu it starts from the beginning.
+    await page.goto(`${origin}/`);
+    await page.getByRole('button', { name: 'Sets', exact: true }).click();
+    await page.getByRole('heading', { name: 'Big names' }).waitFor();
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    assert.deepEqual(errors, []);
+  });
+
 test('a guest hears that the host has to approve a set first', async (t) => {
   const { page, state, writes, errors } = await open(t, `/?room=${code}`);
   state.requests = [];

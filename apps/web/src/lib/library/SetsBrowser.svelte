@@ -1,5 +1,10 @@
+<script module lang="ts">
+  /** For Back: how much of a list was drawn when somebody left it, and what was pressed there. */
+  const leftAt = new Map<string, { limit: number; from: string }>();
+</script>
+
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
@@ -26,6 +31,7 @@
     capacity = 0,
     queuedIds = [],
     pendingIds = [],
+    returned = 0,
     onChoose,
     onTitle,
     onPlay,
@@ -38,6 +44,8 @@
     queuedIds?: readonly string[];
     /** Sent by guests, and waiting for the host's yes. */
     pendingIds?: readonly string[];
+    /** Counts the steps Back and Forward. Zero when the list was opened in another way. */
+    returned?: number;
     /** Typing changes the address in place, and a wider choice goes back to it. */
     onChoose: (choice: SetChoice, how: 'open' | 'close' | 'typing') => void;
     /** What is shown, for the title of the page. Empty when that is everything. */
@@ -149,14 +157,34 @@
   const action = $derived(place === 'room' && room ? 'Add' : 'Play');
   const discordLink = (set: FestivalSet) => `/discord?set=${set.videoId}`;
 
-  function choose(change: Partial<SetChoice>, how: 'open' | 'close' | 'typing' = 'open') {
+  const address = () => setsLink(location.origin, choice);
+  function choose(
+    change: Partial<SetChoice>,
+    how: 'open' | 'close' | 'typing' = 'open',
+    from?: string,
+  ) {
     const next = { ...choice, ...change };
+    if (from) leaveFrom(from);
+    else leftAt.delete(address());
     limit = CHUNK;
     if (!sameChoice(next, choice)) onChoose(next, how);
   }
+  function leaveFrom(from: string) {
+    leftAt.set(address(), { limit, from });
+  }
+  async function comeBack() {
+    const left = leftAt.get(address());
+    limit = left?.limit ?? CHUNK;
+    await tick();
+    // Not the old scroll position, because parts of a long list are only measured when seen.
+    if (left) focusPlace(left.from)?.scrollIntoView({ block: 'center' });
+  }
+  $effect(() => {
+    if (returned) untrack(() => void comeBack());
+  });
   /** The button that was pressed may be gone, so reading goes on at the new list. */
-  async function show(change: Partial<SetChoice>, how: 'open' | 'close' = 'open') {
-    choose(change, how);
+  async function show(change: Partial<SetChoice>, how: 'open' | 'close' = 'open', from?: string) {
+    choose(change, how, from);
     await tick();
     resultHeading?.focus({ preventScroll: true });
     resultHeading?.scrollIntoView({ block: 'start' });
@@ -177,7 +205,7 @@
   function moreBy(set: FestivalSet) {
     const key = normalized(set.artist);
     return key !== choice.artist && setsBy(everything, key).length > 1
-      ? () => void show({ ...EVERY_SET, artist: key })
+      ? () => void show({ ...EVERY_SET, artist: key }, 'open', set.videoId)
       : undefined;
   }
   function clearSearch() {
@@ -193,6 +221,7 @@
       return;
     }
     playing = set.videoId;
+    if (!room) leaveFrom(set.videoId);
     try {
       await onPlay(set);
       if (room)
@@ -276,7 +305,7 @@
     queued={place === 'room' && inQueue.has(set.videoId)}
     pending={place === 'room' && pending.has(set.videoId)}
     copied={copied === set.videoId}
-    onPlay={() => void play(set)}
+    onPlay={() => (place === 'room' ? void play(set) : leaveFrom(set.videoId))}
     onArtist={moreBy(set)}
     onCopy={() => void copy({ ...EVERY_SET, set: set.videoId }, set.artist)}
   />
@@ -439,12 +468,12 @@
       </section>
       {#each FESTIVALS as { id, name, count: size, years: [newest] } (id)}
         <section class="row" aria-labelledby={`festival-${id}`}>
-          <div class="row-heading">
+          <div class="row-heading" data-place={id}>
             <h2 id={`festival-${id}`}>{name} <span>{newest}</span></h2>
             <button
               class="more"
               aria-label={`See all ${size} sets from ${name}`}
-              onclick={() => void show({ festival: id, set: '' })}
+              onclick={() => void show({ festival: id, set: '' }, 'open', id)}
             >
               All {size} sets <Icon name="arrow" size={15} />
             </button>
@@ -498,8 +527,11 @@
             <h3 id={`artists-${letter === '#' ? 'other' : letter}`} tabindex="-1">{letter}</h3>
             <ul>
               {#each entries as { key, name, count: size } (key)}
-                <li>
-                  <button onclick={() => void show({ artist: key, artists: false, query: '' })}>
+                <li data-place={key}>
+                  <button
+                    onclick={() =>
+                      void show({ artist: key, artists: false, query: '' }, 'open', key)}
+                  >
                     <span>{name}</span><small>{size}<span class="sr-only"> sets</span></small>
                   </button>
                 </li>

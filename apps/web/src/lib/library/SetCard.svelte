@@ -56,7 +56,7 @@
 
 <li class="set-card" data-place={set.videoId}>
   {#if href}
-    <a class="cover" {href} aria-label={label}>{@render cover()}</a>
+    <a class="cover" {href} aria-label={label} onclick={onPlay}>{@render cover()}</a>
   {:else}
     <button
       class={['cover', { queued }]}

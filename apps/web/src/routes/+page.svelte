@@ -7,6 +7,7 @@
   import LazyScenery from '#lib/ui/LazyScenery.svelte';
 
   import { onMount } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { createRoomClient, type RoomClientState } from '#lib/rooms/room-client.ts';
   import Icon from '#lib/ui/Icon.svelte';
@@ -60,6 +61,11 @@
   let sets = $state<SetChoice>(readSetChoice(opened));
   /** The server names the first list. Later choices change the address without asking it. */
   let setsTitle = $state<string>();
+  /** Back and Forward lead to the place in the sets that somebody left. The menu does not. */
+  let returned = $state(0);
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') returned++;
+  });
   let publicRoom = $state(false);
   let importing = $state(false);
   let theater = $state(false);
@@ -110,6 +116,7 @@
     clearTimeout(typed);
     list = listIn(searchParams);
     sets = readSetChoice(searchParams);
+    returned++;
     tv = searchParams.get('tv') === '1';
     if (code === room?.code) return;
     if (room || opening) closeRoom();
@@ -259,6 +266,7 @@
   function toggleList(name: 'rooms' | 'sets') {
     list = list === name ? '' : name;
     sets = EVERY_SET;
+    returned = 0;
     if (!list) return void closeAddress(leaveList);
     void openAddress((url) => {
       leaveList(url);
@@ -374,6 +382,7 @@
                 ? [room.current, ...room.queue].flatMap((video) => (video ? [video.id] : []))
                 : []}
               pendingIds={room?.requests?.map((video) => video.id) ?? []}
+              {returned}
               onChoose={chooseSets}
               onTitle={(title) => (setsTitle = title)}
               onPlay={playSet}
