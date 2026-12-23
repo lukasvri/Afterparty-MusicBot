@@ -221,7 +221,8 @@ export class OpenCatalog {
   }
   /**
    * Artists that share both listeners and style with this one, closest first. Shared listeners
-   * alone favor whoever is famous: a festival DJ would lead to pop stars.
+   * alone favor whoever is famous: a festival DJ would lead to pop stars. When the styles cannot
+   * be read there is therefore no answer, so that nobody keeps such a list.
    */
   private async around(id: string) {
     const answer = await this.read(this.url(LABS, 'similar-artists/json'), [
@@ -244,7 +245,7 @@ export class OpenCatalog {
             inc: 'tag',
             artist_mbids: [id, ...near.map((artist) => artist.id)].join(','),
           }),
-        ).catch(() => []),
+        ),
       ).map((row) => [row.artist_mbid, styleOf(row)]),
     );
     const own = styles.get(id);

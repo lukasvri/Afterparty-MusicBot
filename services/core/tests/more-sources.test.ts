@@ -306,6 +306,42 @@ test('an open catalog that is busy or answers with a page is left alone as long 
   await assert.rejects(catalog.similar('Aster', 'Opening'), /resting/);
 });
 
+test('without the genres of the artists there is no answer to keep, instead of pop stars', async (t) => {
+  const store = new Store(':memory:'),
+    clock = fakePace(),
+    id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`,
+    tags = (tag: string) => ({ artist: [{ tag, count: 4, genre_mbid: id(9) }] });
+  t.after(() => store.close());
+  let guarded = true;
+  const open = new OpenCatalog(
+    (async (input: URL) => {
+      if (input.pathname === '/ws/2/artist')
+        return Response.json({ artists: [{ id: id(1), name: 'Festival DJ' }] });
+      if (input.pathname === '/similar-artists/json')
+        return Response.json([
+          { artist_mbid: id(2), name: 'Pop Star', score: 900 },
+          { artist_mbid: id(3), name: 'Beryl', score: 400 },
+        ]);
+      assert.equal(input.pathname, '/1/metadata/artist/');
+      if (guarded) return new Response('<!doctype html><title>Just a moment</title>');
+      return Response.json([
+        { artist_mbid: id(1), tag: tags('house') },
+        { artist_mbid: id(2), tag: tags('pop') },
+        { artist_mbid: id(3), tag: tags('house') },
+      ]);
+    }) as typeof fetch,
+    { pace: clock.pace },
+  );
+  const gone = (async () => new Response(null, { status: 403 })) as typeof fetch,
+    catalog = new Recommendations(store, gone, open),
+    find = () => catalog.relatedPerformers(['Festival DJ']);
+  await assert.rejects(find());
+  guarded = false;
+  await assert.rejects(find(), 'the service still rests');
+  clock.pass(60_000);
+  assert.deepEqual(await find(), { artist: 'Festival DJ', related: ['Beryl'] });
+});
+
 test('related music found earlier is used while every catalog is away', async (t) => {
   const store = new Store(':memory:');
   const DAY = 86_400_000;
