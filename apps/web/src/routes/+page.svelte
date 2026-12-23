@@ -27,7 +27,8 @@
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
-  const opened = page.url.searchParams;
+  // After Back from another page, the router keeps the address of a view beside its own.
+  const opened = (page.shallow?.url ?? page.url).searchParams;
   const openedRoom = opened.get('room')?.toUpperCase() ?? '';
 
   let client = $state<ReturnType<typeof createRoomClient>>();
@@ -544,6 +545,13 @@
   }
   .with-dock :global(:is(a, button, input)) {
     scroll-margin-block: 24px var(--dock-space);
+  }
+
+  /* Here the player stands after the list instead of over it. */
+  @media (max-width: 519px) and (max-height: 500px) {
+    .workspace.with-dock {
+      --dock-space: 24px;
+    }
   }
 
   .list-space {

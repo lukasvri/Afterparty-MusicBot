@@ -222,6 +222,28 @@ test('a set can be chosen for Discord', async (t) => {
   assert.deepEqual([...errors, ...quiet.errors], []);
 });
 
+test('a set that was closed on the concert page does not come back with Back', async (t) => {
+  const { page, errors } = await open(t, '/?view=sets');
+  await page.getByRole('radio', { name: 'Discord' }).check();
+  const play = cards(page)
+    .first()
+    .getByRole('link', { name: /^Play / });
+  const id = (await play.getAttribute('href'))!.split('=')[1]!;
+  await page.goto(`${origin}/discord?guildId=${guildId}&set=${id}`);
+  const banner = page.locator('.set-for-concert');
+  await banner.getByRole('button', { name: 'Close' }).click();
+  await banner.waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !new URL(location.href).searchParams.has('set'));
+  await page.getByRole('link', { name: 'Games', exact: true }).click();
+  await page.waitForURL((url) => url.pathname === '/games');
+  await page.goBack();
+  await page.waitForURL(`${origin}/discord?guildId=${guildId}`);
+  await page.getByText('Friday crew').first().waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await banner.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('the sets fit on small screens, and every press is large enough', async (t) => {
   for (const width of [320, 390, 768]) {
     const { page, browser } = await open(t, '/?view=sets&festival=ultra-miami', {

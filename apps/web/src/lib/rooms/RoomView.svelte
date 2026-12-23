@@ -589,11 +589,20 @@
     margin-left: auto;
     padding-block: 9px;
   }
-  @media (max-width: 900px) and (max-height: 500px) {
+  @media (max-width: 900px) and (min-width: 520px) and (max-height: 500px) {
     .docked .now-playing {
       right: max(12px, env(safe-area-inset-right));
       bottom: max(12px, env(safe-area-inset-bottom));
       width: 360px;
+    }
+  }
+  /* An open keyboard leaves no corner that is free, so the player waits after the list. */
+  @media (max-width: 519px) and (max-height: 500px) {
+    .docked .now-playing {
+      position: static;
+      width: 100%;
+      margin-top: 16px;
+      box-shadow: none;
     }
   }
   @media (max-width: 700px) and (min-height: 501px) {
@@ -855,12 +864,14 @@
       border-top: 1px solid var(--line);
       border-bottom: 0;
     }
-    /* The invitation covers the tabs, and stops where the video begins. */
+    /* The invitation covers the tabs, and stops where the video begins. Its lower edge is
+       placed from the top, because 100vh also counts what the browser's own bars cover. */
     .regular .invite-panel {
       position: fixed;
       right: 0;
-      bottom: calc(100vh - var(--view-height, 100vh) - var(--view-top, 0px));
+      top: calc(var(--view-top, 0px) + var(--view-height, 100vh));
       left: 0;
+      transform: translateY(-100%);
       z-index: 7;
       max-height: calc(var(--view-height, 100vh) - var(--stage-height) - 12px);
       overflow: auto;

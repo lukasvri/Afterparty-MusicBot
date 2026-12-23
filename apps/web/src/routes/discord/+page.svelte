@@ -69,11 +69,13 @@
     void view.connected;
     return client?.playback() ?? { position: 0, playing: false, stale: true, startsIn: 0 };
   });
+  // After Back from another page, the router keeps the address of a view beside its own.
+  const opened = (page.shallow?.url ?? page.url).searchParams;
   let guildId = $state('');
   /** A festival set that somebody chose to play in Discord. */
-  let chosenSet = $state(/^[\w-]{11}$/.exec(page.url.searchParams.get('set') ?? '')?.[0] ?? '');
+  let chosenSet = $state(/^[\w-]{11}$/.exec(opened.get('set') ?? '')?.[0] ?? '');
   /** A link or a choice named the server, so its concert comes before the form. */
-  let chosen = $state(/^\d{14,22}$/.test(page.url.searchParams.get('guildId') ?? ''));
+  let chosen = $state(/^\d{14,22}$/.test(opened.get('guildId') ?? ''));
   let choosing = $state(false);
   let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
