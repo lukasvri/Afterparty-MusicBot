@@ -28,14 +28,16 @@ const noise =
 /** Shortens text for Discord without leaving half an emoji at the end. */
 export const cut = (text: string, max: number) =>
   text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
-/** Markdown-safe single line, bounded for embed fields. Song titles drop upload noise. */
-export function plain(text: string, max = 80, song = true) {
+/** Bounded single line. Song titles drop upload noise. */
+export function tidy(text: string, max: number, song = true) {
   let line = String(text ?? '');
   if (song) line = line.replace(noise, '').replace(/\[.*?\]/g, '');
   line = line.replace(/\s+/g, ' ').trim();
-  const short = line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
-  return short.replace(/([\\*_`~|[\]])/g, '\\$1');
+  return line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
 }
+/** The same, markdown-safe for embed fields. */
+export const plain = (text: string, max = 80, song = true) =>
+  tidy(text, max, song).replace(/([\\*_`~|[\]])/g, '\\$1');
 const trackUrl = (track: { source?: string; url?: string; id: string }) =>
   !onYouTube(track) ? track.url : track.url || `https://www.youtube.com/watch?v=${track.id}`;
 const sourceName = (track: { source?: string }) =>

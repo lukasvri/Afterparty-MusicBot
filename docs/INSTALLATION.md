@@ -32,10 +32,12 @@ Commands below run from the repository root unless a step explicitly changes dir
 1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application.
 2. Copy its **Application ID** into `DISCORD_CLIENT_ID` in `services/core/.env`.
 3. In the bot settings, obtain a bot token and save it as `DISCORD_TOKEN`. Keep it private.
-4. Configure a **Guild Install** with the `bot` and `applications.commands` scopes. Grant **View Channels**, **Send Messages**, **Embed Links**, **Read Message History**, **Connect** and **Speak**. Do not grant Administrator just for this bot.
+4. Configure a **Guild Install** with the `bot` and `applications.commands` scopes. Grant **View Channels**, **Send Messages**, **Embed Links**, **Read Message History**, **Connect**, **Speak** and **Set Voice Channel Status**. Do not grant Administrator just for this bot.
 5. Use the application's installation link to add it to a test server you manage. Enable Public Bot if other people should be able to install your bot on their own servers.
 6. Enable Developer Mode in your Discord client. Right-click the test server and copy its server ID into `DISCORD_GUILD_ID`.
 7. Optionally copy a text channel ID into `MUSIC_TEXT_CHANNEL_ID` to choose where the player appears.
+
+**Set Voice Channel Status** lets the bot show the song under the name of the voice channel. The install link asks for it, but a server that already has the bot must grant it by hand: open **Server Settings**, **Roles**, the bot's role, and turn it on. Without it the bot works as before and shows no status. It leaves a status that somebody else wrote until that is removed. Turn the feature off with **Show the song under the voice channel** in the admin settings.
 
 Core uses the Guilds and Guild Voice States gateway intents. It does not require the privileged Message Content intent for slash commands. You do not need to configure an HTTP Interactions Endpoint for Core: it receives interactions through the gateway.
 
@@ -215,7 +217,7 @@ advanced-play commands. Playback controls also remain on the player and in admin
 Open `/admin`, select an authorized Discord server and choose Settings for
 persistent defaults. Audio, queue and voice groups cover bitrate, crossfade,
 equal loudness, default volume, radio, playlist limits, queue page size, empty-queue delay,
-leaving empty voice channels and voice ducking. Helpers show units and limits;
+leaving empty voice channels, the song under the voice channel's name and voice ducking. Helpers show units and limits;
 save confirmation requires the Core settings acknowledgment. Manage Server,
 Administrator or server ownership is required; owner-password access stays
 limited to the configured server.

@@ -47,6 +47,7 @@ import { Commands } from './commands.ts';
 import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
+import { VoiceStatus, statusLine } from './voice-status.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
 import { addForm, readAddForm } from './player-forms.ts';
 import { MUSIC_LINES, messageMusic, musicLines } from './music-links.ts';
@@ -154,6 +155,17 @@ async function drawn(draw: () => Promise<unknown>) {
     clearTimeout(timer);
   }
 }
+export type RawPacket = {
+  t?: string | null;
+  d?: {
+    guild_id?: string;
+    id?: string;
+    status?: string | null;
+    channels?: { id: string; status?: string | null }[];
+  } | null;
+};
+/** Taking our line off the voice channel may not keep the bot there. */
+const LAST_WORD_MS = 500;
 /** Ends a private reply: the card is the answer, unless there is something more to say. */
 async function answerOnCard(
   interaction:
@@ -217,6 +229,9 @@ export class DiscordBot {
   site: string;
   connection: VoiceConnection | null = null;
   playerMessage: PlayerMessage;
+  voiceStatus: VoiceStatus;
+  /** A connection that only waits for its line to be taken off the voice channel. */
+  private leaving: { finish: () => void; gone: Promise<void> } | null = null;
   quiz: DiscordQuiz;
   messageTimer: ReturnType<typeof setInterval> | null = null;
   lastActivity = '';
@@ -251,6 +266,26 @@ export class DiscordBot {
       new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
     engine.ready = this.client.isReady();
     this.playerMessage = new PlayerMessage(this);
+    this.voiceStatus = new VoiceStatus(
+      {
+        put: (channelId, status) =>
+          this.client.rest.put(`/channels/${channelId}/voice-status`, { body: { status } }),
+        allowed: (channelId) => {
+          const guild = this.client.guilds.cache.get(this.guildId),
+            me = guild?.members.me,
+            channel = guild?.channels.cache.get(channelId);
+          return Boolean(
+            me && channel?.permissionsFor(me).has(PermissionFlagsBits.SetVoiceChannelStatus),
+          );
+        },
+        ask: () => {
+          // Newer than the library, which only knows the older gateway commands.
+          const question = { op: 43, d: { guild_id: this.guildId, fields: ['status'] } };
+          this.client.guilds.cache.get(this.guildId)?.shard?.send(question);
+        },
+      },
+      engine.store,
+    );
     this.quiz = new DiscordQuiz(this);
     commands.disconnect = () => this.disconnect();
     commands.diagnostic = () => this.diagnostic();
@@ -270,6 +305,7 @@ export class DiscordBot {
       });
       this.client.on(Events.ShardReconnecting, () => this.gatewayLost());
       this.client.on(Events.VoiceStateUpdate, (before, after) => this.voiceState(before, after));
+      this.client.on(Events.Raw, (packet: RawPacket) => this.rawEvent(packet));
     }
     engine.on(
       'playbackFailure',
@@ -292,9 +328,21 @@ export class DiscordBot {
         }
         // Someone started the music again from the website.
         if (this.emptyChannel && !engine.autoPaused) void this.playerMessage.tell('', 'empty');
+        this.voiceStatus.show(this.statusLine());
         void this.updateMessage();
       }),
     );
+  }
+  private statusLine() {
+    return this.testing ? null : statusLine(this.engine);
+  }
+  /** The library does not know these two events yet. */
+  rawEvent({ t, d }: RawPacket) {
+    if (d?.guild_id !== this.guildId) return;
+    if (t === 'VOICE_CHANNEL_STATUS_UPDATE' && d.id) this.voiceStatus.heard(d.id, d.status);
+    // A channel without a line may be left out of the answer, and then nothing is in the way.
+    if (t === 'CHANNEL_INFO')
+      for (const { id, status } of d.channels ?? []) this.voiceStatus.heard(id, status);
   }
   handleInteraction(interaction: Interaction) {
     if (interaction.guildId !== this.guildId) return;
@@ -536,7 +584,11 @@ export class DiscordBot {
       return;
     }
     // Someone moved the bot. A later return or restart belongs in the new channel.
-    if (after.id === this.client.user?.id && after.channelId) this.saveChannel(after.channelId);
+    if (after.id === this.client.user?.id && after.channelId) {
+      this.saveChannel(after.channelId);
+      if (this.engine.connected && before.channelId !== after.channelId)
+        this.voiceStatus?.enter(after.channelId, this.statusLine());
+    }
     const channel = channelId ? after.guild.channels.cache.get(channelId) : undefined;
     if (this.testing || !channel?.isVoiceBased()) return;
     if (channel.members.some((m) => !m.user.bot)) this.listenerReturned();
@@ -729,6 +781,7 @@ export class DiscordBot {
     const previous = this.connection;
     this.connection = null;
     previous?.destroy();
+    this.leaving?.finish();
     const connection: VoiceConnection = joinVoiceChannel({
       guildId: this.guildId,
       channelId: channel.id,
@@ -760,6 +813,7 @@ export class DiscordBot {
     this.connection.subscribe(this.sink.player);
     this.engine.channelBitrate = channel.bitrate;
     this.engine.setConnection(true);
+    this.voiceStatus?.enter(channel.id, this.statusLine());
     this.watchVoiceRecovery(connection);
     this.connection.receiver.speaking.on('start', (id) => {
       if (id === this.client.user?.id) return;
@@ -886,12 +940,37 @@ export class DiscordBot {
     this.voiceJoin = null;
     this.joining = false;
     if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) {
-      this.leftAt = performance.now();
-      connection.destroy();
-    }
+      const cleared = this.voiceStatus?.leave(
+        connection.state.status === VoiceConnectionStatus.Ready,
+      );
+      if (cleared) this.leaveAfter(connection, cleared);
+      else {
+        this.leftAt = performance.now();
+        connection.destroy();
+      }
+    } else this.voiceStatus?.leave(false);
     this.talking.clear();
     this.engine.ducking = false;
     this.engine.setConnection(false);
+  }
+  /** The music is over at once. Only the bot itself stays a moment, to take its line away. */
+  private leaveAfter(connection: VoiceConnection, cleared: Promise<void>) {
+    this.leaving?.finish();
+    let finish = () => {};
+    const gone = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => finish(), LAST_WORD_MS);
+      finish = () => {
+        clearTimeout(timer);
+        if (this.leaving?.finish === finish) this.leaving = null;
+        if (connection.state.status !== VoiceConnectionStatus.Destroyed) {
+          this.leftAt = performance.now();
+          connection.destroy();
+        }
+        resolve();
+      };
+    });
+    this.leaving = { finish, gone };
+    void cleared.then(finish);
   }
   async sameVoice(
     interaction: { guild: Guild | null; user: { id: string } },
@@ -1347,6 +1426,7 @@ export class DiscordBot {
     if (this.ownsMetrics) this.metrics.close();
     if (this.messageTimer) clearInterval(this.messageTimer);
     this.disconnect();
+    await this.leaving?.gone;
     if (this.ownsClient) await this.client.destroy();
   }
 }
