@@ -8,13 +8,19 @@ Create a browser room from the welcome screen, search for music and share its li
 
 The creator receives a private host credential. Keep it safe: a room code identifies the room, but does not grant host control. Normal shared links and QR codes contain the room code only.
 
+Adding a song and voting for one work although somebody else just changed the room: the song is checked against the queue as it is now, for duplicates, space and approval. Every other action still names the revision the person saw, and is refused when the room has moved on. The website fallback tries a colliding addition or vote at most three times.
+
 Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. A song the host moves stays where it was put. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
 
 Host credentials and preferences are saved locally. When browser storage is blocked, the current page keeps them in memory and offers a private recovery-link download. Keep that link to recover control after a reload. Invitation and recovery links contain private credentials; ordinary room links do not.
 
 ## Playback and radio
 
-Core owns room progression when connected. It can advance finished videos even if every browser disconnects. Without Core, the website fallback advances expired tracks when a room is read; it does not provide unattended progression without requests. Live streams require an explicit skip.
+Core owns room progression when connected. Songs people chose play to the end of the queue even if every browser disconnects. Radio waits for people: when nobody has been in the room for ten minutes and only radio is left, the room holds at the end of its song and Core looks nothing up. It goes on by itself within a second or so of somebody returning, or as soon as radio has found a song. An open live stream, a read of the room and a command all count as being there, so a device that only polls keeps the radio going. The administrator's room list does not. Nobody loses the ten minutes to a restart of Core. A room that has ended is deleted from Core's database within an hour.
+
+When the disk is full, a room still moves on to its next song. Core holds that change in memory until it can be saved, and a command from a person is refused because it cannot be kept.
+
+Without Core, the website fallback advances expired tracks when a room is read; it does not provide unattended progression without requests. Live streams require an explicit skip.
 
 Manually queued tracks take priority over radio. Radio is enabled by default, can be switched off by a host, and prepares an embeddable recommendation while the current track plays. Rooms use the same related-song catalogs as Discord radio, so radio can move to other artists that suit the original song. Explicit genre metadata also helps selection; when neither applies, selection falls back to the original artist. Recent room history helps avoid repeats. Provider availability can leave the room without a suitable recommendation.
 
@@ -28,6 +34,20 @@ A press on play, pause or next reaches Core in one request. A new video waits un
 second: every device tells the live stream how late its own player starts (`lead`, in milliseconds), and Core waits
 for the slowest one plus the time the news needs, between 0.6 and 1.5 seconds. One device without a measurement
 means the full time, and so does a device that lost its stream in the last 15 seconds. A song that ends between Core's half-second checks is followed by a timer.
+
+## When Core is away
+
+A room follows a live lease of five seconds, and an expired lease stops the video. There is one
+exception. When the website says that it could not reach Core (`CORE_OFFLINE`: no connection, no
+answer in time, or the tunnel's own 502, 504 or 520 to 530), nobody can change the room either,
+so there is nothing newer to miss. The video then goes on by the clock it already has, for at
+most two minutes in one outage. All room controls are off meanwhile, and a quiet line says that the
+room service is restarting. Core saves the position as wall time, so the room is at the same
+place when it returns: the page takes over the new `syncEpoch` without loading or seeking the video.
+
+Everything else stops the video as before: a refusal by Core itself, a rate limit (429), lost
+access, a device without network, and a device that slept. A paused room stays paused. A song
+that ends during the outage waits for Core.
 
 ## Reactions
 

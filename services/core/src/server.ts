@@ -24,6 +24,7 @@ import {
   ROOM_START_LEAD_MS,
   readRoomLead,
   roomStartLead,
+  skipVotesNeeded,
 } from './protocol.ts';
 const LOST_STREAM_MS = 15000;
 /** Requests a minute. The website speaks for every visitor, so its signed calls need more. */
@@ -119,10 +120,13 @@ export async function createServers(engine: Engine, commands: Commands, options:
             code === room ? [roomLeads.get(client) ?? null] : [],
           ),
         );
-  const roomState = (code: string, joining = false) => ({
-    ...rooms.snapshot(code),
-    viewers: [...roomClients.values()].filter((value) => value === code).length + (joining ? 1 : 0),
-  });
+  const devices = (code: string) =>
+    [...roomClients.values()].filter((value) => value === code).length;
+  rooms.devices = devices;
+  const roomState = (code: string, joining = false) => {
+    const viewers = devices(code) + (joining ? 1 : 0);
+    return { ...rooms.snapshot(code), viewers, skipVotesNeeded: skipVotesNeeded(viewers) };
+  };
   /** Everybody already has a live stream open, so a reaction arrives there. It names nobody. */
   const shareReaction = (key: string, reaction: LiveReaction) => {
     const payload = 'data: ' + JSON.stringify({ type: 'reaction', reaction }) + '\n\n';
@@ -363,6 +367,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
             for (const [room, at] of lostStreams)
               if (Date.now() - at >= LOST_STREAM_MS) lostStreams.delete(room);
             lostStreams.set(code, Date.now());
+            rooms.touch(code);
           }
           roomClients.delete(response);
           roomLeads.delete(response);
@@ -695,6 +700,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
         if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
         const input = await body(request, 1048576),
           code = String(input.code ?? '');
+        // Every request comes from somebody with the room open, except the admin list.
+        if (input.operation !== 'close' && input.watching !== false) rooms.touch(code);
         if (input.operation === 'import') {
           json(response, 200, { room: rooms.import(input) });
           return;

@@ -21,13 +21,14 @@ import {
   recordRoomCommand,
   roomCommandReceipt,
   guestActions,
+  revisionFree,
   roomPlaybackPosition,
 } from "../services/core/src/room-state.ts";
 import {
   roomRecommendation,
   playableRoomQueue,
 } from "../services/core/src/room-radio.ts";
-import { CORE_PRESENCE_CAPABILITY, BRIDGE_RECONCILIATION_REQUIRED, validBridgeCheckpoint } from "../services/core/src/bridge-checkpoint.ts";
+import { CORE_OFFLINE, CORE_PRESENCE_CAPABILITY, BRIDGE_RECONCILIATION_REQUIRED, validBridgeCheckpoint } from "../services/core/src/bridge-checkpoint.ts";
 type Env = Cloudflare.Env & {
   YOUTUBE_API_KEY?: string;
   ADMIN_BRIDGE_KEY?: string;
@@ -37,6 +38,7 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    public code?: string,
   ) {
     super(message);
   }
@@ -180,7 +182,8 @@ export async function api(operation: () => Promise<unknown>) {
           : 500;
     return Response.json(
       {
-        ...(status === 409 && remote.code === BRIDGE_RECONCILIATION_REQUIRED ? {code: remote.code} : {}),
+        ...((status === 409 && remote.code === BRIDGE_RECONCILIATION_REQUIRED) ||
+        (status === 503 && remote.code === CORE_OFFLINE) ? {code: remote.code} : {}),
         error:
           status !== 500 && error instanceof Error
             ? error.message
@@ -488,7 +491,14 @@ export async function publicRoom(
         operation: "import",
         ...value,
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
-      }).catch(() => fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.")),
+        // The admin list looks at every room without being in any of them.
+        watching: heartbeat,
+      // Shorter than the browser waits, so that it hears why it gets no answer.
+      }, {}, AbortSignal.timeout(8000)).catch((error: Error & { code?: string }) => {
+        if (error.code === CORE_OFFLINE)
+          throw new ApiError(503, "The room service is not responding. Trying again…", CORE_OFFLINE);
+        return fail(503, "Rommet venter på sanntidstjenesten. Prøv igjen.");
+      }),
       countViewers(),
     ]);
     return {
@@ -620,13 +630,13 @@ export async function mutate(
   code: string,
   input: Record<string, unknown>,
 ) {
-  const [value] = await Promise.all([row(code), limit(request, "room-actions", 60, 60000)]);
+  let [value] = await Promise.all([row(code), limit(request, "room-actions", 60, 60000)]);
   if (code === "DISCORD1" || value.guild_id)
     fail(403, "Discord-rommet styres fra boten eller adminpanelet.");
-  const state = JSON.parse(value.state) as RoomState;
+  let state = JSON.parse(value.state) as RoomState;
   const actorHash = await hash(bearer(request)),
     owner = actorHash === value.owner_hash;
-  const host = owner || (state.cohostHashes ?? []).includes(actorHash);
+  let host = owner || (state.cohostHashes ?? []).includes(actorHash);
   const action = String(input.action);
   const engineOwner = state.engineOwnerHash ?? value.owner_hash;
   const actor = visitorIdentity(request.headers);
@@ -729,7 +739,8 @@ export async function mutate(
     return { ok: true };
   }
   // Core compares the revision itself. Asking it first would double the wait for every press.
-  if (!live && input.commandId === undefined && input.version !== value.version)
+  const current = () => input.version === value.version || revisionFree.has(action);
+  if (!live && input.commandId === undefined && !current())
     fail(409, "Rommet er endret. Prøv igjen med den nye køen.");
   let video: Video | undefined;
   if (action === "add" || action === "play-video") {
@@ -748,6 +759,7 @@ export async function mutate(
     index: input.index,
     to: input.to,
     enabled: input.enabled,
+    unplayable: input.unplayable === true,
     displayName: String(input.displayName ?? "Gjest")
       .trim()
       .slice(0, 32),
@@ -779,7 +791,7 @@ export async function mutate(
   }
   const receipt = prepareRoomCommand(state, command, value.version);
   if (receipt?.duplicate) return { room: await publicRoom(request, value, true, false) };
-  if (input.version !== value.version)
+  if (!current())
     fail(409, "Rommet er endret. Prøv igjen med den nye køen.");
   let recommended: Video | null = null;
   if (needsRecommendation(state, command))
@@ -787,24 +799,33 @@ export async function mutate(
       { ...state, ...(command.action === "radio" ? { radio: command.enabled === true } : {}) },
       async (query) => (await searchVideos(request, query, true)).videos,
     );
-  const now = Date.now(),
-    position = roomPlaybackPosition(state, value.updated_at, now);
-  const emptyEarlyNext = action === "next" && state.current && state.radio !== false &&
-    !playableRoomQueue(state).length && !recommended && !finished(state, value.updated_at, now);
-  // Match Core: save the normal prefetch cooldown before rejecting an empty
-  // early skip. The same revision guard protects a newer pause or radio change.
-  const next = changeRoom(state, {
-    ...command, action: emptyEarlyNext ? "radio-prefetch" : action, now,
-  }, host, position, recommended);
-  recordRoomCommand(next, receipt);
-  const result = await db()
-    .prepare(
-      "UPDATE rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?",
-    )
-    .bind(JSON.stringify(next), now, code, value.version)
-    .run();
-  if (!result.meta.changes)
-    fail(409, "En annen endring kom først. Prøv igjen.");
+  const skipping = action === "next" || (action === "skip-vote" && needsRecommendation(state, command));
+  let emptyEarlyNext: boolean;
+  for (let attempt = 1; ; attempt++) {
+    const now = Date.now(),
+      position = roomPlaybackPosition(state, value.updated_at, now);
+    emptyEarlyNext = Boolean(skipping && state.current && state.radio !== false &&
+      !playableRoomQueue(state).length && !recommended && !finished(state, value.updated_at, now));
+    // Match Core: save the normal prefetch cooldown before rejecting an empty
+    // early skip. The same revision guard protects a newer pause or radio change.
+    const next = changeRoom(state, {
+      ...command, action: emptyEarlyNext ? "radio-prefetch" : action, now,
+    }, host || emptyEarlyNext, position, recommended);
+    recordRoomCommand(next, receipt);
+    const result = await db()
+      .prepare(
+        "UPDATE rooms SET state=?,version=version+1,updated_at=? WHERE code=? AND version=?",
+      )
+      .bind(JSON.stringify(next), now, code, value.version)
+      .run();
+    if (result.meta.changes) break;
+    if (!revisionFree.has(action) || attempt === 3)
+      fail(409, "En annen endring kom først. Prøv igjen.");
+    // Somebody else was first. The same song is checked against the room, and the access, as they are now.
+    value = await row(code);
+    state = JSON.parse(value.state) as RoomState;
+    host = actorHash === value.owner_hash || (state.cohostHashes ?? []).includes(actorHash);
+  }
   if (emptyEarlyNext)
     fail(422, "Radioen fann ikkje neste låt. Prøv igjen eller legg til ei låt.");
   if (needsRecommendation(state, command) && action === "radio" && command.enabled === true && !recommended)

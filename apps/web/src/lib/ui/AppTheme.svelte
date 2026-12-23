@@ -834,6 +834,14 @@
     .error-message .button {
       flex-shrink: 0;
     }
+    /* Said in passing: the music goes on, and nobody has to do anything. It never
+       floats, because in a low window it would lie on a video that is playing. */
+    .error-message.calm {
+      position: static;
+      border-color: var(--line);
+      background: #17171b;
+      color: var(--muted);
+    }
     .audio-message {
       margin-top: 12px;
       flex-wrap: wrap;

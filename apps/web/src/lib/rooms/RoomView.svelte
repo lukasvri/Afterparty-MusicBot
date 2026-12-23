@@ -225,11 +225,13 @@
           <span class={['status-dot', { online: view.connection === 'connected' }]}
           ></span>{view.connection === 'connected'
             ? 'Connected'
-            : view.connection === 'reconnecting'
-              ? 'Reconnecting…'
-              : view.connection === 'connecting'
-                ? 'Connecting…'
-                : 'Make yourself at home'}
+            : view.coasting
+              ? 'Room service restarting…'
+              : view.connection === 'reconnecting'
+                ? 'Reconnecting…'
+                : view.connection === 'connecting'
+                  ? 'Connecting…'
+                  : 'Make yourself at home'}
         </div>
       </div>
       {#if room.current}
@@ -267,6 +269,7 @@
           autoStart={!remote}
           {remote}
           onStart={onWatch}
+          onPlaybackError={(failed) => client?.setUnplayable(failed)}
           settings={roomControls}
           settingsLabel="Room settings"
           footer={transportFooter}
@@ -833,6 +836,7 @@
 
     .regular > :global(.error-message) {
       order: 8;
+      position: sticky;
       bottom: calc(78px + env(safe-area-inset-bottom));
       z-index: 4;
       margin: 12px;

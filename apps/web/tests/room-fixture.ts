@@ -232,6 +232,8 @@ export async function openRoom(
     version: 3,
     playing: !options.empty,
     gone: false,
+    /** An older Core says nothing about the number needed. */
+    skip: { skipVotes: 0 } as Pick<Room, 'skipVotes' | 'skipVotesNeeded'>,
     reads: 0,
   };
   const snapshot = (): Room => ({
@@ -256,7 +258,7 @@ export async function openRoom(
     voteOrder: true,
     voteCounts: { [songs[2].id]: 2 },
     history: [],
-    skipVotes: 0,
+    ...state.skip,
     expiresAt: Date.now() + 3600000,
   });
   await page.route('**/*', async (route) => {
@@ -282,6 +284,7 @@ export async function openRoom(
         assert(added);
         state.queue = [...state.queue, { ...added, entryId: `added-${state.version}` }];
       }
+      if (body.action === 'skip-vote') state.skip = { skipVotes: 1, skipVotesNeeded: 2 };
       if (body.action === 'pause') state.playing = false;
       if (body.action === 'play') state.playing = true;
       if (body.action === 'next') {

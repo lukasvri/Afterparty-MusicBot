@@ -42,6 +42,7 @@ export type Room = {
   history?: Video[];
   voteCounts?: Record<string, number>;
   skipVotes?: number;
+  skipVotesNeeded?: number;
   radio?: boolean;
   isPublic?: boolean;
   code: string;

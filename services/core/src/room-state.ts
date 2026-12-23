@@ -7,6 +7,7 @@ import {
   validRoomCommandId,
   roomQueueCapacity,
   roomSeekPosition,
+  skipVotesNeeded,
   type RoomVideo,
 } from './protocol.ts';
 import {
@@ -14,6 +15,8 @@ import {
   playableRoomQueue,
   hasPlayableRoomQueue,
   roomRadioHistory,
+  ROOM_SKIP_LIMIT,
+  type RoomSkip,
 } from './room-radio.ts';
 import { songIdentity, RADIO_HISTORY_LIMIT } from './radio.ts';
 import { RADIO_CONTENT_VERSION } from './protocol.ts';
@@ -42,6 +45,8 @@ export type RoomPlayback = {
   radioRetryAt?: number;
   radioExcluded?: string[];
   radioExcludedSongs?: RoomVideo[];
+  /** Private and bounded. Radio brings an artist people keep skipping less often. */
+  radioSkips?: RoomSkip[];
   /** Private bounded deduplication. Only the current revision's opaque receipt is public. */
   commandReceipts?: RoomCommandRecord[];
 };
@@ -86,7 +91,11 @@ export function roomCommandReceipt(state: RoomPlayback, version: number) {
   const receipt = state.commandReceipts?.at(-1);
   return receipt?.version === version ? { commandReceipt: { id: receipt.id, version } } : {};
 }
+/** A song stopped sooner than this probably did not play, or was pressed by mistake. */
+const SKIP_COUNTS_AFTER_S = 5;
 export const guestActions = new Set(['add', 'vote', 'skip-vote']);
+/** They name one song and are checked against the room as it is now, so an older view does no harm. */
+export const revisionFree = new Set(['add', 'vote']);
 function publicVideo(video: RoomVideo): RoomVideo {
   if (video.radioRelatedTo === undefined && video.radioContentChecked === undefined) return video;
   const visible = { ...video };
@@ -141,7 +150,23 @@ export function prefetchDue(state: RoomPlayback, updatedAt: number, now: number)
     !hasPlayableRoomQueue(state),
   );
 }
-export function needsRecommendation(state: RoomPlayback, input: Record<string, unknown>) {
+/**
+ * Whether this press completes a skip. It also does when enough votes were already there, which
+ * happens when others left after voting. Then a second press skips instead of taking a vote back.
+ */
+function completesSkip(state: RoomPlayback, actor: string, devices?: number) {
+  const voters = state.skipVoters ?? [];
+  return (
+    /^[a-f0-9]{64}$/.test(actor) &&
+    voters.length + Number(!voters.includes(actor)) >= skipVotesNeeded(devices)
+  );
+}
+/** `devices` is Core's own count. It must never come from the request. */
+export function needsRecommendation(
+  state: RoomPlayback,
+  input: Record<string, unknown>,
+  devices?: number,
+) {
   // A queued track already wins over radio. Avoid allocating a shared lookup
   // and yielding the revision to concurrent commands when no search is needed.
   const enabling = input.action === 'radio' && input.enabled === true;
@@ -151,13 +176,7 @@ export function needsRecommendation(state: RoomPlayback, input: Record<string, u
     input.action === 'next' ||
     input.action === 'radio-prefetch' ||
     (input.action === 'radio' && input.enabled === true) ||
-    Boolean(
-      input.action === 'skip-vote' &&
-      state.current &&
-      /^[a-f0-9]{64}$/.test(actor) &&
-      state.skipVoters?.length === 2 &&
-      !state.skipVoters.includes(actor),
-    );
+    Boolean(input.action === 'skip-vote' && state.current && completesSkip(state, actor, devices));
   return eligible && !hasPlayableRoomQueue(state);
 }
 export function changeRoom(
@@ -211,6 +230,20 @@ export function changeRoom(
     delete state.undoQueue;
     delete state.radioRetryAt;
     if (state.current && state.votes) delete state.votes[state.current.id];
+  };
+  /**
+   * Remembers that people did not want this radio song. A song that ended by itself was heard to
+   * its end, and one the player could not show says nothing about taste.
+   */
+  const learnSkip = () => {
+    const song = state.current;
+    if (!song?.radio || input.unplayable === true) return;
+    if (position < SKIP_COUNTS_AFTER_S || position >= song.duration / 2) return;
+    const { id, title, artist } = song;
+    state.radioSkips = [
+      ...(state.radioSkips ?? []),
+      { track: { id, title, artist }, at: Number(input.now ?? 0) },
+    ].slice(-ROOM_SKIP_LIMIT);
   };
   /** Equal songs keep their order, and a radio suggestion never passes a chosen song. */
   const sortByVotes = () => {
@@ -283,8 +316,10 @@ export function changeRoom(
     if (!state.queue.length && state.radio !== false && recommended)
       state.queue.push({ ...recommended, radio: true, radioContentChecked: RADIO_CONTENT_VERSION });
     state.radioRetryAt = Number(input.now ?? 0) + 15000;
-  } else if (action === 'next') advance();
-  else if (action === 'vote-order') {
+  } else if (action === 'next') {
+    learnSkip();
+    advance();
+  } else if (action === 'vote-order') {
     if (typeof input.enabled !== 'boolean') throw new UserError('Choose on or off.');
     state.voteOrder = input.enabled;
     delete state.placed;
@@ -387,14 +422,19 @@ export function changeRoom(
         ? ((state.votes ??= {})[state.queue[index(state.queue)].id] ??= [])
         : (state.skipVoters ??= []);
     if (action === 'skip-vote' && !state.current) throw new UserError('There is no song to skip.');
-    if (voters.includes(actor)) voters.splice(voters.indexOf(actor), 1);
+    // One vote per browser participant. A host can always skip immediately.
+    if (
+      action === 'skip-vote' &&
+      completesSkip(state, actor, typeof input.devices === 'number' ? input.devices : undefined)
+    ) {
+      learnSkip();
+      advance();
+    } else if (voters.includes(actor)) voters.splice(voters.indexOf(actor), 1);
     else {
       if (voters.length >= 128) throw new UserError('The voter list is full.');
       voters.push(actor);
     }
     if (action === 'vote') sortByVotes();
-    // One vote per browser participant. A host can always skip immediately.
-    if (action === 'skip-vote' && voters.length >= 3) advance();
   } else throw new UserError('Unknown room action.');
   if (state.votes) {
     const retained = new Set([...state.queue, ...(state.undoQueue ?? [])].map((v) => v.id));

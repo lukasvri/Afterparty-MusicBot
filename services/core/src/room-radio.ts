@@ -4,6 +4,10 @@ import { RADIO_CONTENT_VERSION } from './protocol.ts';
 import { selectRadio, type RadioCatalog, type RadioDiagnostic } from './radio-pipeline.ts';
 import { verifyRadioContent, type RadioContentVerifier } from './youtube-content.ts';
 
+/** A radio song people stopped early. Private to the room. */
+export type RoomSkip = { track: Pick<RoomVideo, 'id' | 'title' | 'artist'>; at: number };
+export const ROOM_SKIP_LIMIT = 40;
+const SKIP_MEMORY_MS = 86400000;
 export type RoomRadioState = {
   current: RoomVideo | null;
   queue: RoomVideo[];
@@ -13,6 +17,7 @@ export type RoomRadioState = {
   history?: RoomVideo[];
   radioExcluded?: string[];
   radioExcludedSongs?: RoomVideo[];
+  radioSkips?: RoomSkip[];
 };
 export type RoomRadioDiagnostic = RadioDiagnostic;
 export function roomRadioSeed(state: RoomRadioState) {
@@ -74,6 +79,7 @@ export async function roomRecommendation(
   verifyContent: RadioContentVerifier = verifyRadioContent,
   // Without related-song data, discovery only knows the seed's artist and genre.
   catalog: RadioCatalog = {},
+  now = Date.now(),
 ): Promise<RoomVideo | null> {
   const seed = roomRadioSeed(state);
   if (
@@ -95,6 +101,9 @@ export async function roomRecommendation(
       ...(state.current ? [state.current] : []),
     ],
     excluded: state.radioExcluded ?? [],
+    skipped: (state.radioSkips ?? [])
+      .filter((skip) => now - skip.at < SKIP_MEMORY_MS)
+      .map(({ track }) => ({ ...track, image: '', duration: 0, live: false, embeddable: true })),
     requireEmbeddable: true,
     search: async (query) =>
       (await search(query)).map((video) => ({ ...video, entryId: video.id, source: 'youtube' })),

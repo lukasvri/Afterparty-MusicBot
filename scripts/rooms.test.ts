@@ -81,7 +81,7 @@ const hooks = registerHooks({
     return next(url, context);
   },
 });
-const { mutate: mutateHandler, hash, publicRoom, search: searchHandler, body } = await import("../lib/server.ts");
+const { api, mutate: mutateHandler, hash, publicRoom, search: searchHandler, body } = await import("../lib/server.ts");
 hooks.deregister();
 test("foreign-origin JSON is fully discarded and remains forbidden", async () => {
   const request = new Request("https://afterparty.test/api/rooms/TESTROOM", {
@@ -1400,6 +1400,102 @@ test('Worker forwards correlated native transport to Core with its own scoped ac
   }
 });
 
+test('D1 keeps both songs of two people who add at the same moment, and gives up after three tries', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: false, position: 5, radio: false });
+    t.mock.method(globalThis, 'fetch', async (target: string | URL) => {
+      const id = new URL(String(target)).searchParams.get('id')!;
+      return Response.json({ items: [{ id, snippet: { title: 'Synthetic ' + id, channelTitle: 'Synthetic' },
+        contentDetails: { duration: 'PT3M20S' }, status: { embeddable: true } }] });
+    });
+    const add = (videoId: string) => mutate(f.request, 'TESTROOM', { action: 'add', version: 1, videoId });
+    await Promise.all([add('first000001'), add('second00001'), add('third000001')]);
+    assert.deepEqual(f.roomState().queue.map(track => track.id).sort(), ['first000001', 'second00001', 'third000001']);
+    assert.equal(f.roomRow().version, 4);
+    await assert.rejects(add('first000001'), { status: 409 });
+    for (const action of ['pause', 'next', 'remove'])
+      await assert.rejects(mutate(f.request, 'TESTROOM', { action, version: 1, videoId: 'first000001' }), { status: 409 });
+    // Somebody else is first every single time.
+    f.sqlite.exec('CREATE TABLE tries(n INTEGER)');
+    f.sqlite.exec(`CREATE TRIGGER busy BEFORE UPDATE OF state ON rooms BEGIN INSERT INTO tries VALUES(1); SELECT RAISE(IGNORE); END`);
+    await assert.rejects(add('fourth00001'), { status: 409 });
+    assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM tries').get()!.n, 3);
+    assert.equal(f.roomState().queue.length, 3);
+  } finally { f.close(); }
+});
+test('D1 asks for three skip votes, because it does not know the devices', async () => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [next], playing: true, position: 5, radio: false });
+    const vote = async (visitor: string) => mutate(new Request(f.request.url, { headers: { 'x-afterparty-visitor': visitor.repeat(32) } }),
+      'TESTROOM', { action: 'skip-vote', version: f.roomRow().version, devices: 1, viewers: 1 });
+    await vote('a');
+    assert.equal((await vote('b')).room.current?.id, seed.id);
+    assert.equal((await vote('c')).room.current?.id, next.id);
+  } finally { f.close(); }
+});
+test('Core hears whether a read comes from somebody in the room', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0, radio: false });
+    syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://synthetic-core.invalid';
+    syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+    const watching: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+      watching.push((JSON.parse(String(init.body)) as { watching?: boolean }).watching);
+      return Response.json({ room: {} });
+    });
+    await publicRoom(f.request, f.roomRow());
+    await publicRoom(f.request, f.roomRow(), false);
+    assert.deepEqual(watching, [true, false]);
+  } finally {
+    delete syntheticEnv.GUTTA_CORE_PUBLIC_URL;
+    delete syntheticEnv.ADMIN_BRIDGE_KEY;
+    f.close();
+  }
+});
+test('only a Core that nobody reached lets a room play on by itself', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0, radio: false });
+    syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://synthetic-core.invalid';
+    syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+    let answer: () => Response | Promise<Response>;
+    t.mock.method(globalThis, 'fetch', async () => answer());
+    const read = async () => {
+      const response = await api(() => publicRoom(f.request, f.roomRow()));
+      return { status: response.status, ...((await response.json()) as { code?: string; error?: string }) };
+    };
+    const gateway = (status: number) => new Response('<html>Bad gateway</html>', { status });
+    for (const [name, value] of Object.entries<typeof answer>({
+      'no connection': () => Promise.reject(new TypeError('fetch failed')),
+      'no answer in time': () => Promise.reject(new DOMException('The operation timed out', 'TimeoutError')),
+      '502': () => gateway(502), '504': () => gateway(504), '530': () => gateway(530),
+      "the tunnel's own JSON": () => Response.json({ title: 'Error 1033', status: 530, error_code: 1033 }, { status: 530 }),
+    })) {
+      answer = value;
+      const { status, code } = await read();
+      assert.deepEqual([status, code], [503, 'CORE_OFFLINE'], name);
+    }
+    // Core answered, or somebody before it refused: then the room may well have changed.
+    for (const status of [400, 403, 404, 409, 429, 500, 502, 503, 504])
+      for (const body of [Response.json({ error: 'Synthetic refusal' }, { status }), ...([502, 504].includes(status) ? [] : [gateway(status)])]) {
+        answer = () => body;
+        const result = await read();
+        assert.equal(result.status, 503);
+        assert.equal(result.code, undefined, `${status} is not an outage`);
+      }
+    // The code belongs to reading the room alone. A command that got no answer stays uncertain.
+    answer = () => gateway(502);
+    const command = await api(() => mutateHandler(f.request, 'TESTROOM', { action: 'pause', version: 1 }));
+    assert.equal(((await command.json()) as { code?: string }).code, undefined);
+    delete syntheticEnv.ADMIN_BRIDGE_KEY;
+    assert.equal((await read()).code, undefined, 'a missing key is not an outage');
+  } finally {
+    delete syntheticEnv.GUTTA_CORE_PUBLIC_URL; delete syntheticEnv.ADMIN_BRIDGE_KEY; f.close();
+  }
+});
 test('a press reaches Core in one request, and a room Core does not know is handed over first', async (t) => {
   const f = fixture();
   try {

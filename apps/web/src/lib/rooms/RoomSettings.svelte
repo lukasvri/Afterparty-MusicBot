@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { createRoomClient, RoomClientState } from './room-client.ts';
   import type { Room } from '../../../../../lib/types.ts';
+  import { skipVotesNeeded } from '../../../../../services/core/src/protocol.ts';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   let {
     room,
@@ -153,7 +154,7 @@
         void client?.action('skip-vote');
       }}
     >
-      Vote to skip ({room.skipVotes ?? 0})
+      Vote to skip ({room.skipVotes ?? 0} of {room.skipVotesNeeded ?? skipVotesNeeded()})
     </button>
     {#if room.approvalRequired}<p class="permission-note">
         Your song requests need host approval.

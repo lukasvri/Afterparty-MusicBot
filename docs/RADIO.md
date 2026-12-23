@@ -334,3 +334,12 @@ its artist. After one, the next pick is found only when the current one is heard
 repeated broken picks wait from 15 seconds up to 5 minutes, so a music source that refuses
 everything is not asked in a loop.
 A new manual song removes waiting picks that belong to the previous one.
+
+## Skips in browser rooms
+
+A room teaches the same ranking what people skip. A radio song counts when the host presses
+next, or the votes to skip are complete, after its first five seconds and before half of it
+was heard. A chosen song, a song that ended by itself, a radio pick removed from the queue and
+a video the presser's own player could not show do not count. The room keeps the last 40 in
+its private state for the ranking's 24 hours. They are never part of a room snapshot and go
+when the room does.
