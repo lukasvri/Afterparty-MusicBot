@@ -37,6 +37,27 @@ contracts in each extraction. Do not merge all of `beta` to obtain one shared fi
   output and launch-root configuration remain experimental as a unit. A successful
   synthetic widget handshake does not establish working embedded Discord video/audio.
 
+## From 3.0 preview to 3.0
+
+The stages say what is still open, not how many builds have been made.
+
+- **Alpha**: features may still be added or changed.
+- **Beta**: no new features. Only faults found in use, wording and documents change.
+- **3.0**: one ordinary evening has been played on the released build, and every line below holds.
+
+| What must hold | How it is known |
+| --- | --- |
+| Music plays for three hours in a real Discord channel without a break anybody hears | A person listened, and the administrator page shows no unexplained interruption |
+| A room with a computer, a phone and a TV stays together for ten songs | The people in the room did not have to reload |
+| The phone works as a remote for the TV through the QR code | Tried with one iPhone or Android phone |
+| A two-hour festival set can be started, moved in, left and continued | Tried once in Discord and once in a room |
+| A Spotify playlist link gives the right recordings | At most one wrong song in the first thirty |
+| Core can restart in the middle of a song | Rooms play on, and Discord continues the song at the same volume |
+| The previous build can be put back | The rollback command was run once with nobody listening |
+
+Automated tests cover the same paths with synthetic accounts and players. They do not
+replace this evening, and the evening does not replace them.
+
 ## Review and publishing
 
 Use separate focused PRs for stable patches and experimental changes. Stacked
