@@ -101,6 +101,46 @@ export function createPlaybackCorrection() {
   };
 }
 
+/** Decides whether a video that fell behind may jump to the shared position.
+ * A jump inside what is already loaded costs nothing. A longer one throws the
+ * loaded video away, which on a heavy picture (1440p, 4K) or a slow line means a
+ * new stop, a new lag and a new jump. So it waits for the video to load first,
+ * and each jump that had to be made anyway makes the next one wait longer. */
+export function createCatchUp() {
+  // Longer lags are a sleeping device or a long advertisement, not a slow picture.
+  const longest = 15, margin = 1;
+  let since: number | null = null;
+  let costly = 0;
+  let inTime: number | null = null;
+  const loaded = (lag: number, buffered: number) => !Number.isFinite(buffered) || lag + margin <= buffered;
+  return {
+    /** A new song, a move in the room or the listener's own wish starts afresh. */
+    forget() { since = null; costly = 0; inTime = null; },
+    /** The video stopped to load. What it loads now is worth playing, so the wait starts afresh. */
+    stalled() { since = null; },
+    /** `lag` is how far the video is behind the room, and `buffered` how far it can jump
+     * within what is loaded, both in seconds. A lag within `tolerance` is none. */
+    holds(lag: number, buffered: number, now: number, tolerance = .35) {
+      if (!(lag > tolerance)) {
+        since = null;
+        inTime ??= now;
+        if (now - inTime >= 60000) costly = 0;
+        return false;
+      }
+      inTime = null;
+      if (loaded(lag, buffered)) { since = null; return false; }
+      if (lag > longest) return false;
+      since ??= now;
+      return now - since < Math.min(300000, 10000 * 3 ** costly);
+    },
+    /** Report the jump that was made. One over a long lag says nothing about the line. */
+    jumped(lag: number, buffered: number) {
+      since = null;
+      if (lag > 0 && lag <= longest && !loaded(lag, buffered)) costly++;
+    },
+  };
+}
+
 export const MAX_NUDGE_SECONDS=1;
 /** A muted video can change speed unheard, and that closes a small lag to within
  * a few hundredths of a second. A seek stops to buffer and lands less exactly.

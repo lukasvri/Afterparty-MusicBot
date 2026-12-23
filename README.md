@@ -91,7 +91,7 @@ Use `main` for ordinary bot/web updates. The separate `beta` branch retains v3 a
 
 ## Reactions and shared moments
 
-A row of reactions sits under the video in rooms and concerts. They float beside the video for everybody at once, also on a TV. The closed-by-default Shared moments panel holds timestamp bookmarks. Both need matching website and Core source. Open **Games** in the main navigation for Guess the Song.
+A row of reactions sits under the video in rooms and concerts. They rise around the video for everybody at once, also on a TV, and the page takes its light from the video. **Shared moments** on the **Room** tab holds timestamp bookmarks. Both need matching website and Core source. Open **Games** in the main navigation for Guess the Song.
 
 ## Run your own Afterparty
 

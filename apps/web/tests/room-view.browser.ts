@@ -302,6 +302,18 @@ test('TV mode fills the whole screen, and the video can fill it alone', async (t
   await until('audio-stage');
   const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim());
   assert.equal(await focused(), 'Exit fullscreen', 'the keyboard is on the visible button');
+  const video = page.locator('.audio-stage .player-mount');
+  const [exit, picture] = await Promise.all([
+    button('Exit fullscreen').boundingBox(),
+    video.boundingBox(),
+  ]);
+  assert(exit && picture && exit.y + exit.height <= picture.y, 'nothing lies on the video');
+  // After a while the video gets the whole screen. The first press only brings the button back.
+  await page.locator('.audio-stage.exit-row').waitFor({ state: 'detached' });
+  assert.equal((await video.boundingBox())?.y, 0);
+  await page.keyboard.press('Enter');
+  await page.locator('.audio-stage.exit-row').waitFor();
+  await until('audio-stage');
   await button('Exit fullscreen').click();
   await until('page');
   assert.equal(await filling(), 'page', 'leaving the video returns to the full TV view');
@@ -437,7 +449,7 @@ for (const [width, height] of [
     assert(await inside(page.locator('.audio-message')), 'the player problem is on the screen');
     assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
     const enable = page.locator('.audio-message').getByRole('button', { name: 'Enable audio' });
-    assert.equal(await page.getByText('Room settings', { exact: true }).isVisible(), false);
+    assert.equal(await page.locator('.workspace-nav').isVisible(), false);
     await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
@@ -474,25 +486,49 @@ test('the buttons and the pointer leave a full TV picture until they are needed'
   assert.deepEqual(errors, []);
 });
 
-test('text beside the player stays readable on the light of a white cover', async (t) => {
-  const { page, answer } = await open(t, 1440);
-  answer();
-  await page.locator('.ambience img').waitFor({ state: 'attached' });
-  await page.waitForTimeout(1500);
-  // A spot between the heading and the buttons shows only the page and its light.
-  const shot = await page.screenshot({ clip: { x: 560, y: 120, width: 60, height: 40 } });
-  const light = await page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const context = new OffscreenCanvas(60, 40).getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    return Math.max(...context.getImageData(0, 0, 60, 40).data.filter((_, i) => i % 4 !== 3));
-  }, shot.toString('base64'));
-  assert(light > 20, `the cover lights the page (${light})`);
-  // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
-  assert(light <= 70, `the page stays dark enough (${light})`);
-});
+for (const [width, height] of [
+  [1440, 900],
+  [1920, 1080],
+  [2560, 1440],
+])
+  test(`text beside the player stays readable on the light of a white cover at ${width}px`, async (t) => {
+    const { page, answer } = await open(t, width);
+    await page.setViewportSize({ width, height });
+    answer();
+    await page.locator('.ambience canvas').first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(1500);
+    const lightest = async (clip: { x: number; y: number; width: number; height: number }) => {
+      const shot = await page.screenshot({ clip });
+      return page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+        return Math.max(...pixels.filter((_, i) => i % 4 !== 3));
+      }, shot.toString('base64'));
+    };
+    // Beside the muted text above and below the video there is only the page and its light.
+    for (const text of [
+      '.page-note > span:last-child',
+      '.playback-footer .track-meta p',
+      '.queue-panel .track-info > :last-child',
+    ]) {
+      const line = page.locator(text).first();
+      await line.scrollIntoViewIfNeeded();
+      const end = await line.evaluate((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const { right, top, height } = words.getBoundingClientRect();
+        return { x: right + 12, y: top, width: 60, height };
+      });
+      const light = await lightest(end);
+      assert(light > 20, `${text}: the cover lights the page (${light})`);
+      // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
+      assert(light <= 70, `${text}: the page stays dark enough (${light})`);
+    }
+  });
 
 for (const width of [1440, 390])
   test(`a festival set on the front page opens a room and plays at ${width}px`, async (t) => {

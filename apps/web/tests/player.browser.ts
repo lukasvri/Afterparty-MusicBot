@@ -34,12 +34,12 @@ test('new devices use precise sync and retain an explicit stable preference', as
   const f = await fixture(t, 1920, { initial: true });
   try {
     const { page } = f;
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     const mode = page.getByRole('combobox', { name: 'Synchronization mode', exact: true });
     assert.equal(await mode.inputValue(), 'precise');
     await mode.selectOption('stable');
     await page.reload();
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     assert.equal(await mode.inputValue(), 'stable');
     assert.deepEqual(f.writes, [], 'device preferences never change the shared room');
     assert.deepEqual(f.external, [], 'opening settings does not load provider media');
@@ -257,6 +257,15 @@ async function fixture(
             calls.push({ action: 'construct' });
             (window as unknown as { __playerState: () => number }).__playerState = () => this.state;
             (window as unknown as { __playerRate: () => number }).__playerRate = () => this.rate;
+            // Only a test that says how much is loaded has a player that tells.
+            (window as unknown as { __loadAhead: (seconds: number) => void }).__loadAhead = (
+              seconds,
+            ) => {
+              Object.assign(this, {
+                getVideoLoadedFraction: () =>
+                  seconds > 0 ? (this.position + seconds) / 240 : Number.NaN,
+              });
+            };
             (window as unknown as { __slip: (seconds: number) => void }).__slip = (seconds) => {
               this.position += seconds;
             };
@@ -841,7 +850,6 @@ for (const paused of [false, true]) {
       const { page } = f;
       await page.locator('.audio-stage iframe').waitFor();
       await openRoomTab(page);
-      await page.getByText('Room settings', { exact: true }).click();
       const retry = page.getByRole('button', { name: 'Reload video', exact: true });
       assert.equal(await retry.isEnabled(), false);
       await page.evaluate(() =>
@@ -1160,6 +1168,7 @@ for (const width of [3840, 2560, 1920, 390]) {
       assert.equal(await page.getByRole('button', { name: 'Next track' }).isDisabled(), true);
       assert.equal(await page.getByRole('button', { name: 'Pause playback' }).count(), 0);
       assert.equal(await page.getByRole('slider', { name: 'Playback position' }).count(), 0);
+      await openRoomTab(page);
       await page
         .getByText('The host controls playback. Everyone can add to the queue.', { exact: true })
         .waitFor();
@@ -1314,7 +1323,7 @@ test('music tabs preserve searches and unfinished library inputs beside the play
   const f = await fixture(t, 1920, { initial: true });
   try {
     const { page } = f;
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     await page.getByLabel('Your display name', { exact: true }).fill('Night host');
     await find(page, 'night');
     await page.getByRole('status').filter({ hasText: '3 results' }).waitFor();
@@ -2138,7 +2147,7 @@ test('a newer media-key pause retires Play queued behind a delayed seek receipt'
     await page.locator('.player-status').filter({ hasText: 'Updating shared playback' }).waitFor();
     await native.getByRole('button', { name: 'Pause video', exact: true }).click();
     await native.getByRole('button', { name: 'Play video', exact: true }).click();
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     await page.evaluate(() =>
       (window as unknown as { __nativeVideo: (action: string) => void }).__nativeVideo('pause'),
     );
@@ -2245,7 +2254,7 @@ for (const [width, height] of [
         await f.page.locator('.fullscreen-fallback').waitFor();
         await f.page.keyboard.press('Escape');
         await f.page.locator('.fullscreen-fallback').waitFor({ state: 'hidden' });
-        const settings = f.page.getByText('Room settings', { exact: true });
+        const settings = f.page.getByRole('button', { name: 'Room', exact: true });
         assert.equal(await settings.isVisible(), false, 'a TV shows the music, not its settings');
         await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await settings.focus();
@@ -2283,6 +2292,53 @@ for (const [width, height] of [
     },
   );
 
+test('a heavy picture that falls behind loads first and then jumps once', async (t) => {
+  const f = await fixture(t, 1440, { initial: true, movingClock: true });
+  try {
+    const { page } = f;
+    await videoReady(page);
+    await page.waitForFunction(() =>
+      (window as unknown as { __audioCalls: { action: string }[] }).__audioCalls.some(
+        (call) => call.action === 'load',
+      ),
+    );
+    // The start has settled, and nothing is being measured any more.
+    await page.waitForTimeout(4000);
+    const seeks = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __audioCalls: { action: string }[] }).__audioCalls.filter(
+            (call) => call.action === 'seek',
+          ).length,
+      );
+    const load = (seconds: number) =>
+      page.evaluate(
+        (seconds) =>
+          (window as unknown as { __loadAhead: (seconds: number) => void }).__loadAhead(seconds),
+        seconds,
+      );
+    const before = await seeks();
+    await load(2);
+    await page.evaluate(() =>
+      (window as unknown as { __slip: (seconds: number) => void }).__slip(-4),
+    );
+    const behind = page.getByText('A little behind while the video loads', { exact: true });
+    await behind.waitFor();
+    assert((await behind.boundingBox())!.width > 100, 'everybody can read why, not only hear it');
+    // YouTube answers NaN once nothing is loaded, which is no leave to jump.
+    await load(0);
+    await page.waitForTimeout(2500);
+    assert.equal(await seeks(), before, 'a jump would throw away what was loaded');
+    await load(9);
+    await page.getByText('Following the shared clock', { exact: true }).waitFor();
+    assert.equal(await seeks(), before + 1);
+    assert.deepEqual(f.writes, [], 'one slow device never moves the room');
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.close();
+  }
+});
+
 test('music tabs restore their own scroll position with a single workspace scrollbar', async (t) => {
   const f = await fixture(t, 1440, { initial: true });
   try {
@@ -2290,11 +2346,15 @@ test('music tabs restore their own scroll position with a single workspace scrol
     const navigation = page.getByRole('navigation', { name: 'Music workspace', exact: true });
     await navigation.getByRole('button', { name: 'Library & playlists', exact: true }).click();
     await page.getByRole('heading', { name: 'Your collection', exact: true }).waitFor();
-    const scroller = page.locator('.room-side');
+    const scroller = page.locator('.workspace-panel:not([hidden])');
     await scroller.evaluate((node) => {
       node.scrollTop = 300;
     });
     assert.equal(await scroller.evaluate((node) => node.scrollTop), 300);
+    assert(
+      await page.locator('.room-side').evaluate((node) => node.scrollHeight <= node.clientHeight),
+      'the panel around it does not scroll too',
+    );
     assert(
       await page
         .locator('.music-library ol, .music-library ul')
@@ -2350,6 +2410,11 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
           exitBox.x + exitBox.width <= width &&
           exitBox.y + exitBox.height <= height,
       );
+      const video = await page.locator('.audio-stage iframe').boundingBox();
+      assert(
+        video && exitBox && exitBox.y + exitBox.height <= video.y && video.height >= height - 80,
+        'the way out stands above the video, where YouTube has its own buttons',
+      );
       assert.equal(
         await page.evaluate(() => getComputedStyle(document.documentElement).overflow),
         'hidden',
@@ -2361,14 +2426,15 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
         await exit.evaluate((node) => node === document.activeElement),
         'background controls cannot take keyboard focus',
       );
-      assert.equal(
-        await page.getByRole('textbox', { name: 'Search songs or artists' }).inputValue(),
-        'night',
-      );
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (width === 1920)
         await page.screenshot({ path: '/tmp/afterparty-ui-theater-1920.png', fullPage: true });
       await page.getByRole('button', { name: 'Exit theater mode', exact: true }).click();
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      assert.equal(
+        await page.getByRole('textbox', { name: 'Search songs or artists' }).inputValue(),
+        'night',
+      );
     }
     assert.equal(
       await page.evaluate(
@@ -2380,6 +2446,7 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       1,
     );
     assert.deepEqual(f.writes, [], 'layout changes cannot issue playback commands');
+    await openRoomTab(page);
     await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
     assert.equal(await page.evaluate(() => localStorage.getItem('afterparty-theater')), 'on');
     await page.reload();

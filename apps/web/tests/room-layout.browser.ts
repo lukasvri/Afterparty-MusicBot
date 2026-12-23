@@ -39,7 +39,7 @@ for (const [width, height] of [
       reached.add(
         await page.evaluate(() => {
           const active = document.activeElement as HTMLElement | null;
-          return active?.closest('.room-heading, .room-share, .room-side, .local-sync, .transport')
+          return active?.closest('.room-heading, .room-share, .room-side, .song-line, .transport')
             ? (active.textContent ?? '').trim()
             : '';
         }),
@@ -238,7 +238,7 @@ for (const [width, height] of [
     assert.equal(await shown(), 'room');
     await scrollThrough('room');
     assert(await page.getByRole('heading', { name: roomName, exact: true }).isVisible());
-    assert(await page.getByRole('button', { name: 'Fire', exact: true }).isVisible());
+    assert(await page.getByRole('button', { name: 'Reactions', exact: true }).isVisible());
     assert(await page.getByRole('button', { name: 'Leave room', exact: true }).isVisible());
 
     await tab(page, /^Queue/).click();
@@ -635,7 +635,6 @@ for (const [width, height, host] of [
 
 test('a guest sees how many skip votes the room needs', async (t) => {
   const { page, writes, errors } = await openRoom(t, { width: 1280, height: 720 });
-  await page.getByText('Room settings', { exact: true }).click();
   await page.getByRole('button', { name: 'Vote to skip (0 of 3)', exact: true }).click();
   await page.getByRole('button', { name: 'Vote to skip (1 of 2)', exact: true }).waitFor();
   assert.deepEqual(
@@ -697,4 +696,210 @@ test('the pictures of the next songs on a TV are not drawn again when the first 
     ),
     ['1', '2', '3', '4', 'new'],
   );
+});
+
+test('a wide screen has the same four tabs, and each shows only its own', async (t) => {
+  const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  const panels = {
+    'Queue 6': page.getByRole('heading', { name: 'Up next', exact: true }),
+    Search: page.getByRole('textbox', { name: 'Search songs or artists' }),
+    'Library & playlists': page.getByRole('region', { name: 'Your music library', exact: true }),
+    Room: page.getByRole('heading', { name: 'This device', exact: true }),
+  };
+  const before = await playerBox(page);
+  for (const name of Object.keys(panels)) {
+    await tab(page, name).click();
+    await panels[name as keyof typeof panels].waitFor();
+    for (const [other, panel] of Object.entries(panels))
+      assert.equal(await panel.isVisible(), other === name, `${other} while ${name} is open`);
+    assert.deepEqual(await playerBox(page), before, `${name}: the video does not move`);
+  }
+  for (const name of ['Music', 'People', 'Shared moments', 'This device'])
+    assert(await page.getByRole('heading', { name, exact: true }).isVisible(), name);
+  assert.deepEqual(errors, []);
+});
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  [844, 340],
+  [667, 331],
+])
+  test(`reactions fly around the video and never in front of it at ${width}x${height}`, async (t) => {
+    const touch = width < 900;
+    const { page, errors } = await openRoom(t, { width, height, host: true, touch });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await videoReady(page);
+    // Every way a reaction can take, one after another.
+    await page.evaluate(() => {
+      let count = 0;
+      crypto.randomUUID = () =>
+        `0032000${count % 5}-0000-4000-8000-${String(count++).padStart(12, '0')}`;
+    });
+    if (touch) await page.getByRole('button', { name: 'Reactions', exact: true }).click();
+    for (const button of await page
+      .getByRole('group', { name: 'Send a reaction' })
+      .getByRole('button')
+      .all()) {
+      const box = (await button.boundingBox())!;
+      assert(box.width >= 44 && box.y + box.height <= height, 'every reaction can be pressed');
+    }
+    const video = (await playerBox(page))!;
+    // Inside its rounded corners.
+    const clip = {
+      x: video.left + 16,
+      y: video.top + 16,
+      width: video.width - 32,
+      height: Math.min(video.height, height - video.top) - 32,
+    };
+    const picture = await page.screenshot({ clip });
+    // They pass quickly, so every frame is looked at.
+    await page.evaluate((box) => {
+      const seen = window as unknown as { __behind: number };
+      seen.__behind = 0;
+      const look = () => {
+        for (const node of document.querySelectorAll('.reaction-sky span')) {
+          const { left, right, top, bottom } = node.getBoundingClientRect();
+          if (
+            left < box.x + box.width &&
+            right > box.x &&
+            top < box.y + box.height &&
+            bottom > box.y
+          )
+            seen.__behind++;
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    }, clip);
+    for (let i = 0; i < 14; i++) {
+      if (i < 5) await page.getByRole('button', { name: 'Fire', exact: true }).click();
+      // The button takes one press every 350 ms.
+      await page.waitForTimeout(400);
+      if (i < 5) assert.equal(await page.locator('.reaction-sky span').count(), i + 1);
+      assert((await page.screenshot({ clip })).equals(picture), `the video is untouched, ${i}`);
+    }
+    const behind = await page.evaluate(() => (window as unknown as { __behind: number }).__behind);
+    assert(behind > 0, 'some of them passed behind the video');
+    assert.deepEqual(errors, []);
+  });
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+  [844, 390],
+])
+  test(`a reaction can be seen without animations at ${width}x${height}`, async (t) => {
+    const touch = width < 900;
+    const { page, errors } = await openRoom(t, { width, height, host: true, touch });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await videoReady(page);
+    if (touch) await page.getByRole('button', { name: 'Reactions', exact: true }).click();
+    await page.getByRole('button', { name: 'Fire', exact: true }).click();
+    const sent = page.locator('.reaction-sky span');
+    await sent.waitFor();
+    const covered = await sent.evaluate((node) => {
+      const a = node.getBoundingClientRect();
+      if (a.top < 0 || a.bottom > innerHeight || a.left < 0 || a.right > innerWidth) return 'edge';
+      return ['.audio-stage', '.playback-footer', '.workspace-nav'].find((name) => {
+        const b = document.querySelector(name)!.getBoundingClientRect();
+        // Only a solid surface hides what is behind it.
+        if (name === '.playback-footer' && innerWidth > 900) return false;
+        const across = Math.min(a.right, b.right) - Math.max(a.left, b.left),
+          down = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        // In a narrow margin its edge may reach in behind the video.
+        return across > a.width / 4 && down > a.height / 4;
+      });
+    });
+    assert.equal(covered, undefined);
+    assert.deepEqual(errors, []);
+  });
+
+test('joining another room from the Room tab opens it on its music', async (t) => {
+  const { page } = await openRoom(t, { width: 390, height: 844, touch: true });
+  await videoReady(page);
+  const other = await page.evaluate(async (code) => {
+    const room = (await (await fetch(`/api/rooms/${code}`)).json()) as object;
+    return { ...room, code: 'ROOM0000' };
+  }, code);
+  await page.route('**/api/rooms/ROOM0000*', (route) => route.fulfill({ json: other }));
+  await openRoomTab(page);
+  await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+  await page.getByRole('button', { name: /^Join Rooftop after dark/ }).click();
+  await page
+    .getByRole('heading', { name: 'Open rooms', exact: true })
+    .waitFor({ state: 'detached' });
+  assert.equal(await tab(page, 'Room').getAttribute('aria-pressed'), 'false');
+});
+
+for (const width of [1440, 1920])
+  test(`the light around the video ends softly on every side at ${width}px`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height: 1080, host: true });
+    await videoReady(page);
+    await page.waitForTimeout(1500);
+    // Only the light itself: words and panels have edges of their own.
+    await page.evaluate(() => {
+      const others = '.page-toolbar, .playback-footer, .room-side, .site-header, .site-footer';
+      for (const node of document.querySelectorAll<HTMLElement>(others)) node.style.opacity = '0';
+    });
+    const video = (await playerBox(page))!;
+    const shot = (await page.screenshot()).toString('base64');
+    const jumps = await page.evaluate(
+      async ([data, { left, top, right, bottom }]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+        const paths = {
+          above: { x: middle.x, y: top - 3, dx: 0, dy: -1 },
+          below: { x: middle.x, y: bottom + 3, dx: 0, dy: 1 },
+          left: { x: left - 3, y: middle.y, dx: -1, dy: 0 },
+          right: { x: right + 3, y: middle.y, dx: 1, dy: 0 },
+        };
+        return Object.entries(paths).map(([side, { x, y, dx, dy }]) => {
+          const seen: number[] = [];
+          for (; x >= 0 && y >= 0 && x < image.width && y < image.height; x += dx, y += dy)
+            seen.push(
+              Math.max(
+                ...context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3),
+              ),
+            );
+          const steps = seen.slice(1).map((value, i) => Math.abs(value - seen[i]!));
+          return { side, start: seen[0]!, end: seen.at(-1)!, largest: Math.max(...steps) };
+        });
+      },
+      [shot, video] as const,
+    );
+    for (const { side, start, largest } of jumps) {
+      assert(start > 25, `${side}: there is light at the video (${start})`);
+      assert(largest <= 12, `${side}: no sharp edge (${largest})`);
+    }
+    assert.deepEqual(errors, []);
+  });
+
+test('what scrolls in the side panel never passes behind its tabs, and each tab keeps its place', async (t) => {
+  const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  await openRoomTab(page);
+  const settings = page.locator('[data-panel="room"]');
+  await page.getByRole('heading', { name: 'Music', exact: true }).hover();
+  await page.mouse.wheel(0, 260);
+  await page.waitForFunction(() => document.querySelector('[data-panel="room"]')!.scrollTop > 200);
+  const tabs = (await page.getByRole('navigation', { name: 'Music workspace' }).boundingBox())!;
+  const box = (await settings.boundingBox())!;
+  assert(box.y >= tabs.y + tabs.height - 1, 'the part that scrolls begins under the tabs');
+  const place = await settings.evaluate((node) => node.scrollTop);
+  await tab(page, 'Queue 6').click();
+  await tab(page, 'Room').click();
+  assert.equal(await settings.evaluate((node) => node.scrollTop), place);
+  // The last control can be scrolled clear of the soft lower edge.
+  const last = page.getByText('Playback diagnostics', { exact: true });
+  await settings.evaluate((node) => (node.scrollTop = node.scrollHeight));
+  const end = (await last.boundingBox())!;
+  const panel = (await page.locator('.side-panel').boundingBox())!;
+  assert(end.y + end.height <= panel.y + panel.height - 40);
+  assert.deepEqual(errors, []);
 });

@@ -16,6 +16,8 @@ export type Player = {
   isMuted: () => boolean;
   getIframe?: () => HTMLIFrameElement;
   getVideoUrl?: () => string;
+  /** How far the video is loaded, as a part of its whole length. */
+  getVideoLoadedFraction?: () => number;
 };
 declare global {
   interface Window {

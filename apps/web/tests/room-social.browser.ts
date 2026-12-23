@@ -148,22 +148,17 @@ for (const width of [1440, 390])
       assert.equal(await page.getByRole('link', { name: 'Play Guess the Song' }).count(), 0);
       assert.equal(joins, 0, 'listening alone must not request a grant');
       const bar = page.getByRole('region', { name: 'Reactions' });
+      if (width < 650) await bar.getByRole('button', { name: 'Reactions', exact: true }).click();
       const accepted = page.waitForResponse(
         (response) =>
           response.url().endsWith('/api/social') &&
           response.request().postDataJSON().action === 'reaction',
       );
       await bar.getByRole('button', { name: 'Fire', exact: true }).click();
-      const floating = bar.locator('.stage span');
+      const floating = page.locator('.reaction-sky span');
       await floating.waitFor();
       assert.equal((await accepted).status(), 200);
       assert.equal(await floating.count(), 1, 'a press shows once');
-      // YouTube's player must never be covered.
-      const [stage, video] = await Promise.all([
-        bar.locator('.stage').boundingBox(),
-        page.locator('.audio-stage').boundingBox(),
-      ]);
-      assert(stage && video && stage.y >= video.y + video.height);
       const section = page.getByRole('region', { name: 'Shared moments' });
       await section.getByRole('button', { name: 'Open moments' }).click();
       await section.getByLabel('What made this moment?').fill('The synthetic chorus');

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createSilentNudge,sharedSeekPosition,createPlaybackCorrection,canCorrectPlayback,isDuplicateSnapshot,isOlderSnapshot,roomPollUpdate,transportChanged,compensateDelivery,playbackTarget,calibratedPlaybackPosition,readSyncOffset,shouldCorrect,readSyncMode,syncRecoveryMs,roomPollMs} from '../lib/playback-sync.ts';
+import {createCatchUp,createSilentNudge,sharedSeekPosition,createPlaybackCorrection,canCorrectPlayback,isDuplicateSnapshot,isOlderSnapshot,roomPollUpdate,transportChanged,compensateDelivery,playbackTarget,calibratedPlaybackPosition,readSyncOffset,shouldCorrect,readSyncMode,syncRecoveryMs,roomPollMs} from '../lib/playback-sync.ts';
 import {acceptsLiveState,DISCORD_LIVE_LEASE_MS,liveRoom,readLiveState,type LiveState} from '../lib/live-room.ts';
 import type {Room} from '../lib/types.ts';
 const room: Room={version:1,viewers:1,isHost:true,expiresAt:999999,code:'DISCORD1',mode:'discord',name:'Discord',current:{id:'abcdefghijk',title:'Test',artist:'Test',image:'',embeddable:true,duration:200,live:false},queue:[],playing:true,position:50,serverTime:100000,syncValidForMs:10000};
@@ -261,4 +261,51 @@ test('a lag that keeps returning is nudged less and less often',()=>{
  nudge.forget();
  assert.equal(nudge.plan(.3,130000),null);
  assert(nudge.plan(.3,130500)===null&&nudge.plan(.3,131000)!==null,'a new source starts fresh');
+});
+test('a late video jumps at once inside what is loaded, and otherwise loads first',()=>{
+ const catchUp=createCatchUp();
+ assert.equal(catchUp.holds(3.5,8,0),false,'the target is already loaded');
+ assert.equal(catchUp.holds(3.5,2,1000),true,'a jump would throw the loaded part away');
+ assert.equal(catchUp.holds(3.5,3,5000),true);
+ assert.equal(catchUp.holds(3.5,5,6000),false,'loaded far enough now');
+ catchUp.jumped(3.5,5);
+ assert.equal(catchUp.holds(3.5,2,7000),true,'a jump inside the buffer costs nothing, so the wait starts afresh');
+});
+test('a line too slow for the picture gets fewer and fewer jumps instead of one after another',()=>{
+ const catchUp=createCatchUp(), jumps:number[]=[];
+ for(let now=0;now<300000;now+=250)if(!catchUp.holds(5,1,now)){catchUp.jumped(5,1);jumps.push(now);}
+ assert.deepEqual(jumps,[10000,40250,130500]);
+});
+test('a long absence is caught up at once, and an unknown buffer keeps the old behavior',()=>{
+ const catchUp=createCatchUp();
+ assert.equal(catchUp.holds(120,3,0),false);
+ catchUp.jumped(120,3);
+ assert.equal(catchUp.holds(20,3,1000),false,'and again, for example after an advertisement');
+ assert.equal(catchUp.holds(8,3,2000),true);
+ assert.equal(catchUp.holds(8,3,12000),false,'the long jumps did not make this wait longer');
+ catchUp.forget();
+ assert.equal(catchUp.holds(5,Number.NaN,2000),false);
+ assert.equal(catchUp.holds(-4,0,2000),false,'moving back is no catching up');
+});
+test('a stop to load starts the wait afresh, but nobody stays behind without end',()=>{
+ const catchUp=createCatchUp();
+ assert.equal(catchUp.holds(5,1,0),true);
+ catchUp.stalled();
+ assert.equal(catchUp.holds(8,2,11000),true,'what was just loaded is played first');
+ catchUp.stalled();
+ assert.equal(catchUp.holds(16,2,20000),false,'too far behind to wait');
+});
+test('stable mode calls a lag within its own tolerance in time',()=>{
+ const catchUp=createCatchUp();
+ catchUp.holds(5,1,0,1.5);catchUp.jumped(5,1);
+ for(let now=1000;now<=62000;now+=1000)assert.equal(catchUp.holds(.8,.5,now,1.5),false);
+ assert.equal(catchUp.holds(5,1,63000,1.5),true);
+ assert.equal(catchUp.holds(5,1,73000,1.5),false);
+});
+test('a minute in time forgives earlier slow jumps',()=>{
+ const catchUp=createCatchUp();
+ catchUp.holds(5,1,0);catchUp.jumped(5,1);
+ for(let now=1000;now<=62000;now+=1000)assert.equal(catchUp.holds(.1,1,now),false);
+ assert.equal(catchUp.holds(5,1,63000),true);
+ assert.equal(catchUp.holds(5,1,73000),false,'ten seconds again, not thirty');
 });

@@ -6,6 +6,7 @@
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
   import { queueKeys } from './queue-keys.ts';
   import { queueTime } from './queue-time.ts';
+  import { skipVotesNeeded } from '../../../../../services/core/src/protocol.ts';
   let {
     room,
     client,
@@ -63,6 +64,29 @@
       {#if total}<span>{total}</span>{/if}<span class="count">{room.queue.length}</span>
     </div>
   </div>
+  {#if room.isHost && room.requests?.length}<section class="requests" aria-label="Guest requests">
+      <h3>Guest requests</h3>
+      <ul>
+        {#each room.requests as video (video.entryId ?? video.id)}<li>
+            <div class="track-info">
+              <strong>{video.title}</strong><span>{video.requestedBy ?? video.artist}</span>
+            </div>
+            <button
+              class="button secondary"
+              disabled={disabled || !client}
+              onclick={() => void client?.action('approve', { videoId: video.id })}
+            >
+              Approve
+            </button><button
+              class="button secondary"
+              disabled={disabled || !client}
+              onclick={() => void client?.action('reject', { videoId: video.id })}
+            >
+              Reject
+            </button>
+          </li>{/each}
+      </ul>
+    </section>{/if}
   {#if room.queue.length}
     <ol class="queue-list">
       {#each room.queue as video, index (keys[index])}
@@ -148,9 +172,28 @@
     </div>
   {/if}
   <div class="queue-footer">
-    <span class="status-dot online"></span>{room.voteOrder
-      ? 'Vote for a song to move it up.'
-      : 'One queue. Everyone in sync.'}
+    <p>{room.voteOrder ? 'Vote for a song to move it up.' : 'One queue. Everyone in sync.'}</p>
+    {#if room.isHost}
+      <button
+        disabled={disabled || !client || !room.queue.length}
+        onclick={() => {
+          if (confirm('Clear the upcoming queue?')) void client?.action('clear');
+        }}
+      >
+        Clear queue
+      </button>
+      <button
+        aria-label="Undo queue change"
+        disabled={disabled || !client}
+        onclick={() => void client?.action('undo')}
+      >
+        Undo
+      </button>
+    {:else if room.current}
+      <button disabled={disabled || !client} onclick={() => void client?.action('skip-vote')}>
+        Vote to skip ({room.skipVotes ?? 0} of {room.skipVotesNeeded ?? skipVotesNeeded()})
+      </button>
+    {/if}
   </div>
 </section>
 
@@ -238,7 +281,52 @@
     gap: 14px;
   }
   .queue-footer {
+    flex-wrap: wrap;
     margin-top: 16px;
-    padding-top: 16px;
+    padding-top: 12px;
+  }
+  .queue-footer p {
+    flex: 1 1 140px;
+    line-height: 1.5;
+  }
+  .queue-footer button {
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-raised);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .requests {
+    margin-bottom: 16px;
+    padding: 14px 14px 4px;
+    border: 1px solid #6b3a45;
+    border-radius: 14px;
+    background: #1d1419;
+  }
+  .requests h3 {
+    font-size: 14px;
+  }
+  .requests ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .requests li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .requests .track-info {
+    flex: 1 0 100%;
+  }
+  .requests .button {
+    flex: 1;
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 13px;
   }
 </style>

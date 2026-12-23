@@ -372,11 +372,6 @@
     />
     {#if !scope}
       <section class={['welcome', { 'in-game': voiceGame }]}>
-        {#if !voiceGame}<h2>Know the song.<br />Own the night<span class="red">.</span></h2>
-          <p class="intro">
-            That first note. The scramble for the title. The friend who somehow knows every song.
-            Bring them all.
-          </p>{/if}
         {#if !voiceGame}
           <div class="own-songs">
             <h2>
@@ -389,7 +384,6 @@
           </div>
           <div class="entry-grid">
             <section class="entry-card">
-              <span class="step">01 / YOUR PEOPLE</span>
               <h2>Make it a game night.</h2>
               <p>Start a private room, send the invite and pick your soundtrack together.</p>
               <label for="nickname">Nickname</label><input
@@ -413,7 +407,6 @@
                 join();
               }}
             >
-              <span class="step">02 / ALREADY INVITED?</span>
               <h2>Your friends are waiting.</h2>
               <p>Use their room code. Everyone gets their own score and a place on the board.</p>
               {#if guild}<p class="scope-note">Playing with your Discord server.</p>{:else}<label
@@ -1043,42 +1036,19 @@
   .entry-card:first-child {
     border-top: 2px solid var(--red);
   }
-  .eyebrow,
-  .step {
+  .eyebrow {
     font-size: clamp(12px, 0.48vw, 18px);
     letter-spacing: 1.8px;
     font-weight: 650;
     line-height: 1.7;
   }
   .welcome {
-    padding-top: clamp(16px, 2vw, 36px);
-    max-width: 1300px;
-  }
-  .welcome > h2 {
-    font-size: clamp(52px, 6.4vw, 100px);
-    line-height: 1.02;
-    letter-spacing: -0.065em;
-    margin: 24px 0;
-    font-weight: 750;
-  }
-  .intro {
-    max-width: 640px;
-    color: var(--muted);
-    font-size: 18px;
-    line-height: 1.75;
-  }
-  .welcome.in-game {
-    display: block;
     max-width: none;
     padding-top: 0;
   }
   .with-discord {
     text-decoration: underline;
     text-underline-offset: 3px;
-  }
-  .own-songs {
-    grid-column: 1 / -1;
-    margin-top: 40px;
   }
   .own-songs h2 {
     font-size: var(--panel-title);
@@ -1093,8 +1063,7 @@
   .entry-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    max-width: 1160px;
-    margin-top: 24px;
+    margin-top: 20px;
     gap: 24px;
   }
   @media (max-width: 760px) {
@@ -1113,11 +1082,8 @@
     padding: var(--panel-space);
     border: 1px solid var(--line);
   }
-  .step {
-    color: #96919e;
-  }
   .entry-card h2 {
-    margin: 16px 0 12px;
+    margin: 0 0 8px;
     font-size: var(--panel-title);
     line-height: 1.2;
     letter-spacing: -0.04em;
@@ -1125,9 +1091,9 @@
   .entry-card p {
     color: var(--muted);
     font-size: clamp(15px, 0.6vw, 24px);
-    line-height: 1.75;
-    margin-bottom: 26px;
-    max-width: 400px;
+    line-height: 1.6;
+    margin-bottom: 20px;
+    max-width: 52ch;
   }
   .entry-card button {
     margin-top: 18px;
@@ -1869,30 +1835,6 @@
       grid-area: 2 / 1 / 11 / 2;
     }
     /* The same shape as the music page: a line across, then two equal cards. */
-    .welcome {
-      max-width: none;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 34ch);
-      column-gap: clamp(32px, 4vw, 100px);
-      align-items: end;
-      padding-top: 0;
-    }
-    .welcome > h2 {
-      margin: 0;
-      font-size: clamp(56px, 6.2vw, 184px);
-    }
-    .welcome .intro {
-      font-size: clamp(17px, 1.1vw, 28px);
-      line-height: 1.55;
-    }
-    .welcome > .notice,
-    .entry-grid {
-      grid-column: 1 / -1;
-    }
-    .entry-grid {
-      max-width: none;
-      margin-top: clamp(28px, 3vw, 64px);
-    }
     .entry-card h2 {
       font-size: var(--panel-title);
     }
@@ -1908,19 +1850,6 @@
     .game-grid {
       grid-template-columns: 1fr;
       gap: 32px;
-    }
-    .welcome {
-      padding-top: 0;
-    }
-    .welcome > h2 {
-      font-size: clamp(48px, 9vw, 72px);
-      letter-spacing: -0.06em;
-    }
-    .intro {
-      font-size: var(--control-font);
-    }
-    .entry-grid {
-      margin-top: 35px;
     }
     .entry-card {
       padding: var(--panel-space);

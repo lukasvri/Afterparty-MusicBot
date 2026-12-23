@@ -289,11 +289,8 @@ for (const mode of ['room', 'discord'] as const) {
           ),
         );
       if (mode === 'room') await openRoomTab(page);
-      await page
-        .getByText(mode === 'room' ? 'Room settings' : 'Playback settings', { exact: true })
-        .click();
-      await page.getByRole('heading', { name: 'Video & sound', exact: true }).waitFor();
-      await page.getByRole('heading', { name: 'Device synchronization', exact: true }).waitFor();
+      else await page.getByRole('button', { name: 'Concert', exact: true }).click();
+      await page.getByRole('heading', { name: 'This device', exact: true }).waitFor();
       assert(
         await page
           .getByRole('combobox', { name: 'Synchronization mode', exact: true })

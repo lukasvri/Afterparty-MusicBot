@@ -16,14 +16,17 @@
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
   import { request } from '../../../../../lib/browser-api.ts';
   import { time } from '../../../../../lib/types.ts';
+  import SettingGroup from '#lib/ui/SettingGroup.svelte';
   import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import DeviceSettings from '#lib/rooms/DeviceSettings.svelte';
   import TvUpNext from '#lib/rooms/TvUpNext.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
+  import ReactionSky from '#lib/social/ReactionSky.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
-  import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
+  import MusicWorkspace, { type WorkspaceTab } from '#lib/ui/MusicWorkspace.svelte';
 
   let client = $state<ReturnType<typeof createDiscordClient>>();
   let view = $state<ConcertView>({
@@ -45,7 +48,7 @@
     results: [],
     history: [],
   });
-  let panel = $state<'queue' | 'discover' | 'library'>('queue');
+  let panel = $state<WorkspaceTab>('queue');
   let query = $state(''),
     resultPage = $state(0);
   const shownResults = $derived(view.results.slice(resultPage * 10, (resultPage + 1) * 10));
@@ -56,6 +59,7 @@
   let tick = $state(0);
   let tv = $state(false);
   let player = $state<RoomAudio>();
+  let sky = $state<ReactionSky>();
   let playerFailed = $state(false);
   function toggleTV() {
     tv = !tv;
@@ -80,6 +84,7 @@
   let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
   const concert = $derived(view.state);
+  const shownPosition = $derived(view.audioLive ? target.position : (concert?.position ?? 0));
   const tvLayout = $derived(tv && Boolean(concert?.current));
   const canChange = $derived(chosen && (view.loading || Boolean(concert)));
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
@@ -186,10 +191,14 @@
     {
       'tv-mode': tvLayout,
       'theater-mode': theater && !tvLayout,
+      'video-light': Boolean(concert?.current),
     },
   ]}
 >
-  {#if concert?.current}<Ambience image={concert.current.image} />{/if}
+  {#if concert?.current}
+    <Ambience video={concert.current} position={shownPosition} playing={target.playing} />
+    <ReactionSky bind:this={sky} subscribe={client?.onReaction} />
+  {/if}
   <AppHeader active="concerts" guildId={view.guildId} hidden={tvLayout} />
   <main class="app-main" id="concert">
     {#snippet nextTrack()}
@@ -238,8 +247,21 @@
           <span>Invite <span class="phone-hidden">friends</span></span>
         </button>{/if}
     {/snippet}
+    {#snippet liveStatus()}
+      <span>
+        <span class={['status-dot', { online }]}></span>
+        {!online
+          ? 'Offline'
+          : !concert?.connected || !concert.current
+            ? 'Ready in Discord'
+            : concert.playing
+              ? 'Live in Discord'
+              : 'Paused in Discord'}
+      </span>
+    {/snippet}
     <PageToolbar
-      title="Concerts"
+      title={concert?.current ? (concert.guildName ?? 'Discord concert') : 'Concerts'}
+      note={concert?.current ? liveStatus : undefined}
       description={canChange
         ? undefined
         : 'One shared queue. Listen in Discord or enable synchronized video here.'}
@@ -311,19 +333,10 @@
     {:else}
       <section class={['concert-content', { 'tv-grid': tvLayout }]} aria-label="Concert state">
         <div class="current-track" id="concert-player">
-          <div class="section-heading">
-            <h2>{concert?.guildName ?? 'Discord concert'}</h2>
-            <span class="top-status">
-              <span class={['status-dot', { online }]}></span>
-              {!online
-                ? 'Offline'
-                : !concert?.connected || !concert.current
-                  ? 'Ready in Discord'
-                  : concert.playing
-                    ? 'Live in Discord'
-                    : 'Paused in Discord'}
-            </span>
-          </div>
+          {#if !concert?.current}<div class="section-heading">
+              <h2>{concert?.guildName ?? 'Discord concert'}</h2>
+              <span class="top-status">{@render liveStatus()}</span>
+            </div>{/if}
           {#if concert?.current}
             {#if browserPlayerAvailable && view.audioRoom}
               {#key view.guildId}<RoomAudio
@@ -367,22 +380,22 @@
                 ? ''
                 : ' Video and sound start here when it is back.'}
             </p>
-            <div class={['concert-playback', { 'tv-song': tvLayout }]}>
+            <div class={['concert-playback', tvLayout ? 'tv-song' : 'song-line']}>
               <div class="track-meta">
                 <h2>{concert.current.title}</h2>
                 <p>{concert.current.artist}</p>
               </div>
-              {#if !tvLayout}{@render nextTrack()}{/if}
-              <div class="concert-progress">
-                <SongProgress
-                  song={concert.current}
-                  position={view.audioLive ? target.position : concert.position}
-                />
+              {#if !tvLayout}
+                {#if view.audioRoom?.current && view.audioLive}<ReactionBar
+                    room={view.audioRoom}
+                    onReaction={(reaction) => sky?.show(reaction)}
+                  />{/if}
+                <div class="transport">{@render nextTrack()}</div>
+              {/if}
+              <div class="progress">
+                <SongProgress song={concert.current} position={shownPosition} />
               </div>
             </div>
-            {#if !tv && view.audioRoom?.current && view.audioLive}
-              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} />
-            {/if}
             {#if !tvLayout && (!browserPlayerAvailable || playerFailed)}
               <details class="concert-recovery">
                 <summary>Discord playback controls</summary>
@@ -404,15 +417,6 @@
                   </a>{/if}
               </details>
             {/if}
-            <p class="permission-note">
-              Controls update the shared Discord concert. The bot must already be connected to a
-              voice channel.
-            </p>
-            {#if !tv && view.audioRoom?.current && view.audioLive}
-              {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}
-                <RoomSocial room={view.audioRoom} />
-              {/key}
-            {/if}
           {:else}
             <div class="empty-stage">
               <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
@@ -429,11 +433,8 @@
             <p class="tv-name">{concert?.guildName ?? 'Discord concert'}</p>
             <RoomSharing guildId={view.guildId} tv />
             <TvUpNext {queue} />
-            {#if view.audioRoom?.current && view.audioLive}
-              <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
-            {/if}
           </div>{/if}
-        <section class="concert-workspace" aria-label="Concert music tools">
+        <section class="concert-workspace side-panel" aria-label="Concert music tools">
           {#if inviting && view.guildId && !tvLayout}<div class="invite-panel">
               <RoomSharing
                 guildId={view.guildId}
@@ -451,7 +452,22 @@
               bind:active={panel}
               searchInputId="concert-search"
               queueCount={queue.length}
+              settingsLabel="Concert"
             >
+              {#snippet settings()}
+                <SettingGroup title="Discord">
+                  <p>
+                    The controls update the shared concert in Discord. The bot must already be in a
+                    voice channel.
+                  </p>
+                </SettingGroup>
+                {#if view.audioRoom?.current && view.audioLive}
+                  {#key `${view.audioRoom.guildId ?? ''}:${view.audioRoom.code}`}
+                    <RoomSocial room={view.audioRoom} />
+                  {/key}
+                {/if}
+                {#if player}<DeviceSettings {player} discord />{/if}
+              {/snippet}
               {#snippet search()}
                 <div class="concert-search">
                   <form
@@ -704,9 +720,6 @@
   .concert-recovery .button {
     margin: 4px 8px 4px 0;
   }
-  .invite-panel {
-    margin-bottom: 16px;
-  }
   .tv-mode .server-picker,
   .tv-mode .concert-queue {
     display: none;
@@ -719,11 +732,9 @@
     max-height: calc(100dvh - 48px);
     overflow: auto;
     scrollbar-width: thin;
-    scrollbar-gutter: stable;
+    scrollbar-color: #525662 transparent;
     position: sticky;
     top: 24px;
-    padding: 6px;
-    margin: -6px;
   }
   .concert-search {
     border: 1px solid var(--line);
@@ -841,24 +852,6 @@
     left: 20px;
     background: #111d;
     padding: 10px;
-  }
-  .concert-playback {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 14px 20px;
-    margin-top: 18px;
-  }
-  .concert-playback .track-meta {
-    flex: 1;
-    min-width: 160px;
-    padding: 0;
-  }
-  .concert-playback .track-meta h2 {
-    margin: 0;
-  }
-  .concert-progress {
-    flex: 1 0 100%;
   }
   .queue-size {
     display: flex;

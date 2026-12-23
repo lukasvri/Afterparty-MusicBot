@@ -3,7 +3,7 @@
   import AppNavigation from '#lib/ui/AppNavigation.svelte';
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
-  import Ambience from '#lib/ui/Ambience.svelte';
+  import type { WorkspaceTab } from '#lib/ui/MusicWorkspace.svelte';
   import LazyScenery from '#lib/ui/LazyScenery.svelte';
 
   import { onMount } from 'svelte';
@@ -49,7 +49,7 @@
   });
   let roomName = $state(''),
     roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : '');
-  let panel = $state<'queue' | 'discover' | 'library'>('queue');
+  let panel = $state<WorkspaceTab>('queue');
   let opening = $state(Boolean(openedRoom));
   /** A list that opens over the room, which plays on beneath it. */
   const listIn = (search: Pick<URLSearchParams, 'get'>) => {
@@ -164,7 +164,11 @@
   });
   async function join(code: string) {
     setRemote(false);
-    if (await client?.join(code)) rememberRoom();
+    const before = room?.code;
+    if (!(await client?.join(code))) return;
+    // Another room opens on its music, not on its settings.
+    if (panel === 'room' && room?.code !== before) panel = 'queue';
+    rememberRoom();
   }
   async function create() {
     setRemote(false);
@@ -350,11 +354,11 @@
     {
       'tv-mode': tvLayout && Boolean(room),
       'in-room': room && !directory && !tv,
+      'video-light': !directory && Boolean(room?.current),
       'theater-mode': theater && !directory && !tv && Boolean(room?.current),
     },
   ]}
 >
-  {#if room?.current && !directory}<Ambience image={room.current.image} />{/if}
   <AppHeader
     active={list || 'music'}
     roomCode={room?.code}

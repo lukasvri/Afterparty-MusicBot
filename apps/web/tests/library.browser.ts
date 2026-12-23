@@ -288,7 +288,6 @@ test('changing music tools keeps the existing playlist preview instead of cancel
     await f.page.getByText('Loading playlist…', { exact: true }).waitFor();
     await f.page.getByRole('button', { name: 'Search', exact: true }).click();
     await openRoomTab(f.page);
-    await f.page.getByText('Room settings', { exact: true }).click();
     await f.page.getByLabel('Your display name', { exact: true }).fill('Music host');
     f.complete();
     await f.page.getByRole('button', { name: 'Library & playlists', exact: true }).click();

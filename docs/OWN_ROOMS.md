@@ -10,7 +10,7 @@ The creator receives a private host credential. Keep it safe: a room code identi
 
 Adding a song and voting for one work although somebody else just changed the room: the song is checked against the queue as it is now, for duplicates, space and approval. Every other action still names the revision the person saw, and is refused when the room has moved on. The website fallback tries a colliding addition or vote at most three times.
 
-Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. A song the host moves stays where it was put. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
+Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. A song the host moves stays where it was put. The host can turn that off on the **Room** tab; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
 
 Host credentials and preferences are saved locally. When browser storage is blocked, the current page keeps them in memory and offers a private recovery-link download. Keep that link to recover control after a reload. Invitation and recovery links contain private credentials; ordinary room links do not.
 
@@ -52,7 +52,15 @@ that ends during the outage waits for Core.
 ## Reactions
 
 Reactions arrive on the live stream every listener already has, without a name. Only the first press asks for a
-short-lived pass. They float beside the video and never on it.
+short-lived pass. They rise beside the video, or pass behind it and out over its top where there is no
+space beside it. YouTube allows nothing in front of its player, so they are never on it.
+
+## The light of the page
+
+The page takes its colours from the video. A page cannot read the picture or the sound of a YouTube
+player, so the light comes from the cover and the three stills YouTube publishes of every video. It moves
+between them with the song. Live streams and other sources use the cover only. When animations
+are off it does not drift, and only follows the song in small steps.
 
 ## Start video and sound
 
@@ -64,6 +72,10 @@ behind the current song and preserve its playing or paused state. Pending guest
 requests still require host approval. If your browser blocks automatic sound,
 choose **Enable audio**. Saved local volume and mute preferences still apply.
 The player's own controls handle playback, volume, quality, captions and fullscreen.
+YouTube keeps them in the corners of the video, with the quality behind the gear in the
+top right one, so nothing of ours lies on the video. The buttons that leave theater mode
+and **Video only** have a row above it. In the browser's own full screen that row leaves
+after six seconds, and a key brings it back. Escape always works.
 **Next track** remains a queue action. Browsing Open rooms keeps the
 video playing in a corner, or across the bottom of a phone, at no less than 200
 by 200 pixels, with a button back to the room. On a narrow screen that is also low, such
@@ -85,23 +97,26 @@ its host. Volume and mute always affect this device only.
 
 If browser autoplay is blocked, use **Enable audio** in the player message.
 Browser policy, buffering and video availability still affect each viewer.
-**Playback settings** groups device volume fallback, sync mode, resync, reload,
-fullscreen fallback and diagnostics. Public concerts also expose device timing
-calibration there. See [native player rules](AFTERPARTY_EXPERIENCE.md#native-player-and-the-shared-clock).
+**This device** on the **Room** tab groups sync mode, resync, reload, help with the
+video quality and diagnostics. Public concerts have it on the **Concert** tab, with
+device timing calibration. See [native player rules](AFTERPARTY_EXPERIENCE.md#native-player-and-the-shared-clock).
+
+Every screen has the same four tabs: **Queue**, **Search**, **Library** and **Room**.
+**Room** holds the rules for the music, the people, shared moments and this device.
+Guest requests, clearing the queue and votes to skip are on **Queue**.
 
 On a phone the video stays on top, at least 200 by 200 pixels, with the song and
-its progress beneath it. **Queue**, **Search**, **Library** and **Room** switch the
-part below it, each keeps its text and its place, and the on-screen keyboard only
-takes space from that part. **Room** holds the name, the invitation, reactions,
-moments, settings and the links to the rest of the website. Turned sideways, the
-video stands beside the tabs.
+its progress beneath it. The tabs at the bottom switch the part between, each keeps
+its text and its place, and the on-screen keyboard only takes space from that part.
+**Room** also holds the name, the invitation and the links to the rest of the website.
+One button beside the song opens the reactions. Turned sideways, the video stands
+beside the tabs.
 
 **Invite friends** opens beside the video, over the tabs on a phone, and the video
 stays where it is. **Share** opens the device's own share sheet where the browser
 has one, and **Copy link** is always there. Only the public link is shared.
 
-Search stays available while the library, playlist preview or room settings are
-open. On wide screens these tools sit beside search. Saved evenings stay on this
+A search, a playlist preview and unfinished text are kept while another tab is open. Saved evenings stay on this
 device and can be edited or imported/exported; they are not account-synchronized.
 
 The queue shows covers and its total time. A `+` after the total means that a

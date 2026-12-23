@@ -34,12 +34,13 @@ owners. Classic is retired; there is no second frontend.
 - `lib/browser-api.ts`, `lib/playback-sync.ts` and `lib/youtube-player.ts` retain
   shared transport, clock rules and official player bootstrap.
 
-The familiar horizontal navigation and one player card are composed in native
-Svelte. `ui/MusicWorkspace.svelte` keeps Queue, Search and Library in one tabbed
-side panel, stacked below the player on narrow screens. Hidden panels are inert,
+The familiar horizontal navigation and the player are composed in native
+Svelte. `ui/MusicWorkspace.svelte` keeps Queue, Search, Library and Room in one tabbed
+side panel, stacked below the player on narrow screens. On a wide screen only the part
+under the tabs scrolls, and each tab keeps its place. Hidden panels are inert,
 while searches, unfinished library fields and metadata jobs retain their state.
 The library mounts only after its first explicit visit. Room and device settings
-share the player disclosure; optional social extras stay within the player card.
+and the shared moments share the Room tab; the reactions stand under the video.
 On a phone the video stays above the tabs for queue, search, library and room. One room
 invitation panel beside the video groups sharing, public-link copying and the QR code, with
 selection after clipboard failure. The library groups collection, import and festival sections under local jump links.
@@ -55,6 +56,13 @@ private recovery-link download; reloading still requires that recovery link.
 
 ## Native player and the shared clock
 
+A video that falls behind jumps to the shared position only when that position is already
+loaded. A jump beyond it would throw away what was loaded, which with 1440p, 4K or a slow
+line led to one stop after another. The rule is `createCatchUp` in `lib/playback-sync.ts`.
+It waits ten seconds for the video to load, makes one jump if that did not help, and then
+waits longer each time. The status line says that the device is a little behind. A lag of
+more than fifteen seconds, a move in the room and **Sync now** do not wait.
+
 The official YouTube iframe owns visible playback, volume, captions, quality and
 fullscreen controls. Browser music rooms start the local player automatically
 when a current video is available; public Discord concerts retain explicit audio
@@ -66,7 +74,7 @@ controls, including before activation. Public concerts expose a collapsed Discor
 pause/resume recovery control only when browser playback is missing or has failed.
 It uses the existing server permissions and links managers to the DJ desk for
 advanced controls. Reload and explicit audio activation recover the official player. Device calibration, resync, reload and diagnostics
-live under Room settings (Playback settings for public concerts).
+live under **This device** on the **Room** tab (**Concert** for public concerts).
 
 `rooms/player-intent.ts` observes state changes and bounded position discontinuities.
 YouTube supplies no explicit user-intent flag or seek event. Shared commands require

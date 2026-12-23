@@ -10,10 +10,10 @@
     calibratedPlaybackPosition,
     sharedSeekPosition,
     canCorrectPlayback,
-    MAX_SYNC_OFFSET_SECONDS,
     DEFAULT_SYNC_MODE,
     readSyncMode,
     readSyncOffset,
+    createCatchUp,
     createPlaybackCorrection,
     createSilentNudge,
     MAX_NUDGE_SECONDS,
@@ -33,6 +33,7 @@
   } from '../../../../../lib/player-lead.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
+  import Ambience from '../ui/Ambience.svelte';
   import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   import {
@@ -51,7 +52,6 @@
   import {
     notePlayerError,
     notePlayerEvent,
-    playerDiagnostics,
     resetPlayerError,
   } from '../../../../../lib/player-diagnostics.ts';
   import {
@@ -74,7 +74,20 @@
   let exitButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let fullscreenFallback = $state(false);
-  let diagnostics = $state<ReturnType<typeof playerDiagnostics> | null>(null);
+  /** The row with the way out stands above the video, never on it, and leaves after a while. */
+  let exitRow = $state(false);
+  let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  function showExitRow() {
+    exitRow = true;
+    clearTimeout(exitTimer);
+    exitTimer = setTimeout(() => (exitRow = false), 6000);
+  }
+  $effect(() => {
+    // Without the browser's own full screen there may be no Escape key, so the row stays.
+    if (!fullscreen || fullscreenFallback) return;
+    showExitRow();
+    return () => clearTimeout(exitTimer);
+  });
   let bufferingAt: number | null = null;
   function saveAudio() {
     browserStorage.set('afterparty-audio', JSON.stringify(audio));
@@ -157,8 +170,23 @@
       fullscreen =
         fullscreenFallback || active === stage || Boolean(active && stage.contains(active));
     };
+    let waking = '';
+    const released = (event: KeyboardEvent) => {
+      if (waking && waking === event.key) event.preventDefault();
+      waking = '';
+    };
     const keyboard = (event: KeyboardEvent) => {
       if (!stage?.getClientRects().length) return;
+      if (fullscreen && !fullscreenFallback) {
+        const hidden = !exitRow;
+        showExitRow();
+        // The press that brings the button back must not press it unseen, held down or let go.
+        if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
+          waking = event.key;
+          event.preventDefault();
+          return;
+        }
+      }
       const target = event.target;
       if (
         event.defaultPrevented ||
@@ -190,11 +218,13 @@
     document.addEventListener('fullscreenchange', changed);
     document.addEventListener('webkitfullscreenchange', changed);
     window.addEventListener('keydown', keyboard);
+    window.addEventListener('keyup', released);
     return () => {
       subscriptions.forEach((unsubscribe) => unsubscribe());
       document.removeEventListener('fullscreenchange', changed);
       document.removeEventListener('webkitfullscreenchange', changed);
       window.removeEventListener('keydown', keyboard);
+      window.removeEventListener('keyup', released);
       window.removeEventListener('popstate', back);
     };
   });
@@ -211,8 +241,6 @@
     canSeek = canControl,
     controlBusy = false,
     onIntent,
-    settings,
-    settingsLabel = 'Playback settings',
     footer,
     onPlaybackError,
   }: {
@@ -230,8 +258,6 @@
     canSeek?: boolean;
     controlBusy?: boolean;
     onIntent?: (intent: SharedPlayerIntent) => Promise<boolean | PlayerIntentReceipt>;
-    settings?: Snippet;
-    settingsLabel?: string;
     footer?: Snippet;
     onPlaybackError?: (failed: boolean) => void;
   } = $props();
@@ -373,6 +399,9 @@
       if (syncMode !== 'precise' || document.hidden) return;
       if (Math.abs(rest) > MAX_TRIM_SECONDS) {
         if (mine.tries >= 2 || !mine.kind || Math.abs(rest) > 5) return;
+        const buffered = bufferedAhead();
+        if (catchUp.holds(-rest, buffered, performance.now())) return;
+        catchUp.jumped(-rest, buffered);
         seekInTime(mine.tries + 1);
         notePlayerEvent('correction');
         correctedAt = performance.now();
@@ -397,6 +426,27 @@
   }
   const native = createPlayerIntent();
   const correction = createPlaybackCorrection();
+  const catchUp = createCatchUp();
+  /** The video runs late, and loads before it jumps. */
+  let late = $state(false);
+  /** How many seconds behind the room can be made up without leaving what is loaded.
+   * A jump aims past the shared position by the time this device needs to land. */
+  function bufferedAhead() {
+    if (!player || !room.current) return Number.NaN;
+    const loaded = player.getVideoLoadedFraction?.();
+    if (loaded === undefined) return Number.NaN;
+    // YouTube answers NaN when the video has run out of what was loaded.
+    const beyond = Number.isFinite(loaded)
+      ? loaded * room.current.duration - player.getCurrentTime()
+      : 0;
+    return beyond - lead.seconds(lead.seekKind(ahead()));
+  }
+  function forgetLag() {
+    correction.forget();
+    silentNudge.forget();
+    catchUp.forget();
+    late = false;
+  }
   const silentNudge = createSilentNudge();
   let nudge: {
     rate: number;
@@ -635,8 +685,7 @@
     followed = room;
     if (changed) forgetLanding();
     if (moved) {
-      correction.forget();
-      silentNudge.forget();
+      forgetLag();
       force = true;
     }
     // Even an in-flight optimistic scrub must stop when the live lease expires
@@ -718,7 +767,7 @@
         message = 'Another playback change arrived. Following the latest room state.';
       } else if (!confirmed) {
         if (nativePending.intent.action === 'seek') localPaused = true;
-        message = 'Shared playback has not caught up. Try Sync now in playback settings.';
+        message = `Shared playback has not caught up. Try Sync now under This device, on the ${room.mode === 'discord' ? 'Concert' : 'Room'} tab.`;
       }
       confirmedSeek = confirmed && nativePending.intent.action === 'seek';
       if (confirmedSeek && !superseded && nativePending.source === source) {
@@ -732,8 +781,7 @@
       nativePending = null;
       if (confirmedSeek) {
         land(null);
-        correction.forget();
-        silentNudge.forget();
+        forgetLag();
         correctedAt = performance.now();
         settleUntil = correctedAt + syncRecoveryMs(syncMode);
         force = false;
@@ -753,13 +801,16 @@
       }
     }
     const audible = playing && !localPaused;
+    if (!audible) {
+      late = false;
+      catchUp.stalled();
+    }
     const playerState = player.getPlayerState();
     // A cued video needs one start command with the current position. Playing
     // and then seeking while YouTube opens the source can stall the start.
     const startFromCue = audible && !lastPlaying && (playerState === 5 || playerState === -1);
     if (loaded !== key || startFromCue) {
-      correction.forget();
-      silentNudge.forget();
+      forgetLag();
       correctedAt = -Infinity;
       const replaced = loadedSource !== source;
       loaded = key;
@@ -835,6 +886,13 @@
       (moved || canCorrectPlayback(player.getPlayerState(), audible, now, settleUntil, force));
     if (correctable && audible) correction.observe(-ahead(), now, syncMode);
     if (!correctable || !audible || room.current.live) correction.reset();
+    if (force) {
+      catchUp.forget();
+      late = false;
+    } else if (correctable && audible && !room.current.live) {
+      late = catchUp.holds(-ahead(), bufferedAhead(), now, syncMode === 'stable' ? 1.5 : 0.35);
+      if (late) correction.reset();
+    }
     // Only an unheard video may change speed. A hidden tab cannot time its end.
     const silent =
       audible &&
@@ -864,6 +922,7 @@
     if (
       !room.current.live &&
       correctable &&
+      !(audible && late) &&
       (audible
         ? correction.shouldCorrect(
             localPosition,
@@ -887,8 +946,10 @@
       if (!audible && player.getPlayerState() !== 2) {
         command('cue', localPosition);
         player.cueVideoById({ videoId: room.current.id, startSeconds: localPosition });
-      } else if (audible) seekInTime();
-      else {
+      } else if (audible) {
+        if (!force) catchUp.jumped(-ahead(), bufferedAhead());
+        seekInTime();
+      } else {
         command('seek', localPosition);
         player.seekTo(localPosition, true);
       }
@@ -998,6 +1059,7 @@
             else if (landing) measureLanding();
             if (event.data === 3 && bufferingAt === null) {
               bufferingAt = performance.now();
+              catchUp.stalled();
               notePlayerEvent('buffer-start');
             } else if (event.data !== 3 && bufferingAt !== null) {
               notePlayerEvent('buffer-end', performance.now() - bufferingAt);
@@ -1050,10 +1112,10 @@
     }
   }
 
-  function adjustOffset(value: string) {
-    browserStorage.set(SYNC_OFFSET_KEY, String(readSyncOffset(value)));
-  }
-  async function reload() {
+  /** What the settings of this device show. */
+  export const device = () => ({ ready, enabled, loading, syncMode, syncOffset });
+  export const resync = () => sync(true);
+  export async function reload() {
     if (!enabled || loading || disposed) return;
     clearStartupTimer();
     endNudge();
@@ -1074,8 +1136,7 @@
     nativePending = null;
     queuedNative = [];
     native.reset('');
-    correction.forget();
-    silentNudge.forget();
+    forgetLag();
     correctedAt = -Infinity;
     settleUntil = 0;
     landing = null;
@@ -1108,9 +1169,10 @@
     }, 250);
     return () => clearInterval(timer);
   });
-  /** Nothing to tell: small screens and a TV then leave the status line out. */
+  /** Nothing to tell: the status line is then only for a screen reader. */
   const well = $derived(
     !failedSource &&
+      !late &&
       (!enabled || Boolean(nativePending) || (ready && !localPaused && (playing || room.playing))),
   );
   onDestroy(() => {
@@ -1137,8 +1199,22 @@
 />
 
 <div class="player-area">
+  {#if room.current && (enabled || !remote)}<Ambience
+      video={room.current}
+      {position}
+      {playing}
+      halo
+    />{/if}
   <div
-    class={['audio-stage', { enabled, fullscreen, 'fullscreen-fallback': fullscreenFallback }]}
+    class={[
+      'audio-stage',
+      {
+        enabled,
+        fullscreen,
+        'fullscreen-fallback': fullscreenFallback,
+        'exit-row': fullscreen && (exitRow || fullscreenFallback),
+      },
+    ]}
     bind:this={stage}
   >
     {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
@@ -1223,7 +1299,9 @@
             : localPaused
               ? 'Paused on this device'
               : playing
-                ? 'Following the shared clock'
+                ? late
+                  ? 'A little behind while the video loads'
+                  : 'Following the shared clock'
                 : room.playing
                   ? 'Waiting for the shared clock'
                   : 'Shared playback is paused'}
@@ -1239,87 +1317,6 @@
   </span>
 </div>
 {@render footer?.()}
-<details class="local-sync">
-  <summary>{settingsLabel}</summary>
-  <div class="settings-content">
-    <div class="device-settings">
-      <section class="setting-card" aria-label="Video and sound">
-        <h3>Video &amp; sound</h3>
-        <p>Use YouTube’s controls for playback, volume, quality, captions and fullscreen.</p>
-        <p class="setting-hint">
-          YouTube manages video quality automatically. Auto can use up to 4K when the recording,
-          device and connection support it. Choose Quality in the video’s settings to change it.
-        </p>
-      </section>
-      <section class="setting-card" aria-label="Device synchronization">
-        <h3>Device synchronization</h3>
-        <p>Local to this device. The shared music and queue stay unchanged.</p>
-        <label>
-          Synchronization mode<select
-            aria-label="Synchronization mode"
-            value={syncMode}
-            onchange={(event) => browserStorage.set(SYNC_MODE_KEY, event.currentTarget.value)}
-          >
-            <option value="stable">Stable connection</option><option value="precise">
-              Precise alignment
-            </option>
-          </select>
-        </label>
-        <p>
-          Stable favors uninterrupted video with fewer small jumps. Precise follows the shared clock
-          more closely and may adjust the video more often.
-        </p>
-        {#if room.mode === 'discord'}<div class="calibration">
-            <label for="local-sync-offset">
-              Video timing adjustment <output>
-                {syncOffset > 0 ? '+' : ''}{syncOffset.toFixed(1)} s
-              </output>
-            </label>
-            <input
-              id="local-sync-offset"
-              aria-label="Video timing adjustment"
-              type="range"
-              min={-MAX_SYNC_OFFSET_SECONDS}
-              max={MAX_SYNC_OFFSET_SECONDS}
-              step="0.1"
-              value={syncOffset}
-              oninput={(event) => adjustOffset(event.currentTarget.value)}
-            />
-            <button class="button secondary" onclick={() => adjustOffset('0')}>
-              Reset video timing
-            </button>
-            <p>If video runs ahead of Discord audio, move left.</p>
-          </div>{/if}
-        <div class="sync-actions">
-          <button class="button secondary" disabled={!ready} onclick={() => sync(true)}>
-            Sync now
-          </button>
-          <button
-            class="button secondary"
-            disabled={!enabled || loading}
-            onclick={() => void reload()}
-          >
-            Reload video
-          </button>
-        </div>
-      </section>
-    </div>
-    {@render settings?.()}
-    <details
-      class="playback-diagnostics"
-      ontoggle={(event) => {
-        diagnostics = event.currentTarget.open ? playerDiagnostics() : null;
-      }}
-    >
-      <summary>Playback diagnostics</summary>
-      <p>Anonymous counters on this device. No song, room or account details are recorded.</p>
-      <button class="button secondary" onclick={() => (diagnostics = playerDiagnostics())}>
-        Refresh diagnostics
-      </button>
-      {#if diagnostics}<pre>{JSON.stringify(diagnostics, null, 2)}</pre>{/if}
-    </details>
-  </div>
-</details>
 
 <style>
   .player-area {
@@ -1363,127 +1360,21 @@
     color: var(--muted);
     font-size: 0.9em;
   }
-  .local-sync {
-    margin-top: 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius, 12px);
-    padding: 16px 20px;
-    background: var(--surface, #14161a);
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-  .local-sync > summary {
-    cursor: pointer;
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 650;
-    padding-block: 4px;
-  }
-  .settings-content {
-    display: grid;
-    gap: 22px;
-    padding-top: 20px;
-  }
-  .device-settings {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-    gap: 16px;
-  }
-  .setting-card {
-    min-width: 0;
-    padding: 20px;
-    background: #15161c;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .setting-card h3 {
+  /* Nothing to tell. A screen reader can still ask. */
+  .player-status.well {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
-    font-size: 15px;
-    color: var(--text);
-  }
-  .setting-card p {
-    margin: 0;
-    line-height: 1.65;
-  }
-  .setting-card .setting-hint {
-    font-size: 12px;
-    color: #a6a8b7;
-  }
-  .setting-card > label {
-    display: grid;
-    gap: 8px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .local-sync select {
-    width: 100%;
-    min-height: 46px;
-    padding: 10px 36px 10px 12px;
-    border: 1px solid #4d5061;
-    border-radius: 9px;
-    background: #0e1016;
-    color: var(--text);
-    font: inherit;
-  }
-  .sync-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: auto;
-  }
-  .sync-actions .button {
-    flex: 1 1 auto;
-  }
-  .calibration {
-    display: grid;
-    gap: 12px;
-  }
-  .calibration label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--text);
-  }
-  .calibration input {
-    width: 100%;
-    accent-color: var(--red);
-  }
-  .calibration output {
-    font-variant-numeric: tabular-nums;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .playback-diagnostics {
-    border-top: 1px solid var(--line);
-    padding-top: 16px;
-  }
-  .playback-diagnostics summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .playback-diagnostics p {
-    margin-block: 12px;
-  }
-  .playback-diagnostics pre {
-    max-width: 100%;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding: 14px;
-    border-radius: 10px;
-    background: #0c0d11;
-    font-size: 12px;
   }
   @media (max-width: 600px) {
     .control-scope {
       width: 100%;
       margin-left: 0;
-    }
-    .setting-card {
-      padding: 16px;
     }
   }
   .player-mount,
@@ -1493,9 +1384,13 @@
   }
   .exit-fullscreen {
     position: absolute;
-    top: 16px;
-    right: 16px;
+    top: calc(8px + env(safe-area-inset-top));
+    right: max(16px, env(safe-area-inset-right));
     z-index: 2;
+  }
+  .audio-stage:not(.exit-row) > .exit-fullscreen {
+    opacity: 0;
+    pointer-events: none;
   }
   .audio-stage:fullscreen,
   .audio-stage.fullscreen {

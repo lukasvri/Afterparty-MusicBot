@@ -2,21 +2,21 @@
   import { onMount } from 'svelte';
   import type { createRoomClient, RoomClientState } from './room-client.ts';
   import type { Room } from '../../../../../lib/types.ts';
-  import { skipVotesNeeded } from '../../../../../services/core/src/protocol.ts';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
+  import SettingGroup from '#lib/ui/SettingGroup.svelte';
+  import SettingToggle from '#lib/ui/SettingToggle.svelte';
   let {
     room,
     view,
     client,
-    invitation = $bindable(),
   }: {
     room: Room;
     view: Pick<RoomClientState, 'busy' | 'connection'>;
     client?: ReturnType<typeof createRoomClient>;
-    /** Kept by the room view, because these settings move when the first song starts. */
-    invitation: { link: string; error: string };
   } = $props();
+  const disabled = $derived(view.busy || view.connection !== 'connected');
   let displayName = $state('');
+  let invitation = $state({ link: '', error: '' });
   onMount(() => {
     displayName = browserStorage.get('afterparty-display-name') ?? '';
   });
@@ -37,208 +37,109 @@
   }
 </script>
 
-<section class="room-settings" aria-labelledby="settings-title">
-  <h2 id="settings-title">Make it your room</h2>
-  <label for="display-name">Your display name</label>
-  <input
-    id="display-name"
-    maxlength="32"
-    bind:value={displayName}
-    oninput={() => browserStorage.set('afterparty-display-name', displayName)}
-    placeholder="Guest"
-  />
-  {#if room.isHost}
-    <label class="checkbox-label">
-      <input
-        type="checkbox"
-        checked={room.radio !== false}
-        disabled={view.busy || view.connection !== 'connected'}
-        onchange={(event) => {
-          void client?.action('radio', { enabled: event.currentTarget.checked });
-        }}
-      /> Keep the music going with radio
-    </label>
-    <p class="permission-note">
-      Radio skips declared AI, vlogs and song recreations. Matching music videos are preferred when
-      available.
-    </p>
-    <label class="checkbox-label">
-      <input
-        type="checkbox"
-        checked={room.approvalRequired === true}
-        disabled={view.busy || view.connection !== 'connected'}
-        onchange={(event) => {
-          void client?.action('approval', {
-            enabled: event.currentTarget.checked,
-          });
-        }}
-      /> Approve guest requests
-    </label>
-    <label class="checkbox-label">
-      <input
-        type="checkbox"
-        checked={room.voteOrder === true}
-        disabled={view.busy || view.connection !== 'connected'}
-        onchange={(event) => {
-          void client?.action('vote-order', {
-            enabled: event.currentTarget.checked,
-          });
-        }}
-      /> Play the songs with most votes first
-    </label>
-    {#if room.isOwner}<label class="checkbox-label">
-        <input
-          type="checkbox"
-          checked={room.isPublic === true}
-          disabled={view.busy || view.connection !== 'connected'}
-          onchange={(event) => {
-            void client?.setVisibility(event.currentTarget.checked);
-          }}
-        /> List this room in Open rooms
-      </label>{/if}
-    <div class="room-actions">
-      <button
-        class="button secondary"
-        disabled={view.busy || !room.queue.length || view.connection !== 'connected'}
-        onclick={() => {
-          if (confirm('Clear the upcoming queue?')) void client?.action('clear');
-        }}
-      >
-        Clear queue
-      </button>
-      <button
-        class="button secondary"
-        disabled={view.busy || view.connection !== 'connected'}
-        onclick={() => {
-          void client?.action('undo');
-        }}
-      >
-        Undo queue change
-      </button>
-    </div>
-    {#if room.requests?.length}<h3>Guest requests</h3>
-      <ul class="search-results">
-        {#each room.requests as video (video.id)}<li>
-            <div class="track-info">
-              <strong>{video.title}</strong><span>
-                {video.requestedBy ?? video.artist}
-              </span>
-            </div>
-            <button
-              class="button secondary"
-              disabled={view.busy || view.connection !== 'connected'}
-              onclick={() => {
-                void client?.action('approve', { videoId: video.id });
-              }}
-            >
-              Approve
-            </button><button
-              class="button secondary"
-              disabled={view.busy || view.connection !== 'connected'}
-              onclick={() => {
-                void client?.action('reject', { videoId: video.id });
-              }}
-            >
-              Reject
-            </button>
-          </li>{/each}
-      </ul>{/if}
-  {:else}
-    <p class="permission-note">
-      The host manages the room. Vote for the next track in the queue or request a skip.
-    </p>
-    <button
-      class="button secondary"
-      disabled={view.busy || !room.current || view.connection !== 'connected'}
-      onclick={() => {
-        void client?.action('skip-vote');
-      }}
-    >
-      Vote to skip ({room.skipVotes ?? 0} of {room.skipVotesNeeded ?? skipVotesNeeded()})
-    </button>
-    {#if room.approvalRequired}<p class="permission-note">
-        Your song requests need host approval.
-      </p>{/if}
-  {/if}
+{#if room.isHost}
+  <SettingGroup title="Music">
+    <SettingToggle
+      label="Keep the music going with radio"
+      hint="Plays similar songs when the queue is empty. Skips declared AI, vlogs and song recreations."
+      checked={room.radio !== false}
+      {disabled}
+      onChange={(enabled) => client?.action('radio', { enabled })}
+    />
+    <SettingToggle
+      label="Play the songs with most votes first"
+      checked={room.voteOrder === true}
+      {disabled}
+      onChange={(enabled) => client?.action('vote-order', { enabled })}
+    />
+    <SettingToggle
+      label="Approve guest requests"
+      hint="Songs from guests wait above the queue until you say yes."
+      checked={room.approvalRequired === true}
+      {disabled}
+      onChange={(enabled) => client?.action('approval', { enabled })}
+    />
+  </SettingGroup>
+{/if}
+<SettingGroup title="People">
+  {#if !room.isHost}<p>
+      The host controls playback. Everyone can add to the queue.{room.approvalRequired
+        ? ' Your song requests need host approval.'
+        : ''}
+    </p>{/if}
+  <label class="field">
+    Your display name<input
+      id="display-name"
+      maxlength="32"
+      bind:value={displayName}
+      oninput={() => browserStorage.set('afterparty-display-name', displayName)}
+      placeholder="Guest"
+    />
+  </label>
   {#if room.isOwner}
-    <h3>Share hosting</h3>
-    <p class="permission-note">
-      One-use invitations grant room controls. An ownership transfer gives the recipient full
-      ownership when accepted.
-    </p>
-    <div class="room-actions">
-      <button
-        class="button secondary"
-        disabled={view.busy || view.connection !== 'connected'}
-        onclick={() => {
-          void invite('cohost');
-        }}
-      >
-        Invite a co-host
-      </button><button
-        class="button secondary"
-        disabled={view.busy || view.connection !== 'connected'}
-        onclick={() => {
-          if (confirm('Create a link that transfers room ownership when accepted?'))
-            void invite('transfer');
-        }}
-      >
-        Transfer ownership
-      </button><button
-        class="button secondary"
-        disabled={view.busy || view.connection !== 'connected'}
-        onclick={() => {
-          if (confirm('Revoke all co-host access and pending invitations?')) {
-            invitation = { link: '', error: '' };
-            void client?.revokeHosts();
-          }
-        }}
-      >
-        Revoke shared access
-      </button>
-    </div>
-    {#if invitation.link}<label for="invitation-link">Private invitation link</label><input
-        id="invitation-link"
-        readonly
-        value={invitation.link}
-        onclick={(event) => event.currentTarget.select()}
-      />
-      <p role="status">
-        {invitation.error || 'Invitation copied. Share privately with the intended person.'}
-      </p>{/if}
+    <SettingToggle
+      label="List this room in Open rooms"
+      hint="Everybody can find it there and join."
+      checked={room.isPublic === true}
+      {disabled}
+      onChange={(isPublic) => client?.setVisibility(isPublic)}
+    />
+    <details>
+      <summary>Share hosting</summary>
+      <p>
+        One-use invitations grant room controls. An ownership transfer gives the recipient full
+        ownership when accepted.
+      </p>
+      <div class="buttons">
+        <button class="button secondary" {disabled} onclick={() => void invite('cohost')}>
+          Invite a co-host
+        </button><button
+          class="button secondary"
+          {disabled}
+          onclick={() => {
+            if (confirm('Create a link that transfers room ownership when accepted?'))
+              void invite('transfer');
+          }}
+        >
+          Transfer ownership
+        </button><button
+          class="button secondary"
+          {disabled}
+          onclick={() => {
+            if (confirm('Revoke all co-host access and pending invitations?')) {
+              invitation = { link: '', error: '' };
+              void client?.revokeHosts();
+            }
+          }}
+        >
+          Revoke shared access
+        </button>
+      </div>
+      {#if invitation.link}<label class="field" for="invitation-link">
+          Private invitation link<input
+            id="invitation-link"
+            readonly
+            value={invitation.link}
+            onclick={(event) => event.currentTarget.select()}
+          />
+        </label>
+        <p role="status">
+          {invitation.error || 'Invitation copied. Share privately with the intended person.'}
+        </p>{/if}
+    </details>
   {/if}
-</section>
+</SettingGroup>
 
 <style>
-  .room-settings {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 22px 0 0;
-    display: grid;
-    gap: 14px;
-    border-top: 1px solid var(--line);
+  /* The whole row can be pressed. */
+  summary {
+    margin: -14px -16px;
+    padding: 14px 16px;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.7;
   }
-  .room-settings > label:not(.checkbox-label) {
-    font-size: 13px;
-    color: var(--muted);
-    margin-bottom: -6px;
-  }
-  .room-settings > input {
-    width: 100%;
-    min-height: 48px;
-    border-radius: 10px;
-    font-size: 16px;
-  }
-  .room-settings h3 {
-    font-size: 15px;
+  details[open] > :global(* + *) {
     margin-top: 12px;
-  }
-  .room-settings .permission-note {
-    font-size: 13px;
-    line-height: 1.65;
-  }
-  .room-settings h2 {
-    font-size: 18px;
   }
 </style>
