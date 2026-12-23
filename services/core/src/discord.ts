@@ -212,7 +212,7 @@ function chooseMusicChannel(
     guild.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ?? channel;
   if (!target?.isTextBased() || !('send' in target)) return;
   bot.musicChannelId = target.id;
-  bot.engine.store.set('music-channel', target.id);
+  bot.engine.store.cache('music-channel', target.id);
 }
 export class DiscordBot {
   metrics: Metrics;

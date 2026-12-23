@@ -231,7 +231,7 @@ export class VoiceQuiz {
       this.track = ready.track;
       this.answers = new Map();
       this.pickChoices(song);
-      this.store.set(RECENT, [label(song), ...this.recent()].slice(0, 200));
+      this.store.cache(RECENT, [label(song), ...this.recent()].slice(0, 200));
       this.phase = 'question';
       this.endsAt = Date.now() + this.timing.answerMs;
       this.startedAt = performance.now();

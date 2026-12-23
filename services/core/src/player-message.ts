@@ -658,7 +658,7 @@ export class PlayerMessage {
                 })
                 .catch(() => {});
             });
-          bot.engine.store.set('player-message', this.message.id);
+          bot.engine.store.cache('player-message', this.message.id);
         };
         if (bringToBottom) return sendAgain(false);
         // At most once a minute, also when Discord refuses the new card.
@@ -690,7 +690,7 @@ export class PlayerMessage {
         }
         if (!this.message) this.message = await channel.send(payload);
         this.lastPayload = fingerprint;
-        bot.engine.store.set('player-message', this.message.id);
+        bot.engine.store.cache('player-message', this.message.id);
       });
     this.tail = job;
     return force ? job : job.catch(() => {});
