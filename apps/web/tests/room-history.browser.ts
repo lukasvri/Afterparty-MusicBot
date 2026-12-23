@@ -194,3 +194,41 @@ test('Back closes the TV view of a concert too', async (t) => {
   assert.equal(await page.locator('.audio-stage iframe[data-marked="yes"]').count(), 1);
   assert.deepEqual(errors, []);
 });
+
+const heading = (page: Page) => page.getByRole('heading', { name: 'Open rooms', exact: true });
+const startPage = (page: Page) => page.getByRole('button', { name: 'Create private room' });
+
+for (const name of ['Music', 'Afterparty home'])
+  test(`${name} leads from Open rooms to the start page, or for Music to the room`, async (t) => {
+    const { page, errors } = await openRoom(t, { width: 1440, height: 900, path: '/' });
+    const link = page.getByRole('link', { name, exact: true });
+    await startPage(page).waitFor();
+    await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+    await heading(page).waitFor();
+    await page.waitForURL((url) => url.searchParams.get('view') === 'rooms');
+    await link.click();
+    await startPage(page).waitFor();
+    await page.waitForURL(`${origin}/`);
+    assert.equal(await heading(page).count(), 0);
+
+    await page.getByLabel('Room code').fill(code);
+    await page.getByRole('button', { name: 'Join room', exact: true }).click();
+    await videoReady(page);
+    await page.waitForURL(`${origin}/?room=${code}`);
+    await mark(page);
+    const calls = await playerCalls(page);
+    await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+    await heading(page).waitFor();
+    await page.waitForURL((url) => url.searchParams.get('view') === 'rooms');
+    await link.click();
+    await heading(page).waitFor({ state: 'detached' });
+    if (name === 'Music') {
+      await page.waitForURL(`${origin}/?room=${code}`);
+      await untouched(page, calls);
+    } else {
+      await startPage(page).waitFor();
+      await page.waitForURL(`${origin}/`);
+      assert.equal(await page.locator('.audio-stage').count(), 0);
+    }
+    assert.deepEqual(errors, []);
+  });
