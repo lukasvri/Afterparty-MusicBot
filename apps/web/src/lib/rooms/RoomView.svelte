@@ -1,0 +1,645 @@
+<script lang="ts">
+  import { onMount, tick as afterRender } from 'svelte';
+  import PageToolbar from '#lib/ui/PageToolbar.svelte';
+  import TheaterToggle from '#lib/ui/TheaterToggle.svelte';
+  import TvModeActions from '#lib/ui/TvModeActions.svelte';
+  import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
+  import Icon from '#lib/ui/Icon.svelte';
+  import LazyScenery from '#lib/ui/LazyScenery.svelte';
+  import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
+  import ReactionBar from '#lib/social/ReactionBar.svelte';
+  import RoomSocial from '#lib/social/RoomSocial.svelte';
+  import RoomAudio from './RoomAudio.svelte';
+  import RoomQueue from './RoomQueue.svelte';
+  import RoomSearch from './RoomSearch.svelte';
+  import RoomSettings from './RoomSettings.svelte';
+  import RoomSharing from './RoomSharing.svelte';
+  import SongProgress from './SongProgress.svelte';
+  import type { createRoomClient, RoomClientState } from './room-client.ts';
+  import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
+  import type { Room } from '../../../../../lib/types.ts';
+  let {
+    room,
+    view,
+    client,
+    panel = $bindable(),
+    theater = $bindable(),
+    tv,
+    docked,
+    importing,
+    onAdd,
+    onToggleTV,
+    onLeave,
+  }: {
+    room: Room;
+    view: RoomClientState;
+    client?: ReturnType<typeof createRoomClient>;
+    panel: 'queue' | 'discover' | 'library';
+    theater: boolean;
+    tv: boolean;
+    /** Open rooms is shown, and the room waits behind it. */
+    docked: boolean;
+    importing: boolean;
+    onAdd: (ids: readonly string[]) => Promise<void>;
+    onToggleTV: () => void;
+    onLeave: () => void;
+  } = $props();
+  const tvLayout = $derived(tv && !docked);
+  let invitationExpanded = $state(false);
+  let invitation = $state({ link: '', error: '' });
+  let player = $state<RoomAudio>();
+  let tick = $state(0);
+  const target = $derived.by(() => {
+    void tick;
+    void view.room;
+    void view.receivedAt;
+    void view.connection;
+    return client?.playback() ?? { position: 0, playing: false, stale: false, startsIn: 0 };
+  });
+  onMount(() => {
+    const timer = setInterval(() => {
+      tick++;
+    }, 250);
+    return () => clearInterval(timer);
+  });
+  async function openMusic(value: 'player' | typeof panel) {
+    if (value !== 'player') panel = value;
+    await afterRender();
+    const destination = document.getElementById(
+      value === 'player' ? 'room-player' : 'room-workspace',
+    );
+    destination?.scrollIntoView({ block: 'start' });
+    if (value === 'discover') document.getElementById('search')?.focus({ preventScroll: true });
+    else if (value === 'player') destination?.focus({ preventScroll: true });
+    else
+      destination
+        ?.querySelector<HTMLElement>(`[data-panel="${value}"]`)
+        ?.focus({ preventScroll: true });
+  }
+</script>
+
+{#snippet roomPageActions()}
+  <div class="room-actions">
+    {#if room.current && !tv && !docked}<TheaterToggle
+        bind:active={theater}
+        controls="room-player"
+      />{/if}
+    <TvModeActions
+      active={tv}
+      onToggle={onToggleTV}
+      onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
+    />
+    <button class="button secondary" onclick={onLeave}>
+      <span>Leave <span class="phone-hidden">room</span></span>
+    </button>{#if !tv}<button
+        class="button primary invite"
+        aria-expanded={invitationExpanded}
+        aria-controls="room-invitation"
+        onclick={() => (invitationExpanded = !invitationExpanded)}
+      >
+        <Icon name="link" /><span>
+          Invite <span class="phone-hidden">friends</span>
+        </span><span class="room-code phone-hidden">
+          {room.code}
+        </span>
+      </button>{/if}
+  </div>
+{/snippet}
+<div class="room-heading">
+  <PageToolbar title={room.name} actions={roomPageActions} compact={tv} />
+</div>
+<div class="room-share">
+  <RoomSharing
+    code={room.code}
+    {tv}
+    bind:expanded={invitationExpanded}
+    showToggle={false}
+    id="room-invitation"
+  />
+  {#if tvLayout && room.queue.length}
+    <section class="tv-next" aria-labelledby="tv-next-title">
+      <h2 id="tv-next-title">Up next</h2>
+      <ol>
+        {#each room.queue.slice(0, 5) as video, index (`${video.entryId ?? video.id}:${index}`)}
+          <li>
+            <TrackThumbnail image={video.image} />
+            <div>
+              <strong>{video.title}</strong><span>{video.artist}</span>
+            </div>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
+  {#if tvLayout}<ReactionBar {room} subscribe={client?.onReaction} tv />{/if}
+</div>
+{#snippet roomControls()}
+  <RoomSettings {room} {view} {client} bind:invitation />
+{/snippet}
+<div class="listening-grid">
+  <section class="now-playing" aria-labelledby="now-title" id="room-player" tabindex="-1">
+    <div class="player-bar section-heading">
+      <h2 id="now-title" class="sr-only">Now playing</h2>
+      <span>
+        <Icon name="music" size={15} />{room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
+          ? "You're the host"
+          : 'Listening together'}
+      </span>
+      <div class="top-status">
+        <span class={['status-dot', { online: view.connection === 'connected' }]}
+        ></span>{view.connection === 'connected'
+          ? 'Connected'
+          : view.connection === 'reconnecting'
+            ? 'Reconnecting…'
+            : view.connection === 'connecting'
+              ? 'Connecting…'
+              : 'Make yourself at home'}
+      </div>
+    </div>
+    {#if room.current}
+      {#snippet transportFooter()}
+        {#if room.current}<div class="playback-footer">
+            <div class="track-meta">
+              <h2>{room.current.title}</h2>
+              <p>{room.current.artist}</p>
+            </div>
+            <div class="playback-progress">
+              <SongProgress song={room.current} position={target.position} />
+            </div>
+            <div class="transport">
+              <button
+                class="button secondary next-track"
+                aria-label="Next track"
+                disabled={!room.isHost || view.busy || view.connection !== 'connected'}
+                onclick={() => {
+                  void client?.control('next');
+                }}
+              >
+                <Icon name="next" /><span>Next track</span>
+              </button>
+            </div>
+            {#if !room.isHost}<p class="permission-note">
+                The host controls playback. Everyone can add to the queue.
+              </p>{/if}
+          </div>
+          {#if !tvLayout}<ReactionBar {room} subscribe={client?.onReaction} />{/if}{/if}
+      {/snippet}
+      <RoomAudio
+        bind:this={player}
+        {room}
+        autoStart
+        settings={roomControls}
+        settingsLabel="Room settings"
+        footer={transportFooter}
+        position={target.position}
+        playing={target.playing}
+        clock={() => client?.playback() ?? target}
+        canControl={room.isHost && view.connection === 'connected'}
+        controlBusy={view.busy}
+        onIntent={async (intent) => {
+          if (
+            !client ||
+            view.room?.code !== intent.code ||
+            view.room.current?.id !== intent.videoId ||
+            view.room.playbackKey !== intent.playbackKey ||
+            !view.room.isHost
+          )
+            return false;
+          return client.controlNative(intent.action, intent.position);
+        }}
+      />
+    {:else}
+      {#snippet firstSongAction()}
+        <button class="button primary" onclick={() => void openMusic('discover')}>
+          <Icon name="search" />Choose a song
+        </button>
+      {/snippet}
+      <div class="empty-stage">
+        <h2 class="sr-only">Every great night starts with one song.</h2>
+        <div class="empty-stage-scene">
+          <LazyScenery composition="room" action={firstSongAction} />
+        </div>
+      </div>
+      <details class="room-settings-empty">
+        <summary>Room settings</summary>{@render roomControls()}
+      </details>
+    {/if}
+    <div class="player-extras">
+      <RoomSocial {room} />
+    </div>
+  </section>
+  <div class="room-side" id="room-workspace">
+    <MusicWorkspace bind:active={panel} searchInputId="search" queueCount={room.queue.length}>
+      {#snippet search()}<RoomSearch {view} {client} />{/snippet}
+      {#snippet upNext(starters)}
+        <RoomQueue
+          {room}
+          {client}
+          {starters}
+          disabled={view.busy || view.connection !== 'connected'}
+        />
+      {/snippet}
+      {#snippet library()}
+        {#await import('#lib/library/MusicLibrary.svelte')}
+          <p class="search-summary" role="status">Opening your library…</p>
+        {:then { default: MusicLibrary }}
+          <MusicLibrary
+            tracks={[...(room.current ? [room.current] : []), ...room.queue]}
+            history={room.history ?? []}
+            capacity={roomQueueCapacity(room.queue.length, room.requests?.length)}
+            pendingIds={room.requests?.map((video) => video.id) ?? []}
+            busy={view.busy || importing || view.connection !== 'connected'}
+            {onAdd}
+          />
+        {:catch}
+          <div class="error-message" role="alert">
+            <p>The library could not load. Check your connection and reload the page.</p>
+            <button class="button secondary" onclick={() => location.reload()}>
+              Reload page
+            </button>
+          </div>
+        {/await}
+      {/snippet}
+    </MusicWorkspace>
+  </div>
+</div>
+{#if !docked && !tv}
+  <nav class="mobile-music-nav" aria-label="Quick music navigation">
+    <button aria-label="Go to player" onclick={() => void openMusic('player')}>
+      <Icon name="play" size={18} />Player
+    </button>
+    <button
+      class={{ chosen: panel === 'discover' }}
+      aria-label="Open search"
+      onclick={() => void openMusic('discover')}
+    >
+      <Icon name="search" size={18} />Search
+    </button>
+    <button
+      class={{ chosen: panel === 'queue' }}
+      aria-label="Open queue"
+      onclick={() => void openMusic('queue')}
+    >
+      <Icon name="music" size={18} />Queue
+    </button>
+    <button
+      class={{ chosen: panel === 'library' }}
+      aria-label="Open library"
+      onclick={() => void openMusic('library')}
+    >
+      <Icon name="headphones" size={18} />Library
+    </button>
+  </nav>
+{/if}
+
+<style>
+  .room-heading {
+    display: block;
+    margin: 0;
+  }
+  .listening-grid {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 520px);
+    gap: 24px;
+  }
+  .empty-stage {
+    --empty-stage-height: clamp(240px, calc(100svh - 300px), 1440px);
+    display: grid;
+    place-items: center;
+    height: var(--empty-stage-height);
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    overflow: hidden;
+  }
+  .empty-stage-scene {
+    width: min(100%, calc(var(--empty-stage-height) * 16 / 9));
+    aspect-ratio: 16 / 9;
+    max-height: 100%;
+  }
+  @media (max-width: 999px) {
+    .empty-stage {
+      height: auto;
+      aspect-ratio: 16 / 9;
+    }
+    .empty-stage-scene {
+      width: 100%;
+    }
+  }
+  .now-playing {
+    min-width: 0;
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: #111113;
+  }
+  .player-bar {
+    min-height: 44px;
+    margin: 0;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .player-bar > span {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .now-playing :global(.audio-stage:not(.fullscreen)) {
+    border: 0;
+    border-radius: 0;
+  }
+  .now-playing :global(.player-status) {
+    margin: 0;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--line);
+    background: #0e0e11;
+  }
+  .now-playing :global(.local-sync) {
+    margin: 0;
+    padding: 18px 20px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+  }
+  .now-playing :global(.audio-message) {
+    margin: 16px;
+  }
+  .playback-footer {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 18px 20px;
+    flex-wrap: wrap;
+  }
+  .playback-footer .track-meta {
+    padding: 0;
+    flex: 1;
+    min-width: 120px;
+  }
+  .playback-footer .track-meta h2 {
+    margin: 0;
+    font-size: 18px;
+    letter-spacing: -0.4px;
+  }
+  .playback-footer .track-meta p {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .playback-progress {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .playback-footer .permission-note {
+    order: 2;
+    width: 100%;
+    margin: 0;
+  }
+  .transport {
+    flex-wrap: wrap;
+  }
+  .next-track {
+    padding: 10px;
+    min-width: 44px;
+  }
+  .next-track span {
+    display: none;
+  }
+  .room-settings-empty {
+    padding: 18px 20px;
+    border-top: 1px solid var(--line);
+  }
+  .room-settings-empty > summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-weight: 650;
+  }
+  .player-extras :global(.room-social) {
+    margin: 0;
+    padding: 14px 20px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    background: transparent;
+  }
+  .player-extras :global(.social-heading) {
+    padding: 0;
+  }
+  .player-extras :global(.social-heading p) {
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .player-extras :global(.social-body) {
+    padding: 18px 0 6px;
+  }
+  .player-extras :global(.social-heading h2) {
+    margin: 0 0 2px;
+    font-size: 14px;
+    letter-spacing: normal;
+  }
+  .player-extras :global(.social-heading .eyebrow) {
+    display: none;
+  }
+  .room-side {
+    min-width: 0;
+    max-height: calc(100dvh - 48px);
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-gutter: stable;
+    position: sticky;
+    top: 24px;
+  }
+  .now-playing:has(:global(.fullscreen-fallback)) {
+    z-index: 1000;
+  }
+  /* A TV shows the music. The settings are one press away, outside TV mode. */
+  :global(.tv-mode) {
+    --tv-control-space: clamp(262px, 13.65vw, 524px);
+  }
+  :global(.tv-mode) :global(.player-status) {
+    background: transparent;
+    padding-inline: 0;
+  }
+  :global(.tv-mode) :global(.local-sync),
+  :global(.tv-mode) :global(.control-scope),
+  :global(.tv-mode) .room-side,
+  :global(.tv-mode) .player-extras,
+  :global(.tv-mode) .room-settings-empty {
+    display: none;
+  }
+  :global(.tv-mode) .now-playing {
+    position: static;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+  }
+  :global(.tv-mode) .playback-footer {
+    padding: 8px 0;
+    /* The progress line must fit in the height the video leaves. */
+    row-gap: 4px;
+  }
+  .mobile-music-nav {
+    display: none;
+  }
+  #room-player,
+  #room-workspace {
+    scroll-margin-top: 16px;
+  }
+  @media (max-width: 900px) {
+    .mobile-music-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--line);
+      background: #111113;
+      padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+    }
+    .mobile-music-nav button {
+      min-height: 56px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      border-radius: 8px;
+    }
+    .mobile-music-nav button.chosen {
+      color: var(--text);
+      background: #222227;
+      box-shadow: inset 0 2px var(--red);
+    }
+    .room-heading .room-actions {
+      gap: 8px;
+    }
+    .room-heading .room-actions .invite {
+      padding-inline: 12px;
+      gap: 8px;
+    }
+    .listening-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .room-side {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+  }
+  :global(.tv-mode) .room-heading {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  :global(.tv-mode) .room-share {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--tv-gap);
+  }
+  /* Takes only the space the video leaves. Songs that do not fit wrap into a
+     hidden second column, so a row is never cut in half. */
+  .tv-next {
+    flex: 1;
+    min-height: 0;
+    contain: size;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tv-next h2 {
+    margin: 0;
+    font-size: var(--tv-body);
+    color: var(--muted);
+  }
+  .tv-next ol {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-flow: column wrap;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tv-next li {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--tv-body);
+  }
+  .tv-next li > div {
+    min-width: 0;
+  }
+  .tv-next strong,
+  .tv-next li > div > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.45;
+  }
+  .tv-next li > div > span {
+    color: var(--muted);
+  }
+  :global(.tv-mode) .listening-grid {
+    grid-column: 1;
+    grid-row: 2;
+    display: block;
+  }
+  :global(.tv-mode) :global(.playback-diagnostics) {
+    display: none;
+  }
+  :global(.tv-mode) .section-heading,
+  :global(.tv-mode) .playback-footer .permission-note {
+    display: none;
+  }
+  :global(.tv-mode) .track-meta p {
+    margin: 0;
+    font-size: var(--tv-body);
+    line-height: 1.45;
+  }
+  :global(.tv-mode) .track-meta {
+    margin: 0;
+    padding: 0;
+  }
+  :global(.tv-mode) .track-meta h2 {
+    font-size: var(--tv-track);
+    margin: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  :global(.tv-mode) :global(.audio-stage:not(.fullscreen)) {
+    width: min(100%, calc((100dvh - var(--tv-control-space)) * 16 / 9));
+    margin-inline: auto;
+  }
+  @media (max-width: 700px) {
+    :global(.tv-mode) .room-share {
+      margin-block: 16px;
+    }
+    .tv-next {
+      display: none;
+    }
+    :global(.tv-mode) .listening-grid {
+      margin-bottom: 20px;
+    }
+    :global(.tv-mode) :global(.audio-stage:not(.fullscreen)) {
+      width: 100%;
+    }
+  }
+</style>
