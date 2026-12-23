@@ -232,3 +232,33 @@ for (const name of ['Music', 'Afterparty home'])
     }
     assert.deepEqual(errors, []);
   });
+
+test('Back closes a video that fills the page where the browser has no full screen', async (t) => {
+  const { page, errors } = await openRoom(t, {
+    width: 390,
+    height: 844,
+    touch: true,
+    before: (page) =>
+      page.addInitScript(() => {
+        for (const name of ['requestFullscreen', 'webkitRequestFullscreen'])
+          Reflect.deleteProperty(Element.prototype, name);
+      }),
+  });
+  await videoReady(page);
+  await mark(page);
+  const calls = await playerCalls(page);
+  await openRoomTab(page);
+  await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get('tv') === '1');
+  await page.getByRole('button', { name: 'Video only', exact: true }).click();
+  await page.locator('.audio-stage.fullscreen-fallback').waitFor();
+  await page.goBack();
+  await page
+    .getByRole('button', { name: 'Exit TV mode', exact: true })
+    .waitFor({ state: 'hidden' });
+  assert.equal(at(page), `/?room=${code}`);
+  await page.locator('.audio-stage.fullscreen-fallback').waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('button', { name: 'Exit fullscreen' }).count(), 0);
+  await untouched(page, calls);
+  assert.deepEqual(errors, []);
+});

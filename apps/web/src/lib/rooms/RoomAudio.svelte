@@ -182,6 +182,11 @@
         void toggleFullscreen();
       }
     };
+    // The browser ends its own full screen on Back, but knows nothing of the one drawn here.
+    const back = () => {
+      if (fullscreenFallback) fullscreen = fullscreenFallback = false;
+    };
+    window.addEventListener('popstate', back);
     document.addEventListener('fullscreenchange', changed);
     document.addEventListener('webkitfullscreenchange', changed);
     window.addEventListener('keydown', keyboard);
@@ -190,6 +195,7 @@
       document.removeEventListener('fullscreenchange', changed);
       document.removeEventListener('webkitfullscreenchange', changed);
       window.removeEventListener('keydown', keyboard);
+      window.removeEventListener('popstate', back);
     };
   });
 
