@@ -530,11 +530,14 @@ export class DiscordBot {
         return value.trim() && value.length <= 100 && words.every((word) => text.includes(word));
       },
       choices = new Map<string, string>();
-    // Leave room for recent songs below a long list of favorites.
-    for (const f of this.engine.store
-      .favorites(author)
-      .filter((f) => matches(f.query, f.name))
-      .slice(0, 10))
+    const favorites = this.engine.store.favorites(author).filter((f) => matches(f.query, f.name)),
+      isMoment = ({ query }: { query: string }) => startTime(query) > 0;
+    // Leave room for recent songs below a long list of favorites. The name of a moment starts
+    // with its time, so by name alone a few long sets would push every song out.
+    for (const f of [
+      ...favorites.filter((f) => !isMoment(f)).slice(0, 10),
+      ...favorites.filter(isMoment).slice(0, 5),
+    ])
       choices.set(f.query, '⭐ ' + f.name);
     const videos = new Set([...choices.keys()].map(youtubeId));
     // A long set that was left goes first, with a link to where it stopped.

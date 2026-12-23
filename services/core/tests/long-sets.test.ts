@@ -139,6 +139,19 @@ test('a disk that takes nothing keeps the saved moment and the bot', async (t) =
     });
 });
 
+test('many saved moments leave room for the ordinary favorites', async (t) => {
+  const f = discordFixture(t);
+  await play(f);
+  for (let n = 1; n <= 12; n++)
+    f.store.favorite(ME, `1:${n + 10}:00 · Big set`, `${link}&t=${4200 + n * 60}s`);
+  f.store.favorite(ME, 'Levels', 'https://www.youtube.com/watch?v=' + song(5).id);
+  const [added] = f.press('krutt:add');
+  const form = (added.reply as { toJSON(): Form }).toJSON();
+  const offered = form.components[1].component.options!.map(({ label }) => label);
+  assert.equal(offered[0], '⭐ Levels');
+  assert.equal(offered.filter((label) => label.includes('Big set')).length, 5);
+});
+
 test('the Jump form offers moments and even times that Discord accepts', () => {
   for (const duration of [15 * 60, 3600, 7200, 8 * 3600, 24 * 3600])
     for (const saved of [0, 3, 40]) {
