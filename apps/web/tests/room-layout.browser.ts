@@ -522,8 +522,8 @@ for (const [width, height, bars] of [
       width,
       height,
       touch: true,
-      before: (page) =>
-        page.addInitScript((bars) => {
+      before: async (page) => {
+        await page.addInitScript((bars) => {
           // The bars of a phone's browser take space that 100vh still counts, while fixed
           // parts end where the bars begin. A transform makes the page do the same here.
           class Visible extends EventTarget {
@@ -542,7 +542,8 @@ for (const [width, height, bars] of [
               overflow: 'hidden',
             }),
           );
-        }, bars),
+        }, bars);
+      },
     });
     await videoReady(page);
     await openRoomTab(page);

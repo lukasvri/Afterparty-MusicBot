@@ -238,11 +238,12 @@ test('Back closes a video that fills the page where the browser has no full scre
     width: 390,
     height: 844,
     touch: true,
-    before: (page) =>
-      page.addInitScript(() => {
+    before: async (page) => {
+      await page.addInitScript(() => {
         for (const name of ['requestFullscreen', 'webkitRequestFullscreen'])
           Reflect.deleteProperty(Element.prototype, name);
-      }),
+      });
+    },
   });
   await videoReady(page);
   await mark(page);
