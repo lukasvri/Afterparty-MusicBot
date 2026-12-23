@@ -453,6 +453,20 @@ for (const [name, size] of [
     assert.deepEqual(errors, []);
   });
 
+for (const height of [844, 700])
+  test(`the first covers are above the player on a phone, at 390x${height}`, async (t) => {
+    const { page, errors } = await open(t, `/?room=${code}`, { ...phone, height });
+    await openSets(page);
+    await cards(page).first().waitFor();
+    await page.waitForTimeout(300);
+    const cover = (await cards(page).first().locator('.cover').boundingBox())!;
+    const player = (await page.locator('.now-playing').boundingBox())!;
+    assert(cover.y >= 0 && cover.y + cover.height <= player.y, JSON.stringify({ cover, player }));
+    const search = page.getByLabel('Find an artist, festival, stage or year');
+    assert(await inView(search), 'the search is there too');
+    assert.deepEqual(errors, []);
+  });
+
 test('a guest hears that the host has to approve a set first', async (t) => {
   const { page, state, writes, errors } = await open(t, `/?room=${code}`);
   state.requests = [];
@@ -500,6 +514,33 @@ test('the title of the page names what it shows', async (t) => {
   await title('EDC Las Vegas · Festival sets');
   await page.getByRole('button', { name: 'All festivals', exact: true }).click();
   await title('Festival sets');
+  assert.deepEqual(errors, []);
+});
+
+test('Back from another page shows the festival that was chosen', async (t) => {
+  const { page, errors } = await open(t, '/?view=sets');
+  await page.getByRole('button', { name: 'EDC Las Vegas', exact: true }).click();
+  const heading = page.getByRole('heading', { level: 2, name: 'EDC Las Vegas', exact: true });
+  await page.waitForURL((url) => url.searchParams.get('festival') === 'edc-las-vegas');
+  const address = page.url();
+  for (const [name, path] of [
+    ['Games', '/games'],
+    ['Concerts', '/discord'],
+  ] as const) {
+    await page.getByRole('link', { name, exact: true }).click();
+    await page.waitForURL((url) => url.pathname === path);
+    await heading.waitFor({ state: 'detached' });
+    await page.goBack();
+    await page.waitForURL(address);
+    await heading.waitFor();
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'EDC Las Vegas', exact: true })
+        .getAttribute('aria-pressed'),
+      'true',
+    );
+    assert.equal(await page.getByRole('button', { name: 'Create private room' }).count(), 0);
+  }
   assert.deepEqual(errors, []);
 });
 

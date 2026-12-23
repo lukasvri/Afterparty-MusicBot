@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
@@ -172,6 +172,11 @@
   function leaveFrom(from: string) {
     leftAt.set(address(), { limit, from });
   }
+  // The player takes the lower half of a phone, so the list starts where there is something to hear.
+  onMount(() => {
+    if (room && !choice.set && matchMedia('(max-width: 700px) and (min-height: 501px)').matches)
+      search?.form?.scrollIntoView({ block: 'start' });
+  });
   async function comeBack() {
     const left = leftAt.get(address());
     limit = left?.limit ?? CHUNK;
@@ -684,6 +689,7 @@
   }
   .search {
     position: relative;
+    scroll-margin-top: 12px;
   }
   .search > :global(svg) {
     position: absolute;
