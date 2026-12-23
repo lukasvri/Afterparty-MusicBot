@@ -640,11 +640,12 @@ test('default catalog leaves media unavailable and rejected traffic spends neith
     assert.equal((await f.call({ ...context, ...mutation(current, 'end') })).status, 200);
     // The one missing-endpoint request above spent one public socket request.
     for (let n = 0; n < 599; n++) {
-      const response = await fetch(f.base + '/health', { signal: AbortSignal.timeout(5000) });
+      const response = await fetch(f.base + '/v1/state', { signal: AbortSignal.timeout(5000) });
       assert.equal(response.status, 200, `reserved public request ${n + 1}`);
       await response.arrayBuffer();
     }
-    assert.equal((await fetch(f.base + '/health')).status, 429);
+    assert.equal((await fetch(f.base + '/v1/state')).status, 429);
+    assert.equal((await fetch(f.base + '/health')).status, 200, 'the health check has its own');
     assert.deepEqual(f.state(), before);
   } finally {
     await f.close();

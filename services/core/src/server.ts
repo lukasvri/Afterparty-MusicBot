@@ -24,6 +24,12 @@ import {
   roomStartLead,
 } from './protocol.ts';
 const LOST_STREAM_MS = 15000;
+/** Requests a minute. The website speaks for every visitor, so its signed calls need more. */
+const SIGNED_REQUESTS = 6000,
+  UNSIGNED_REQUESTS = 600;
+/** Live connections in all, and how many of them may come without the website's signature. */
+const STREAMS = 128,
+  UNSIGNED_STREAMS = 64;
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(
     createHash('sha256').update(a).digest(),
@@ -125,6 +131,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
   const socialUnauthorized = new Map<string, { until: number; count: number }>();
   const eventClients = new Set<ServerResponse>();
   const eventGuilds = new Map<ServerResponse, string>();
+  const unsignedStreams = new Set<ServerResponse>();
   const limit = (key: string, max: number, window = 60000) => {
     const now = Date.now();
     if (rate.size > 2000) for (const [k, v] of rate) if (v.until < now) rate.delete(k);
@@ -135,9 +142,28 @@ export async function createServers(engine: Engine, commands: Commands, options:
     }
     if (++v.count > max) throw new UserError('Too many requests. Try again later.', 429);
   };
+  const signed = (request: IncomingMessage) =>
+    equalSecret(String(request.headers.authorization ?? '').replace(/^Bearer /, ''), options.key);
   const authenticate = (request: IncomingMessage) => {
-    const token = String(request.headers.authorization ?? '').replace(/^Bearer /, '');
-    if (!equalSecret(token, options.key)) throw new UserError('Access denied.', 403);
+    if (!signed(request)) throw new UserError('Access denied.', 403);
+  };
+  /**
+   * Everybody behind the proxy shares one address, and its forwarding headers prove nothing.
+   * So each kind of caller has an own allowance, and none can use up that of another.
+   */
+  const charge = (request: IncomingMessage, path: string) => {
+    const live = path === '/events' || path === '/v1/clock';
+    if (signed(request)) {
+      limit(live ? 'signed-live' : 'signed', SIGNED_REQUESTS);
+      return;
+    }
+    const group =
+      path === '/health'
+        ? 'health:'
+        : live && request.headers.origin === options.origin
+          ? 'live:'
+          : 'public:';
+    limit(group + request.socket.remoteAddress, UNSIGNED_REQUESTS);
   };
   const select = (id?: unknown) =>
     options.guilds
@@ -271,7 +297,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
           throw error;
         }
       }
-      if (url.pathname !== '/v1/social') limit('public:' + request.socket.remoteAddress, 600);
+      // Social and tickets are counted once it is known who sent them.
+      if (!['/v1/social', '/v1/ticket'].includes(url.pathname)) charge(request, url.pathname);
       if (request.method === 'GET' && ['/events', '/v1/clock'].includes(url.pathname)) {
         if (request.headers.origin !== options.origin) throw new UserError('Access denied.', 403);
         response.setHeader('Access-Control-Allow-Origin', options.origin);
@@ -280,7 +307,11 @@ export async function createServers(engine: Engine, commands: Commands, options:
           json(response, 200, { serverTime: Date.now() });
           return;
         }
-        if (eventClients.size + roomClients.size + socialClients.size >= 128)
+        const unsigned = !signed(request);
+        if (
+          eventClients.size + roomClients.size + socialClients.size >= STREAMS ||
+          (unsigned && unsignedStreams.size >= UNSIGNED_STREAMS)
+        )
           throw new UserError('Too many connections.', 503);
         const code = url.searchParams.get('room');
         const target = code ? null : select(url.searchParams.get('guildId'));
@@ -295,6 +326,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           'X-Content-Type-Options': 'nosniff',
         });
         response.flushHeaders();
+        if (unsigned) unsignedStreams.add(response);
         if (code) {
           roomClients.set(response, code);
           roomLeads.set(response, readRoomLead(url.searchParams.get('lead')));
@@ -304,6 +336,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
         }
         response.write('data: ' + JSON.stringify(initial) + '\n\n');
         response.once('close', () => {
+          unsignedStreams.delete(response);
           eventClients.delete(response);
           eventGuilds.delete(response);
           if (code) {
@@ -317,7 +350,10 @@ export async function createServers(engine: Engine, commands: Commands, options:
         return;
       }
       if (url.pathname === '/v1/ticket') {
-        if (request.headers.origin !== options.origin) throw new UserError('Access denied.', 403);
+        if (request.headers.origin !== options.origin) {
+          charge(request, url.pathname);
+          throw new UserError('Access denied.', 403);
+        }
         response.setHeader('Access-Control-Allow-Origin', options.origin);
         response.setHeader('Vary', 'Origin');
         if (request.method === 'OPTIONS') {
@@ -327,8 +363,15 @@ export async function createServers(engine: Engine, commands: Commands, options:
           response.end();
           return;
         }
-        if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
-        const input = verifyTicket((await body(request)).ticket, options.key);
+        let input: ReturnType<typeof verifyTicket>;
+        try {
+          if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
+          input = verifyTicket((await body(request)).ticket, options.key);
+        } catch (error) {
+          charge(request, url.pathname);
+          throw error;
+        }
+        limit('ticket:' + request.socket.remoteAddress, UNSIGNED_REQUESTS);
         const target = select(input.guildId);
         const id = String(input.id);
         execute(id, { ...input, bridge: true }, input.scope === 'public' ? 'public' : 'admin');
@@ -597,12 +640,12 @@ export async function createServers(engine: Engine, commands: Commands, options:
           throw error;
         }
         limit('social-global', 300);
-        limit('public:' + request.socket.remoteAddress, 600);
+        charge(request, url.pathname);
         const result = { ...social.apply(input, playback, host), canManage: host };
         if (input.action === 'stream') {
           if (
             socialClients.size >= 64 ||
-            socialClients.size + eventClients.size + roomClients.size >= 128
+            socialClients.size + eventClients.size + roomClients.size >= STREAMS
           )
             throw new UserError('Social connections are busy.', 503);
           response.writeHead(200, {
