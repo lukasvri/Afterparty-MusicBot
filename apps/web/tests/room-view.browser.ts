@@ -486,25 +486,38 @@ test('the buttons and the pointer leave a full TV picture until they are needed'
   assert.deepEqual(errors, []);
 });
 
-test('text beside the player stays readable on the light of a white cover', async (t) => {
-  const { page, answer } = await open(t, 1440);
-  answer();
-  await page.locator('.ambience canvas').first().waitFor({ state: 'attached' });
-  await page.waitForTimeout(1500);
-  // A spot between the heading and the buttons shows only the page and its light.
-  const shot = await page.screenshot({ clip: { x: 560, y: 120, width: 60, height: 40 } });
-  const light = await page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const context = new OffscreenCanvas(60, 40).getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    return Math.max(...context.getImageData(0, 0, 60, 40).data.filter((_, i) => i % 4 !== 3));
-  }, shot.toString('base64'));
-  assert(light > 20, `the cover lights the page (${light})`);
-  // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
-  assert(light <= 70, `the page stays dark enough (${light})`);
-});
+for (const [width, height] of [
+  [1440, 900],
+  [1920, 1080],
+  [2560, 1440],
+])
+  test(`text beside the player stays readable on the light of a white cover at ${width}px`, async (t) => {
+    const { page, answer } = await open(t, width);
+    await page.setViewportSize({ width, height });
+    answer();
+    await page.locator('.ambience canvas').first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(1500);
+    const lightest = async (clip: { x: number; y: number; width: number; height: number }) => {
+      const shot = await page.screenshot({ clip });
+      return page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+        return Math.max(...pixels.filter((_, i) => i % 4 !== 3));
+      }, shot.toString('base64'));
+    };
+    // Beside the end of the status line, just above the video: only the page and its light.
+    const note = (await page.locator('.page-note').boundingBox())!;
+    const text = (await page.locator('.page-note > span').last().boundingBox())!;
+    const clip = { x: text.x + text.width + 12, y: note.y, width: 60, height: note.height };
+    const light = await lightest(clip);
+    assert(light > 20, `the cover lights the page (${light})`);
+    // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
+    assert(light <= 70, `the page stays dark enough (${light})`);
+  });
 
 for (const width of [1440, 390])
   test(`a festival set on the front page opens a room and plays at ${width}px`, async (t) => {

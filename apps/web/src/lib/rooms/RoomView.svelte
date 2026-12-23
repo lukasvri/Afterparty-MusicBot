@@ -787,7 +787,23 @@
     }
     .regular:not(.remote) .playback-footer {
       top: calc(var(--view-top, 0px) + var(--stage-height));
+      max-height: calc(var(--view-height, 100vh) - var(--stage-height));
+      overflow: auto;
       border: 0;
+    }
+    /* There is no height for one more row: the open reactions take the line of the song. */
+    .regular:not(.remote) .playback-footer:has(:global(.reaction-bar.open)) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      & > :global(:is(.progress, .track-meta, .transport)) {
+        display: none;
+      }
+      & :global(.buttons) {
+        grid-area: 1 / 1;
+        gap: 0;
+      }
+      & :global(.toggle) {
+        grid-area: 1 / 2;
+      }
     }
     .regular .invite-panel {
       left: calc(var(--stage-left, 0px) + var(--stage-width, 0px));

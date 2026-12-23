@@ -131,8 +131,10 @@
 </SettingGroup>
 
 <style>
+  /* The whole row can be pressed. */
   summary {
-    min-height: 24px;
+    margin: -14px -16px;
+    padding: 14px 16px;
     font-size: 14px;
     font-weight: 600;
     line-height: 1.7;

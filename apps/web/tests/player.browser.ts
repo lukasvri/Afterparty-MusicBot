@@ -1168,6 +1168,7 @@ for (const width of [3840, 2560, 1920, 390]) {
       assert.equal(await page.getByRole('button', { name: 'Next track' }).isDisabled(), true);
       assert.equal(await page.getByRole('button', { name: 'Pause playback' }).count(), 0);
       assert.equal(await page.getByRole('slider', { name: 'Playback position' }).count(), 0);
+      await openRoomTab(page);
       await page
         .getByText('The host controls playback. Everyone can add to the queue.', { exact: true })
         .waitFor();
@@ -2321,7 +2322,9 @@ test('a heavy picture that falls behind loads first and then jumps once', async 
     await page.evaluate(() =>
       (window as unknown as { __slip: (seconds: number) => void }).__slip(-4),
     );
-    await page.getByText('A little behind while the video loads', { exact: true }).waitFor();
+    const behind = page.getByText('A little behind while the video loads', { exact: true });
+    await behind.waitFor();
+    assert((await behind.boundingBox())!.width > 100, 'everybody can read why, not only hear it');
     // YouTube answers NaN once nothing is loaded, which is no leave to jump.
     await load(0);
     await page.waitForTimeout(2500);
@@ -2419,14 +2422,15 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
         await exit.evaluate((node) => node === document.activeElement),
         'background controls cannot take keyboard focus',
       );
-      assert.equal(
-        await page.getByRole('textbox', { name: 'Search songs or artists' }).inputValue(),
-        'night',
-      );
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (width === 1920)
         await page.screenshot({ path: '/tmp/afterparty-ui-theater-1920.png', fullPage: true });
       await page.getByRole('button', { name: 'Exit theater mode', exact: true }).click();
+      await page.getByRole('button', { name: 'Search', exact: true }).click();
+      assert.equal(
+        await page.getByRole('textbox', { name: 'Search songs or artists' }).inputValue(),
+        'night',
+      );
     }
     assert.equal(
       await page.evaluate(
@@ -2438,6 +2442,7 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       1,
     );
     assert.deepEqual(f.writes, [], 'layout changes cannot issue playback commands');
+    await openRoomTab(page);
     await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
     assert.equal(await page.evaluate(() => localStorage.getItem('afterparty-theater')), 'on');
     await page.reload();

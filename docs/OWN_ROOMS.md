@@ -59,8 +59,8 @@ space beside it. YouTube allows nothing in front of its player, so they are neve
 
 The page takes its colours from the video. A page cannot read the picture or the sound of a YouTube
 player, so the light comes from the cover and the three stills YouTube publishes of every video. It moves
-between them with the song. Live streams and other sources use the cover only. The light stands still when
-animations are off.
+between them with the song. Live streams and other sources use the cover only. When animations
+are off it does not drift, and only follows the song in small steps.
 
 ## Start video and sound
 

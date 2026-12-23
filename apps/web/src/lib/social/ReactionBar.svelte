@@ -135,8 +135,13 @@
       grid-column: 1 / -1;
       max-width: none;
     }
+    /* It stays for a screen reader, which reads only what changes in a place it knows. */
     p.empty {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
   }
   @media (prefers-reduced-motion: reduce) {

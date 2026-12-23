@@ -639,8 +639,9 @@
     .page-note .status-dot {
       margin-right: 9px;
     }
+    /* The note ends where the light around the video begins, see `Ambience.svelte`. */
     .page-toolbar.noted:not(.compact) {
-      margin-bottom: 20px;
+      margin-bottom: clamp(20px, 2.2vw, 60px);
     }
     @media (min-width: 901px) {
       .page-toolbar.noted {

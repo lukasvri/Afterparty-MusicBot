@@ -767,7 +767,7 @@
         message = 'Another playback change arrived. Following the latest room state.';
       } else if (!confirmed) {
         if (nativePending.intent.action === 'seek') localPaused = true;
-        message = 'Shared playback has not caught up. Try Sync now in playback settings.';
+        message = `Shared playback has not caught up. Try Sync now under This device, on the ${room.mode === 'discord' ? 'Concert' : 'Room'} tab.`;
       }
       confirmedSeek = confirmed && nativePending.intent.action === 'seek';
       if (confirmedSeek && !superseded && nativePending.source === source) {
@@ -1169,9 +1169,10 @@
     }, 250);
     return () => clearInterval(timer);
   });
-  /** Nothing to tell: small screens and a TV then leave the status line out. */
+  /** Nothing to tell: the status line is then only for a screen reader. */
   const well = $derived(
     !failedSource &&
+      !late &&
       (!enabled || Boolean(nativePending) || (ready && !localPaused && (playing || room.playing))),
   );
   onDestroy(() => {

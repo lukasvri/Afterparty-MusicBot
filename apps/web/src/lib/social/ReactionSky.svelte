@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { createReactionWindow } from '../../../../../lib/social-reactions.ts';
+  import { motionStopped } from '#lib/ui/motion.ts';
   import type { LiveReaction } from '../../../../../services/core/src/social-protocol.ts';
   /**
    * Everybody's reactions, rising around the video. YouTube allows nothing in front of its
@@ -48,8 +49,13 @@
       [0, box.left],
       [box.right, panel?.left ?? innerWidth],
     ].filter(([start, end]) => end! - start! >= size * 0.8) as [number, number][];
-    const from = Math.max(box.bottom + size, Math.min(innerHeight - size, box.bottom + 5 * size));
-    const side = lane < 3 ? sides[lane % Math.max(1, sides.length)] : undefined;
+    // Without movement a reaction stands where it can be seen, and beside the video if it fits.
+    const stopped = motionStopped();
+    const side = lane < 3 || stopped ? sides[lane % Math.max(1, sides.length)] : undefined;
+    const from =
+      side && stopped
+        ? box.bottom - 2 * size
+        : Math.max(box.bottom + size, Math.min(innerHeight - size, box.bottom + 5 * size));
     const [start, end] = side ?? [Math.max(0, box.left), Math.min(innerWidth, box.right)];
     return {
       left: start + 2 + across * Math.max(0, end - start - size - 4),
@@ -180,14 +186,5 @@
     20% {
       opacity: 1;
     }
-  }
-  /* Animations are off for the whole page then. The reaction stands still for a moment. */
-  @media (prefers-reduced-motion: reduce) {
-    span {
-      transform: translateY(calc(var(--hide) * 0.4));
-    }
-  }
-  :global(html[data-motion='off']) span {
-    transform: translateY(calc(var(--hide) * 0.4));
   }
 </style>

@@ -88,5 +88,8 @@
       width: 24px;
       height: 24px;
     }
+    input[type='checkbox'][type='checkbox']::before {
+      display: none;
+    }
   }
 </style>

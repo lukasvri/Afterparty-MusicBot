@@ -164,7 +164,11 @@
   });
   async function join(code: string) {
     setRemote(false);
-    if (await client?.join(code)) rememberRoom();
+    const before = room?.code;
+    if (!(await client?.join(code))) return;
+    // Another room opens on its music, not on its settings.
+    if (panel === 'room' && room?.code !== before) panel = 'queue';
+    rememberRoom();
   }
   async function create() {
     setRemote(false);

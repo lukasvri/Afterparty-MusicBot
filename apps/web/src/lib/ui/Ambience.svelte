@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import type { Video } from '../../../../../lib/types.ts';
   import { coverSource } from './TrackThumbnail.svelte';
+  import { motionStopped } from './motion.ts';
   import { betweenStills, videoStills } from './video-stills.ts';
   /**
    * The colours of the video, from its own pictures: spread behind the whole page, or as light
@@ -44,15 +45,12 @@
       current = false;
     };
   });
-  const still = () =>
-    matchMedia('(prefers-reduced-motion: reduce)').matches ||
-    document.documentElement.dataset.motion === 'off';
   let steps: HTMLCanvasElement[] = [];
   function draw(strength: number) {
     const target = canvas.getContext('2d');
     if (!target) return;
     const { from, mix } = betweenStills(share, pictures.length);
-    const base = pictures[from] ?? pictures[0];
+    const base = pictures[from] ?? pictures[0] ?? pictures.find(Boolean);
     if (!base) {
       if (pictures.length || !sources) target.clearRect(0, 0, canvas.width, canvas.height);
       return;
@@ -66,7 +64,7 @@
     const first = small.getContext('2d'),
       second = middle.getContext('2d');
     if (!first || !second) return;
-    const now = still() ? 0 : performance.now() / 1000;
+    const now = motionStopped() ? 0 : performance.now() / 1000;
     const paint = (picture: HTMLImageElement, alpha: number, turn: number) => {
       const { naturalWidth: width, naturalHeight: height } = picture;
       // The middle 16:9 of the picture, a little closer, so there is something to drift over.
@@ -87,6 +85,11 @@
     target.globalAlpha = strength;
     target.drawImage(middle, 0, 0, canvas.width, canvas.height);
   }
+  /** A phone has no light around its video, and a video in the whole window covers both. */
+  const seen = () =>
+    canvas.getClientRects().length > 0 &&
+    !document.fullscreenElement?.matches('.audio-stage') &&
+    !document.querySelector('.theater-mode, .audio-stage.fullscreen');
   let drawn = false;
   // Without movement only a new picture or a new part of the song is drawn.
   const part = $derived(Math.round(share * 100));
@@ -94,7 +97,7 @@
     void pictures;
     void part;
     untrack(() => {
-      if (playing && drawn && !still()) return;
+      if (playing && drawn && !motionStopped()) return;
       draw(1);
       drawn = pictures.some(Boolean);
     });
@@ -102,7 +105,7 @@
   $effect(() => {
     if (!playing) return;
     const timer = setInterval(() => {
-      if (!document.hidden && !still()) draw(0.12);
+      if (!document.hidden && !motionStopped() && seen()) draw(0.12);
     }, 90);
     return () => clearInterval(timer);
   });
