@@ -97,7 +97,7 @@ test('the gain aims for -14 LUFS, within its limits and with room for the peaks'
   assert.equal(evenGain({ lufs: -30, peak: -20 }), 4);
   assert.equal(
     evenGain({ lufs: -17, peak: -5 }),
-    1,
+    2,
     'raised only as far as an unheard peak allows',
   );
   assert.equal(evenGain({ lufs: -20, peak: -2 }), 0);

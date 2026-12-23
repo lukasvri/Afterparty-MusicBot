@@ -10,7 +10,7 @@ const GAIN_MIN = -14,
   GAIN_MAX = 4;
 const PEAK_LIMIT_DB = -1;
 /** The windows do not hear every peak, so a song is only raised with this much more room. */
-const UNHEARD_PEAK_DB = 3;
+const UNHEARD_PEAK_DB = 2;
 /** For a song that nobody has measured, until its own scan is done. */
 const TYPICAL_GAIN = -4;
 const GLIDE_DB_PER_FRAME = 1.5 / 50;
