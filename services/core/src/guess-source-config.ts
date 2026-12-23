@@ -7,7 +7,7 @@ export type GuessSourceSelection = {
   pack?: string;
   alphaDefault: boolean;
 };
-const packageVersion: string = (() => {
+export const packageVersion: string = (() => {
   try {
     const value: unknown = JSON.parse(
       readFileSync(new URL('../package.json', import.meta.url), 'utf8'),

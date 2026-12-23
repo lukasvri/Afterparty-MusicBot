@@ -33,16 +33,16 @@
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 12px;
+    gap: calc(2 * var(--u, 6px));
     width: 100%;
     color: var(--muted);
-    font-size: var(--tv-body, 12px);
+    font-size: var(--tv-small, 12px);
     font-variant-numeric: tabular-nums;
   }
   .track {
-    height: 4px;
+    height: calc(0.7 * var(--u, 5.72px));
     overflow: hidden;
-    border-radius: 2px;
+    border-radius: 99px;
     background: var(--surface-hover);
   }
   .track > span {
@@ -55,7 +55,7 @@
   .live {
     margin: 0;
     color: var(--muted);
-    font-size: var(--tv-body, 12px);
+    font-size: var(--tv-small, 12px);
     font-weight: 700;
     letter-spacing: 1px;
   }

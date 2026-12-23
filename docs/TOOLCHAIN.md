@@ -47,6 +47,25 @@ The native website is the sole source implementation. Installed revisions and ru
 | Drizzle ORM | Retain typed schema/data access where already suitable. Test migrations against synthetic data only. | Already present |
 | Node.js runtime | **Node 26.13.0 Lithium** entered LTS on 28 October 2026; **Node 24** remains the recorded fallback baseline. | Website CI uses Node 26. The Core source candidate pins immutable Node 26.15.1. Installed-host runtime acceptance remains separate and open in #117. |
 
+### Browsers
+
+Televisions keep the browser engine they were sold with, so the website has a floor:
+
+| Browser | Support |
+| --- | --- |
+| Chromium 108 and newer (2024 televisions) | Every page opens and works as designed. |
+| Chromium 94 to 107 (2023 televisions) | Best effort: pages open, and small details may be missing. |
+| Safari 15.4 and newer, Firefox 100 and newer | The build writes nothing they cannot read. Safari 15 and 16 were not tried on a device. |
+
+The build lowers syntax and CSS to that floor (`OLDEST` in `apps/web/vite.config.ts`), but never
+adds missing methods. `lib/abort-signals.ts` replaces the `AbortSignal` methods that old engines
+lack, an ESLint rule stops direct use, and `apps/web/tests/old-browsers.test.ts` checks everything
+the browser loads, Svelte files and shared Core files included.
+
+This says that a page opens. It does not say that YouTube's own player works on such a television,
+which only a real set can show. To try a real old engine, unpack an old Playwright Chromium (build
+1033 is Chromium 108.0.5359) and run any browser test with `CHROMIUM_PATH` set to it.
+
 Practical standards:
 
 1. Fetch latest `main`, preserve existing work and follow `AGENTS.md`.

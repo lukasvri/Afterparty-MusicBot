@@ -10,6 +10,8 @@ export type Settings = {
   turnDownVolumeWhenPeopleSpeak: boolean;
   turnDownVolumeWhenPeopleSpeakTarget: number;
   crossfade: number;
+  evenLoudness: boolean;
+  voiceStatus: boolean;
   radio: boolean;
   audioBitrateKbps: number;
 };
@@ -25,6 +27,8 @@ export const defaultSettings: Settings = {
   turnDownVolumeWhenPeopleSpeak: false,
   turnDownVolumeWhenPeopleSpeakTarget: 30,
   crossfade: 6,
+  evenLoudness: true,
+  voiceStatus: true,
   radio: true,
   audioBitrateKbps: 192,
 };
@@ -96,6 +100,12 @@ export const settingGroups: readonly SettingGroup[] = [
         '0–12 seconds between tracks. Set 0 to turn crossfade off.',
       ),
       {
+        key: 'evenLoudness',
+        label: 'Play all songs equally loud',
+        toggle: true,
+        help: 'Each song gets one fixed volume, so its quiet and loud parts stay as they are. Applies from the next song.',
+      },
+      {
         key: 'radio',
         label: 'Radio when the queue is empty',
         toggle: true,
@@ -117,6 +127,12 @@ export const settingGroups: readonly SettingGroup[] = [
         label: 'Leave when no listeners remain',
         toggle: true,
         help: 'Pause when everyone else leaves the voice channel, and disconnect after one minute.',
+      },
+      {
+        key: 'voiceStatus',
+        label: 'Show the song under the voice channel',
+        toggle: true,
+        help: 'Everyone who can see the channel sees it. The bot needs the Set Voice Channel Status permission, and leaves a status that somebody else wrote.',
       },
       {
         key: 'turnDownVolumeWhenPeopleSpeak',

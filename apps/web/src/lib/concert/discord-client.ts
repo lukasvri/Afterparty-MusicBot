@@ -1,3 +1,4 @@
+import { anySignal, throwIfAborted, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import type { DiscordState, MusicSearchResponse, Room, Video } from '../../../../../lib/types.ts';
@@ -102,16 +103,12 @@ export function createDiscordClient(options: Options = {}) {
     return { 'Content-Type': 'application/json', 'X-Afterparty-Visitor': visitor };
   };
   const signal = (target: Session, extra?: AbortSignal, timeout = 12000) =>
-    AbortSignal.any([
-      target.controller.signal,
-      ...(extra ? [extra] : []),
-      AbortSignal.timeout(timeout),
-    ]);
+    anySignal([target.controller.signal, ...(extra ? [extra] : []), timeoutSignal(timeout)]);
   const delay =
     options.delay ??
     ((abort: AbortSignal) =>
       new Promise<void>((resolve, reject) => {
-        abort.throwIfAborted();
+        throwIfAborted(abort);
         const cancelled = () => {
           clearTimeout(timer);
           reject(abort.reason);
@@ -147,7 +144,7 @@ export function createDiscordClient(options: Options = {}) {
         signal: signal(target, abort),
       },
     );
-    abort.throwIfAborted();
+    throwIfAborted(abort);
     if (
       !current(target) ||
       !result.state ||
@@ -172,12 +169,12 @@ export function createDiscordClient(options: Options = {}) {
   ) => {
     let status = initial;
     while (current(target)) {
-      abort.throwIfAborted();
+      throwIfAborted(abort);
       if (status === 'done') return;
       if (!['pending', 'processing'].includes(status))
         throw Error('Core did not confirm the command. Check the queue before retrying.');
       await delay(abort);
-      abort.throwIfAborted();
+      throwIfAborted(abort);
       const path = admin
         ? `/api/admin/control?guildId=${target.guildId}`
         : `/api/discord?${new URLSearchParams({ guildId: target.guildId!, command: id })}`;
@@ -187,7 +184,7 @@ export function createDiscordClient(options: Options = {}) {
         command?: { id: string; status: string } | null;
         commands?: Array<{ id: string; status: string }>;
       }>(path, { headers: headers(), cache: 'no-store', signal: signal(target, abort) });
-      abort.throwIfAborted();
+      throwIfAborted(abort);
       if (!current(target)) break;
       if (
         (result.guildId && result.guildId !== target.guildId) ||
@@ -454,21 +451,21 @@ export function createDiscordClient(options: Options = {}) {
       ++target.serial;
       const operation = new AbortController();
       additions = operation;
-      const lifetime = AbortSignal.any([
+      const lifetime = anySignal([
         target.controller.signal,
         operation.signal,
-        AbortSignal.timeout(300000),
+        timeoutSignal(300000),
       ]);
       let added = 0;
       publish({ busy: true, adding: true, error: '', notice: '' });
       try {
         for (const videoId of ids) {
-          lifetime.throwIfAborted();
+          throwIfAborted(lifetime);
           const latest = await freshState(target, lifetime);
           if (latest.current?.id === videoId || latest.queue.some((video) => video.id === videoId))
             continue;
           const commandId = crypto.randomUUID();
-          const bounded = AbortSignal.any([lifetime, AbortSignal.timeout(35000)]);
+          const bounded = anySignal([lifetime, timeoutSignal(35000)]);
           const receipt = await request<{ id: string; status: string }>('/api/discord', {
             method: 'POST',
             headers: headers(),
@@ -481,12 +478,12 @@ export function createDiscordClient(options: Options = {}) {
               queueRevision: latest.queueRevision,
             }),
           });
-          bounded.throwIfAborted();
+          throwIfAborted(bounded);
           if (!current(target)) throw Error('The selected concert changed.');
           if (receipt.id !== `public:${commandId}`)
             throw Error('Unexpected command receipt. Check the queue before retrying.');
           await confirmation(target, receipt.id, receipt.status, bounded);
-          lifetime.throwIfAborted();
+          throwIfAborted(lifetime);
           added++;
           publish({ notice: `${added} track${added === 1 ? '' : 's'} confirmed by Core.` });
         }
@@ -527,7 +524,7 @@ export function createDiscordClient(options: Options = {}) {
         return false;
       ++target.serial;
       publish({ busy: true, error: '', notice: '' });
-      const abort = AbortSignal.any([target.controller.signal, AbortSignal.timeout(35000)]);
+      const abort = anySignal([target.controller.signal, timeoutSignal(35000)]);
       try {
         const latest = await freshState(target, abort);
         if (
@@ -550,7 +547,7 @@ export function createDiscordClient(options: Options = {}) {
             command: { action: 'seek', seconds, queueRevision: latest.queueRevision, playbackKey },
           }),
         });
-        abort.throwIfAborted();
+        throwIfAborted(abort);
         if (!current(target)) return false;
         if (receipt.id !== commandId)
           throw Error('Unexpected seek receipt. Refresh before trying again.');

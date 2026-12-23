@@ -1,32 +1,35 @@
 <script lang="ts">
   import AppHeader from '#lib/ui/AppHeader.svelte';
+  import AppNavigation from '#lib/ui/AppNavigation.svelte';
   import AppFooter from '#lib/ui/AppFooter.svelte';
   import PageToolbar from '#lib/ui/PageToolbar.svelte';
-  import TheaterToggle from '#lib/ui/TheaterToggle.svelte';
-  import TvModeActions from '#lib/ui/TvModeActions.svelte';
-  import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
-  import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import Ambience from '#lib/ui/Ambience.svelte';
+  import LazyScenery from '#lib/ui/LazyScenery.svelte';
 
-  import { onMount, tick as afterRender, type Snippet } from 'svelte';
+  import { onMount } from 'svelte';
+  import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { createRoomClient, type RoomClientState } from '#lib/rooms/room-client.ts';
   import Icon from '#lib/ui/Icon.svelte';
-  import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
-  import RoomAudio from '#lib/rooms/RoomAudio.svelte';
-  import ReactionBar from '#lib/social/ReactionBar.svelte';
-  import RoomSocial from '#lib/social/RoomSocial.svelte';
+  import RoomView from '#lib/rooms/RoomView.svelte';
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
-  import RoomSharing from '#lib/rooms/RoomSharing.svelte';
-  import RoomQueue from '#lib/rooms/RoomQueue.svelte';
-  import SongProgress from '#lib/rooms/SongProgress.svelte';
+  import RecentRooms from '#lib/rooms/RecentRooms.svelte';
+  import { forgetRoom, noteRoom } from '#lib/rooms/recent-rooms.ts';
+  import { closeAddress, followAddress, openAddress, replaceAddress } from '#lib/ui/address.ts';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
-  import { time } from '../../../../lib/types.ts';
-  import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
+  import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
+  import {
+    EVERY_SET,
+    readSetChoice,
+    writeSetChoice,
+    type SetChoice,
+  } from '#lib/library/set-address.ts';
+  import type { FestivalSet } from '#lib/library/set-search.ts';
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
-  const opened = page.url.searchParams;
+  // After Back from another page, the router keeps the address of a view beside its own.
+  const opened = (page.shallow?.url ?? page.url).searchParams;
   const openedRoom = opened.get('room')?.toUpperCase() ?? '';
 
   let client = $state<ReturnType<typeof createRoomClient>>();
@@ -35,6 +38,7 @@
     connection: 'idle',
     busy: false,
     retrying: false,
+    coasting: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -44,79 +48,90 @@
     receivedAt: 0,
   });
   let roomName = $state(''),
-    roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : ''),
-    query = $state(''),
-    invitationExpanded = $state(false);
+    roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : '');
   let panel = $state<'queue' | 'discover' | 'library'>('queue');
   let opening = $state(Boolean(openedRoom));
-  let directory = $state(opened.get('view') === 'rooms'),
-    publicRoom = $state(false),
-    displayName = $state('');
-  let importing = $state(false),
-    invitationLink = $state(''),
-    invitationError = $state('');
+  /** A list that opens over the room, which plays on beneath it. */
+  const listIn = (search: Pick<URLSearchParams, 'get'>) => {
+    const view = search.get('view');
+    return view === 'rooms' || view === 'sets' ? view : '';
+  };
+  let list = $state<'' | 'rooms' | 'sets'>(listIn(opened));
+  const directory = $derived(list !== '');
+  let sets = $state<SetChoice>(readSetChoice(opened));
+  /** The server names the first list. Later choices change the address without asking it. */
+  let setsTitle = $state<string>();
+  /** Back and Forward lead to the place in the sets that somebody left. The menu does not. */
+  let returned = $state(0);
+  afterNavigate(({ type }) => {
+    if (type === 'popstate') returned++;
+  });
+  let publicRoom = $state(false);
+  let importing = $state(false);
   let theater = $state(false);
-  let tick = $state(0);
   let tv = $state(opened.get('tv') === '1');
-  let player = $state<RoomAudio>();
+  // The code on a TV leads here. The choice is only in the address, never stored.
+  let remote = $state(opened.get('remote') === '1' && opened.get('tv') !== '1');
   let welcomeScene = $state(false);
-  async function findMusic() {
-    panel = 'discover';
-    await afterRender();
-    document.getElementById('search')?.focus();
-  }
-  async function openMusic(value: 'player' | typeof panel) {
-    if (value !== 'player') panel = value;
-    await afterRender();
-    const destination = document.getElementById(
-      value === 'player' ? 'room-player' : 'room-workspace',
-    );
-    destination?.scrollIntoView({ block: 'start' });
-    if (value === 'discover') document.getElementById('search')?.focus({ preventScroll: true });
-    else if (value === 'player') destination?.focus({ preventScroll: true });
-    else
-      destination
-        ?.querySelector<HTMLElement>(`[data-panel="${value}"]`)
-        ?.focus({ preventScroll: true });
-  }
   const room = $derived(view.room);
   // Decided from the address already, so a TV never flashes the menu while opening.
   const tvLayout = $derived(tv && !directory && (Boolean(room) || opening));
   // A link preview is public. It says what the link is for, never which room it opens.
+  let { data } = $props();
   const startTitle = 'Your music. Your people.';
-  const sharedTitle = openedRoom ? 'You’re invited to listen together' : startTitle;
-  const sharedText = openedRoom
-    ? 'Open the room and hear the same song at the same moment. No account needed.'
-    : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
-  const target = $derived.by(() => {
-    void tick;
-    void view.room;
-    void view.receivedAt;
-    void view.connection;
-    return client?.playback() ?? { position: 0, playing: false, stale: false, startsIn: 0 };
-  });
+  const preview = $derived(data.preview);
+  const listTitle = $derived(
+    setsTitle === undefined
+      ? (preview?.title ?? 'Festival sets')
+      : [setsTitle, 'Festival sets'].filter(Boolean).join(' · '),
+  );
+  const sharedTitle = $derived(
+    preview?.title ?? (openedRoom ? 'You’re invited to listen together' : startTitle),
+  );
+  const sharedText = $derived(
+    preview?.description ??
+      (openedRoom
+        ? 'Open the room and hear the same song at the same moment. No account needed.'
+        : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.'),
+  );
   /** A press before the page works would be lost without a trace. */
   let ready = $state(false);
+  let answered = false;
+  // One failed read is not the end: the client keeps trying, so keep waiting too.
+  function finishOpening() {
+    if (!opening || !answered || (view.retrying && !view.room)) return;
+    opening = false;
+    welcomeScene ||= !view.room;
+  }
+  async function openRoom(code: string, invitation?: string) {
+    opening = true;
+    answered = false;
+    await client?.join(code, invitation);
+    answered = true;
+    finishOpening();
+  }
+  /** Back and Forward show what the address says. The player of the same room plays on. */
+  function follow({ searchParams }: URL) {
+    const code = searchParams.get('room')?.toUpperCase() ?? '';
+    clearTimeout(typed);
+    list = listIn(searchParams);
+    sets = readSetChoice(searchParams);
+    returned++;
+    tv = searchParams.get('tv') === '1';
+    if (code === room?.code) return;
+    if (room || opening) closeRoom();
+    if (!code) return;
+    setRemote(searchParams.get('remote') === '1' && !tv);
+    void openRoom(code);
+  }
   onMount(() => {
     ready = true;
-    let answered = false;
-    // One failed read is not the end: the client keeps trying, so keep waiting too.
-    const finishOpening = () => {
-      if (!opening || !answered || (view.retrying && !view.room)) return;
-      opening = false;
-      welcomeScene ||= !view.room;
-    };
-    displayName = browserStorage.get('afterparty-display-name') ?? '';
-    client = createRoomClient();
+    client = createRoomClient({ onEnded: (code) => forgetRoom(browserStorage, code) });
+    client.setSilent(remote);
     const unsubscribe = client.subscribe((value) => {
       const changedRoom = value.room && value.room.code !== view.room?.code;
-      if (changedRoom) invitationExpanded = false;
-      if (view.room && !value.room) {
-        invitationLink = '';
-        invitationError = '';
-        invitationExpanded = false;
-      }
       view = value;
+      if (value.room && value.connection === 'connected') noteRoom(browserStorage, value.room);
       // Initial reads can fail after creation. Keep the room recoverable when
       // polling eventually succeeds, even after the creating promise returned.
       if (
@@ -138,39 +153,37 @@
       initialUrl.hash = '';
       history.replaceState(history.state, '', initialUrl);
     }
-    if (initial)
-      void client.join(initial, invitation).finally(() => {
-        answered = true;
-        finishOpening();
-      });
-    const timer = setInterval(() => {
-      tick++;
-    }, 250);
+    if (initial) void openRoom(initial, invitation);
+    const unfollow = followAddress(follow);
     return () => {
-      clearInterval(timer);
+      clearTimeout(typed);
+      unfollow();
       unsubscribe();
       client?.destroy();
     };
   });
-  async function join() {
-    if (await client?.join(roomCode)) rememberRoom();
+  async function join(code: string) {
+    setRemote(false);
+    if (await client?.join(code)) rememberRoom();
   }
   async function create() {
+    setRemote(false);
     if (await client?.create(roomName.trim() || 'The listening room', publicRoom)) {
       panel = 'discover';
       rememberRoom();
     }
   }
-  // A set chosen on the front page that could not be added to its new room yet.
-  let waiting = $state<{ set: ConcertRecording; code: string }>();
+  // A set chosen without a room that could not be added to its new room yet.
+  let waiting = $state<{ set: FestivalSet; code: string }>();
   const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
-  async function startSet(set: ConcertRecording) {
+  async function startSet(set: FestivalSet) {
+    setRemote(false);
     if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
     panel = 'queue';
     rememberRoom();
     await addSet(set);
   }
-  async function addSet(set: ConcertRecording) {
+  async function addSet(set: FestivalSet) {
     waiting = undefined;
     const code = view.room?.code;
     try {
@@ -181,27 +194,15 @@
   }
   function rememberRoom() {
     if (!view.room) return;
-    directory = false;
-    const url = new URL(location.href);
-    url.searchParams.delete('view');
-    url.searchParams.set('room', view.room.code);
-    history.replaceState(history.state, '', url);
-  }
-  async function invite(type: 'cohost' | 'transfer') {
-    invitationError = '';
-    invitationLink = '';
-    const code = view.room?.code;
-    const token = await client?.createInvitation(type);
-    if (!token || view.room?.code !== code) return;
-    const url = new URL('/', location.origin);
-    url.searchParams.set('room', code!);
-    url.hash = new URLSearchParams({ host: token }).toString();
-    invitationLink = url.href;
-    try {
-      await navigator.clipboard.writeText(url.href);
-    } catch {
-      invitationError = 'Copy the invitation link below.';
-    }
+    list = '';
+    const { code } = view.room;
+    // Coming from the start page, Back leads there again.
+    const change = new URL(location.href).searchParams.has('room') ? closeAddress : openAddress;
+    void change((url) => {
+      leaveList(url);
+      url.searchParams.set('room', code);
+      if (!remote) url.searchParams.delete('remote');
+    });
   }
   async function addTracks(ids: readonly string[]) {
     if (!client || importing) throw new Error('Another addition is still in progress.');
@@ -212,60 +213,92 @@
       importing = false;
     }
   }
-  function leave() {
+  function closeRoom() {
     opening = false;
     waiting = undefined;
     welcomeScene = true;
     tv = false;
     client?.leave();
+    setRemote(false);
     panel = 'queue';
-    invitationLink = '';
-    invitationError = '';
-    invitationExpanded = false;
-    history.replaceState(history.state, '', '/');
+  }
+  function leave() {
+    list = '';
+    clearTimeout(typed);
+    closeRoom();
+    void closeAddress((url) => (url.search = ''));
+  }
+  function setRemote(value: boolean) {
+    remote = value;
+    client?.setSilent(value);
+  }
+  function watchHere() {
+    if (!remote) return;
+    // First the others learn when this device can start, and then its player begins.
+    setRemote(false);
+    rememberRoom();
   }
   function toggleTV() {
     tv = !tv;
-    const url = new URL(location.href);
-    if (tv) url.searchParams.set('tv', '1');
-    else url.searchParams.delete('tv');
-    history.replaceState(history.state, '', url);
+    if (tv) void openAddress((url) => url.searchParams.set('tv', '1'));
+    else void closeAddress((url) => url.searchParams.delete('tv'));
   }
   function goHome(event: MouseEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     leave();
   }
+  function showRoom() {
+    rememberRoom();
+    scrollTo(0, 0);
+  }
   function goListening(event: MouseEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (!room) return goHome(event);
     event.preventDefault();
-    rememberRoom();
+    showRoom();
   }
-  function toggleDirectory() {
-    directory = !directory;
-    const url = new URL(location.href);
-    if (directory) url.searchParams.set('view', 'rooms');
-    else url.searchParams.delete('view');
-    history.replaceState(history.state, '', url);
+  function leaveList(url: URL) {
+    clearTimeout(typed);
+    url.searchParams.delete('view');
+    writeSetChoice(url.searchParams, null);
+  }
+  function toggleList(name: 'rooms' | 'sets') {
+    list = list === name ? '' : name;
+    sets = EVERY_SET;
+    returned = 0;
+    if (!list) return void closeAddress(leaveList);
+    void openAddress((url) => {
+      leaveList(url);
+      url.searchParams.set('view', name);
+    });
+    scrollTo(0, 0);
+  }
+  const toggleRooms = () => toggleList('rooms');
+  const toggleSets = () => toggleList('sets');
+  let typed: ReturnType<typeof setTimeout> | undefined;
+  function chooseSets(choice: SetChoice, how: 'open' | 'close' | 'typing') {
+    clearTimeout(typed);
+    sets = choice;
+    const change = (url: URL) => {
+      if (url.searchParams.get('view') === 'sets') writeSetChoice(url.searchParams, choice);
+    };
+    // Browsers limit how often an address may change.
+    if (how === 'typing') typed = setTimeout(() => void replaceAddress(change), 400);
+    else void (how === 'open' ? openAddress : closeAddress)(change);
+  }
+  async function playSet(set: FestivalSet) {
+    if (room) return addTracks([set.videoId]);
+    await startSet(set);
+    if (!room) throw new Error(view.error || 'The room could not open. Try again.');
   }
 </script>
-
-{#snippet scenery(composition: 'welcome' | 'room', action?: Snippet)}
-  {#await import('#lib/ui/ConcertScenery.svelte')}
-    {#if action}<div class="scene-fallback">{@render action()}</div>{/if}
-  {:then { default: ConcertScenery }}
-    <ConcertScenery {composition} {action} />
-  {:catch}
-    {#if action}<div class="scene-fallback">{@render action()}</div>{/if}
-  {/await}
-{/snippet}
 
 <svelte:head>
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${opening ? sharedTitle : startTitle} · Afterparty`}
+      : `${list === 'sets' ? listTitle : opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -273,37 +306,97 @@
   <meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
+{#snippet problems()}
+  {#if waitingSet && room && view.connection === 'connected'}<div
+      class="error-message"
+      role="alert"
+    >
+      <span>{waitingSet.artist} could not be added yet. {view.error}</span><button
+        class="button secondary"
+        disabled={view.busy || importing}
+        onclick={() => waitingSet && void addSet(waitingSet)}
+      >
+        Add the set again
+      </button><button class="button secondary" onclick={() => (waiting = undefined)}>
+        Dismiss
+      </button>
+    </div>{:else if view.coasting}<div class="error-message calm" role="status">
+      <span>
+        The room service is restarting. {room?.current && room.playing
+          ? `The ${remote ? 'music' : 'video'} continues; controls`
+          : 'Controls'} return shortly.
+      </span>
+    </div>{:else if view.error}<div class="error-message" role="alert">
+      <span>{view.error}</span>{#if room}<button
+          class="button secondary"
+          onclick={() => {
+            void client?.refresh();
+          }}
+          disabled={view.busy}
+        >
+          {view.connection === 'connected'
+            ? 'Refresh room'
+            : view.busy && view.connection === 'connecting'
+              ? 'Reconnecting…'
+              : 'Reconnect'}
+        </button>{/if}
+    </div>{/if}
+{/snippet}
+
 <a class="skip-link" href="#main">Skip to music</a>
 <div
   class={[
     'app-shell app-page',
     {
       'tv-mode': tvLayout && Boolean(room),
+      'in-room': room && !directory && !tv,
       'theater-mode': theater && !directory && !tv && Boolean(room?.current),
     },
   ]}
 >
   {#if room?.current && !directory}<Ambience image={room.current.image} />{/if}
   <AppHeader
-    active={directory ? 'rooms' : 'music'}
+    active={list || 'music'}
     roomCode={room?.code}
     onMusic={goListening}
-    onRooms={toggleDirectory}
+    onRooms={toggleRooms}
+    onSets={toggleSets}
     onHome={goHome}
     hidden={tvLayout}
   />
 
-  <div class="workspace">
+  <div class={['workspace', { 'with-dock': directory && room, silent: !room?.current }]}>
     <main class={['app-main', { 'directory-open': directory }]} id="main">
-      {#if directory}
+      {#if list === 'sets'}
+        <div class="directory-panel">
+          {#await import('#lib/library/SetsBrowser.svelte')}
+            <PageToolbar title="Festival sets" description="Getting the line-up." />
+            <div class="list-space"></div>
+          {:then { default: SetsBrowser }}
+            <SetsBrowser
+              choice={sets}
+              room={room?.name}
+              busy={!client || view.busy || importing || view.connection === 'connecting'}
+              capacity={room ? roomQueueCapacity(room.queue.length, room.requests?.length) : 0}
+              queuedIds={room
+                ? [room.current, ...room.queue].flatMap((video) => (video ? [video.id] : []))
+                : []}
+              pendingIds={room?.requests?.map((video) => video.id) ?? []}
+              {returned}
+              onChoose={chooseSets}
+              onTitle={(title) => (setsTitle = title)}
+              onPlay={playSet}
+            />
+          {:catch}<p class="error-message" role="alert">
+              The sets could not load. Check your connection and open the page again.
+            </p>{/await}
+        </div>
+      {:else if list === 'rooms'}
         <div class="directory-panel">
           <RoomDirectory
             busy={view.busy || view.connection === 'connecting'}
-            onJoin={async (code) => {
-              if (await client?.join(code)) rememberRoom();
-            }}
+            onJoin={join}
             onCreate={() => {
-              directory = false;
               leave();
             }}
           />
@@ -320,21 +413,22 @@
           </button>
         </div>
       {:else if !room && !directory}
-        <PageToolbar title="Music" description="Create a listening room or join your people." />
+        <RecentRooms
+          busy={!client || view.busy || view.connection === 'connecting'}
+          onReturn={(code) => void join(code)}
+        />
         <section class="welcome">
           <div class="welcome-hero">
             <div class="welcome-copy">
-              <p class="welcome-statement">
-                Good music needs <span class="together">good company</span><span class="red">
-                  .
+              <h1 class="welcome-statement">
+                Good music needs <span class="together">
+                  good company<span class="red">.</span>
                 </span>
-              </p>
-              <p class="intro">
-                Play music and video together. One room, one shared soundtrack. No account needed.
-              </p>
+              </h1>
+              <p class="intro">Watch and listen in sync with your friends. No account needed.</p>
             </div>
             <div class="welcome-stage">
-              {#if welcomeScene}{@render scenery('welcome')}{/if}
+              {#if welcomeScene}<LazyScenery composition="welcome" />{/if}
             </div>
             <div class="room-forms">
               <form
@@ -344,7 +438,6 @@
                 }}
               >
                 <h2>Start something good</h2>
-                <p>Create a private room and invite your people.</p>
                 <label for="room-name">Room name</label><input
                   id="room-name"
                   bind:value={roomName}
@@ -365,13 +458,13 @@
                 </button>
               </form>
               <form
+                class="join"
                 onsubmit={(event) => {
                   event.preventDefault();
-                  void join();
+                  void join(roomCode);
                 }}
               >
                 <h2>Already invited?</h2>
-                <p>Enter the code your friend shared to listen along.</p>
                 <label for="room-code">Room code</label><input
                   id="room-code"
                   bind:value={roomCode}
@@ -398,513 +491,94 @@
                   <FestivalShelf
                     busy={!client || view.busy || view.connection === 'connecting'}
                     onStart={startSet}
+                    onAll={toggleSets}
                   />
                 {:catch}
                   <!-- The forms above work without it. -->
                 {/await}
               {/if}
             </div>
+            <aside class="welcome-discord" aria-labelledby="discord-title">
+              <div>
+                <h2 id="discord-title">Use it in Discord too</h2>
+                <p>Afterparty plays in your voice channel, and everybody can watch along here.</p>
+              </div>
+              <a class="button secondary" href="/install">
+                Add to Discord <Icon name="arrow" size={16} />
+              </a>
+            </aside>
           </div>
         </section>
       {:else if room}
-        {#snippet roomPageActions()}
-          <div class="room-actions">
-            {#if room.current && !tv && !directory}<TheaterToggle
-                bind:active={theater}
-                controls="room-player"
-              />{/if}
-            <TvModeActions
-              active={tv}
-              onToggle={toggleTV}
-              onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
-            />
-            <button class="button secondary" onclick={leave}>
-              <span>Leave <span class="phone-hidden">room</span></span>
-            </button>{#if !tv}<button
-                class="button primary invite"
-                aria-expanded={invitationExpanded}
-                aria-controls="room-invitation"
-                onclick={() => (invitationExpanded = !invitationExpanded)}
-              >
-                <Icon name="link" /><span>
-                  Invite <span class="phone-hidden">friends</span>
-                </span><span class="room-code phone-hidden">
-                  {room.code}
-                </span>
-              </button>{/if}
-          </div>
-        {/snippet}
-        <div class="room-heading">
-          <PageToolbar title={room.name} actions={roomPageActions} compact={tv} />
-        </div>
-        <div class="room-share">
-          {#key room.code}<RoomSharing
-              code={room.code}
-              {tv}
-              bind:expanded={invitationExpanded}
-              showToggle={false}
-              id="room-invitation"
-            />{/key}
-          {#if tvLayout && room.queue.length}
-            <section class="tv-next" aria-labelledby="tv-next-title">
-              <h2 id="tv-next-title">Up next</h2>
-              <ol>
-                {#each room.queue.slice(0, 5) as video, index (`${video.entryId ?? video.id}:${index}`)}
-                  <li>
-                    <TrackThumbnail image={video.image} />
-                    <div>
-                      <strong>{video.title}</strong><span>{video.artist}</span>
-                    </div>
-                  </li>
-                {/each}
-              </ol>
-            </section>
-          {/if}
-          {#if tvLayout}{#key room.code}<ReactionBar
-                {room}
-                subscribe={client?.onReaction}
-                tv
-              />{/key}{/if}
-        </div>
-        {#snippet roomControls()}
-          <section class="room-settings" aria-labelledby="settings-title">
-            <h2 id="settings-title">Make it your room</h2>
-            <label for="display-name">Your display name</label>
-            <input
-              id="display-name"
-              maxlength="32"
-              bind:value={displayName}
-              oninput={() => browserStorage.set('afterparty-display-name', displayName)}
-              placeholder="Guest"
-            />
-            {#if room.isHost}
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={room.radio !== false}
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onchange={(event) => {
-                    void client?.action('radio', { enabled: event.currentTarget.checked });
-                  }}
-                /> Keep the music going with radio
-              </label>
-              <p class="permission-note">
-                Radio skips declared AI, vlogs and song recreations. Matching music videos are
-                preferred when available.
-              </p>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={room.approvalRequired === true}
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onchange={(event) => {
-                    void client?.action('approval', {
-                      enabled: event.currentTarget.checked,
-                    });
-                  }}
-                /> Approve guest requests
-              </label>
-              <label class="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={room.voteOrder === true}
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onchange={(event) => {
-                    void client?.action('vote-order', {
-                      enabled: event.currentTarget.checked,
-                    });
-                  }}
-                /> Play the songs with most votes first
-              </label>
-              {#if room.isOwner}<label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={room.isPublic === true}
-                    disabled={view.busy || view.connection !== 'connected'}
-                    onchange={(event) => {
-                      void client?.setVisibility(event.currentTarget.checked);
-                    }}
-                  /> List this room in Open rooms
-                </label>{/if}
-              <div class="room-actions">
-                <button
-                  class="button secondary"
-                  disabled={view.busy || !room.queue.length || view.connection !== 'connected'}
-                  onclick={() => {
-                    if (confirm('Clear the upcoming queue?')) void client?.action('clear');
-                  }}
-                >
-                  Clear queue
-                </button>
-                <button
-                  class="button secondary"
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onclick={() => {
-                    void client?.action('undo');
-                  }}
-                >
-                  Undo queue change
-                </button>
-              </div>
-              {#if room.requests?.length}<h3>Guest requests</h3>
-                <ul class="search-results">
-                  {#each room.requests as video (video.id)}<li>
-                      <div class="track-info">
-                        <strong>{video.title}</strong><span>
-                          {video.requestedBy ?? video.artist}
-                        </span>
-                      </div>
-                      <button
-                        class="button secondary"
-                        disabled={view.busy || view.connection !== 'connected'}
-                        onclick={() => {
-                          void client?.action('approve', { videoId: video.id });
-                        }}
-                      >
-                        Approve
-                      </button><button
-                        class="button secondary"
-                        disabled={view.busy || view.connection !== 'connected'}
-                        onclick={() => {
-                          void client?.action('reject', { videoId: video.id });
-                        }}
-                      >
-                        Reject
-                      </button>
-                    </li>{/each}
-                </ul>{/if}
-            {:else}
-              <p class="permission-note">
-                The host manages the room. Vote for the next track in the queue or request a skip.
-              </p>
-              <button
-                class="button secondary"
-                disabled={view.busy || !room.current || view.connection !== 'connected'}
-                onclick={() => {
-                  void client?.action('skip-vote');
-                }}
-              >
-                Vote to skip ({room.skipVotes ?? 0})
-              </button>
-              {#if room.approvalRequired}<p class="permission-note">
-                  Your song requests need host approval.
-                </p>{/if}
-            {/if}
-            {#if room.isOwner}
-              <h3>Share hosting</h3>
-              <p class="permission-note">
-                One-use invitations grant room controls. An ownership transfer gives the recipient
-                full ownership when accepted.
-              </p>
-              <div class="room-actions">
-                <button
-                  class="button secondary"
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onclick={() => {
-                    void invite('cohost');
-                  }}
-                >
-                  Invite a co-host
-                </button><button
-                  class="button secondary"
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onclick={() => {
-                    if (confirm('Create a link that transfers room ownership when accepted?'))
-                      void invite('transfer');
-                  }}
-                >
-                  Transfer ownership
-                </button><button
-                  class="button secondary"
-                  disabled={view.busy || view.connection !== 'connected'}
-                  onclick={() => {
-                    if (confirm('Revoke all co-host access and pending invitations?')) {
-                      invitationLink = '';
-                      void client?.revokeHosts();
-                    }
-                  }}
-                >
-                  Revoke shared access
-                </button>
-              </div>
-              {#if invitationLink}<label for="invitation-link">Private invitation link</label><input
-                  id="invitation-link"
-                  readonly
-                  value={invitationLink}
-                  onclick={(event) => event.currentTarget.select()}
-                />
-                <p role="status">
-                  {invitationError ||
-                    'Invitation copied. Share privately with the intended person.'}
-                </p>{/if}
-            {/if}
-          </section>
-        {/snippet}
-        <div class="listening-grid">
-          <section class="now-playing" aria-labelledby="now-title" id="room-player" tabindex="-1">
-            <div class="player-bar section-heading">
-              <h2 id="now-title" class="sr-only">Now playing</h2>
-              <span>
-                <Icon name="music" size={15} />{room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
-                  ? "You're the host"
-                  : 'Listening together'}
-              </span>
-              <div class="top-status">
-                <span class={['status-dot', { online: view.connection === 'connected' }]}
-                ></span>{view.connection === 'connected'
-                  ? 'Connected'
-                  : view.connection === 'reconnecting'
-                    ? 'Reconnecting…'
-                    : view.connection === 'connecting'
-                      ? 'Connecting…'
-                      : 'Make yourself at home'}
-              </div>
-            </div>
-            {#if room.current}
-              {#snippet transportFooter()}
-                {#if room.current}<div class="playback-footer">
-                    <div class="track-meta">
-                      <h2>{room.current.title}</h2>
-                      <p>{room.current.artist}</p>
-                    </div>
-                    <div class="playback-progress">
-                      <SongProgress song={room.current} position={target.position} />
-                    </div>
-                    <div class="transport">
-                      <button
-                        class="button secondary next-track"
-                        aria-label="Next track"
-                        disabled={!room.isHost || view.busy || view.connection !== 'connected'}
-                        onclick={() => {
-                          void client?.control('next');
-                        }}
-                      >
-                        <Icon name="next" /><span>Next track</span>
-                      </button>
-                    </div>
-                    {#if !room.isHost}<p class="permission-note">
-                        The host controls playback. Everyone can add to the queue.
-                      </p>{/if}
-                  </div>
-                  {#if !tvLayout}<ReactionBar {room} subscribe={client?.onReaction} />{/if}{/if}
-              {/snippet}
-              {#key room.code}<RoomAudio
-                  bind:this={player}
-                  {room}
-                  autoStart
-                  settings={roomControls}
-                  settingsLabel="Room settings"
-                  footer={transportFooter}
-                  position={target.position}
-                  playing={target.playing}
-                  clock={() => client?.playback() ?? target}
-                  canControl={room.isHost && view.connection === 'connected'}
-                  controlBusy={view.busy}
-                  onIntent={async (intent) => {
-                    if (
-                      !client ||
-                      view.room?.code !== intent.code ||
-                      view.room.current?.id !== intent.videoId ||
-                      view.room.playbackKey !== intent.playbackKey ||
-                      !view.room.isHost
-                    )
-                      return false;
-                    return client.controlNative(intent.action, intent.position);
-                  }}
-                />{/key}
-            {:else}
-              {#snippet firstSongAction()}
-                <button class="button primary" onclick={() => void findMusic()}>
-                  <Icon name="search" />Choose a song
-                </button>
-              {/snippet}
-              <div class="empty-stage">
-                <h2 class="sr-only">Every great night starts with one song.</h2>
-                <div class="empty-stage-scene">{@render scenery('room', firstSongAction)}</div>
-              </div>
-              <details class="room-settings-empty">
-                <summary>Room settings</summary>{@render roomControls()}
-              </details>
-            {/if}
-            <div class="player-extras">
-              {#key room.code}<RoomSocial {room} />{/key}
-            </div>
-          </section>
-          <div class="room-side" id="room-workspace">
-            {#key room.code}<MusicWorkspace
-                bind:active={panel}
-                searchInputId="search"
-                queueCount={room.queue.length}
-              >
-                {#snippet search()}
-                  <section class="discovery" aria-labelledby="discover-title">
-                    <div class="section-heading">
-                      <div>
-                        <p class="eyebrow red">PASS THE AUX</p>
-                        <h2 id="discover-title">What’s the next track?</h2>
-                      </div>
-                    </div>
-                    <form
-                      class="search-form"
-                      role="search"
-                      onsubmit={(event) => {
-                        event.preventDefault();
-                        void client?.search(query);
-                      }}
-                    >
-                      <label class="sr-only" for="search">Search songs or artists</label><Icon
-                        name="search"
-                      /><input
-                        id="search"
-                        bind:value={query}
-                        oninput={() => client?.cancelSearch()}
-                        placeholder="A song, an artist, a whole mood…"
-                        required
-                        maxlength="120"
-                        autocomplete="off"
-                      /><button class="button primary" disabled={view.searching}>
-                        {view.searching ? 'Searching…' : 'Find music'}
-                      </button>
-                    </form>
-                    {#if view.searchError}
-                      <div role="alert" class="search-summary">{view.searchError}</div>
-                    {:else}<div role="status" class="search-summary">
-                        {#if view.searching}Looking for your soundtrack…{:else if view.searchIncomplete && !view.results.length}No
-                          results could be verified yet. Search again to retry.{:else if view.query}{view
-                            .results.length
-                            ? `${view.results.length} results for “${view.query}”`
-                            : `No songs found for “${view.query}”. Try an artist or a different title.`}{:else}Search
-                          YouTube and add a track to the shared queue.{/if}
-                        {#if view.searchIncomplete && !view.searching && view.results.length}
-                          Showing a partial list. Search again for more.{/if}
-                      </div>{/if}
-                    {#if view.results.length}<ul class="search-results">
-                        {#each view.results as video, index (`${video.id}:${index}`)}<li>
-                            <TrackThumbnail image={video.image} />
-                            <div class="track-info">
-                              <strong>{video.title}</strong><span>{video.artist}</span>
-                            </div>
-                            <span class="duration">
-                              {video.live ? 'LIVE' : time(video.duration)}
-                            </span><button
-                              class="icon-button add-track"
-                              aria-label={`Add ${video.title} to queue`}
-                              disabled={view.busy ||
-                                view.connection !== 'connected' ||
-                                video.embeddable === false}
-                              onclick={() => {
-                                void client?.add(video.id);
-                              }}
-                            >
-                              <Icon name="add" />
-                            </button>
-                          </li>{/each}
-                      </ul>{/if}
-                  </section>
-                {/snippet}
-                {#snippet upNext(starters)}
-                  <RoomQueue
-                    {room}
-                    {client}
-                    {starters}
-                    disabled={view.busy || view.connection !== 'connected'}
-                  />
-                {/snippet}
-                {#snippet library()}
-                  {#key room.code}
-                    {#await import('#lib/library/MusicLibrary.svelte')}
-                      <p class="search-summary" role="status">Opening your library…</p>
-                    {:then { default: MusicLibrary }}
-                      <MusicLibrary
-                        tracks={[...(room.current ? [room.current] : []), ...room.queue]}
-                        history={room.history ?? []}
-                        capacity={roomQueueCapacity(room.queue.length, room.requests?.length)}
-                        pendingIds={room.requests?.map((video) => video.id) ?? []}
-                        busy={view.busy || importing || view.connection !== 'connected'}
-                        onAdd={addTracks}
-                      />
-                    {:catch}
-                      <div class="error-message" role="alert">
-                        <p>
-                          The library could not load. Check your connection and reload the page.
-                        </p>
-                        <button class="button secondary" onclick={() => location.reload()}>
-                          Reload page
-                        </button>
-                      </div>
-                    {/await}
-                  {/key}
-                {/snippet}
-              </MusicWorkspace>{/key}
-          </div>
-        </div>
-      {/if}
-      {#if waitingSet && room && view.connection === 'connected'}<div
-          class="error-message"
-          role="alert"
-        >
-          <span>{waitingSet.artist} could not be added yet. {view.error}</span><button
-            class="button secondary"
-            disabled={view.busy || importing}
-            onclick={() => waitingSet && void addSet(waitingSet)}
+        {#key room.code}
+          <RoomView
+            {room}
+            {view}
+            {client}
+            {tv}
+            {remote}
+            {importing}
+            docked={directory}
+            bind:panel
+            bind:theater
+            onAdd={addTracks}
+            onToggleTV={toggleTV}
+            onLeave={leave}
+            onWatch={watchHere}
+            onBack={showRoom}
+            {problems}
           >
-            Add the set again
-          </button><button class="button secondary" onclick={() => (waiting = undefined)}>
-            Dismiss
-          </button>
-        </div>{:else if view.error}<div class="error-message" role="alert">
-          <span>{view.error}</span>{#if room}<button
-              class="button secondary"
-              onclick={() => {
-                void client?.refresh();
-              }}
-              disabled={view.busy}
-            >
-              {view.connection === 'connected'
-                ? 'Refresh room'
-                : view.busy && view.connection === 'connecting'
-                  ? 'Reconnecting…'
-                  : 'Reconnect'}
-            </button>{/if}
-        </div>{/if}
+            {#snippet elsewhere()}
+              <AppNavigation
+                active="music"
+                roomCode={room.code}
+                onMusic={goListening}
+                onRooms={toggleRooms}
+                onSets={toggleSets}
+              />
+              <AppFooter />
+            {/snippet}
+          </RoomView>
+        {/key}
+      {/if}
+      {#if !room && list !== 'sets'}{@render problems()}{/if}
     </main>
-    {#if room && !directory && !tv}
-      <nav class="mobile-music-nav" aria-label="Quick music navigation">
-        <button aria-label="Go to player" onclick={() => void openMusic('player')}>
-          <Icon name="play" size={18} />Player
-        </button>
-        <button
-          class={{ chosen: panel === 'discover' }}
-          aria-label="Open search"
-          onclick={() => void openMusic('discover')}
-        >
-          <Icon name="search" size={18} />Search
-        </button>
-        <button
-          class={{ chosen: panel === 'queue' }}
-          aria-label="Open queue"
-          onclick={() => void openMusic('queue')}
-        >
-          <Icon name="music" size={18} />Queue
-        </button>
-        <button
-          class={{ chosen: panel === 'library' }}
-          aria-label="Open library"
-          onclick={() => void openMusic('library')}
-        >
-          <Icon name="headphones" size={18} />Library
-        </button>
-      </nav>
-    {/if}
     <AppFooter hidden={tvLayout} />
   </div>
 </div>
 
 <style>
-  .directory-open > :global(:not(.directory-panel)) {
+  /* The room waits behind the list. Its player stays, see RoomView. */
+  .directory-open > :global(:not(.directory-panel, .room-view, .error-message)) {
     display: none;
   }
+  .workspace.with-dock {
+    --dock-space: 356px;
+    padding-bottom: calc(var(--dock-space) + env(safe-area-inset-bottom));
+  }
+  /* There the player is as wide as the screen, see RoomView. */
+  @media (max-width: 700px) and (min-height: 501px) {
+    .with-dock:not(.silent) {
+      --dock-space: calc(max(200px, 56.25vw) + 72px);
+    }
+  }
+  .with-dock.silent {
+    --dock-space: 100px;
+  }
+  .with-dock :global(:is(a, button, input)) {
+    scroll-margin-block: 24px var(--dock-space);
+  }
 
+  /* Here the player stands after the list instead of over it. */
+  @media (max-width: 519px) and (max-height: 500px) {
+    .workspace.with-dock {
+      --dock-space: 24px;
+    }
+  }
+
+  .list-space {
+    min-height: 90vh;
+  }
   .opening-room .record {
     color: var(--text);
   }
@@ -923,36 +597,35 @@
     max-width: none;
     padding-top: 0;
   }
-  /* The forms and the stage share one row, so their edges line up. */
+  /* What to do stands beside the stage, and both end on the same line. */
   .welcome-hero {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    column-gap: 24px;
-    row-gap: clamp(24px, 2.2vw, 56px);
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    column-gap: clamp(24px, 2.6vw, 72px);
+    row-gap: clamp(24px, 2vw, 48px);
   }
   .welcome-copy {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    justify-content: space-between;
-    gap: 20px 48px;
+    align-self: end;
   }
   .welcome-statement {
-    font-size: clamp(52px, 4.9vw, 150px);
+    margin: 0;
+    font-size: clamp(48px, 4.7vw, 142px);
     font-weight: 750;
     line-height: 1.02;
-    letter-spacing: -0.065em;
+    letter-spacing: -0.06em;
   }
   .together {
     white-space: nowrap;
   }
   .welcome .intro {
     max-width: none;
-    font-size: clamp(17px, 1.25vw, 30px);
-    line-height: 1.55;
+    margin-top: clamp(12px, 1.1vw, 30px);
+    font-size: clamp(17px, 1.2vw, 30px);
+    line-height: 1.5;
   }
   .welcome-stage {
+    grid-column: 2;
+    grid-row: 1 / 3;
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -962,12 +635,10 @@
     border-radius: var(--panel-radius);
     background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
     overflow: hidden;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 16 / 10;
     place-self: stretch;
   }
   .room-forms {
-    grid-column: 1;
-    grid-row: 2;
     max-width: none;
     margin: 0;
     gap: 14px;
@@ -976,17 +647,18 @@
     display: flex;
     flex-direction: column;
     padding: var(--panel-space);
+    border-top-width: 2px;
     border-radius: var(--panel-radius);
     background: linear-gradient(150deg, #19181e, #111216);
   }
-  .room-forms h2 {
+  .room-forms h2,
+  .welcome-discord h2 {
     font-size: var(--panel-title);
-  }
-  .room-forms p {
-    font-size: var(--body-size);
+    letter-spacing: -0.035em;
+    line-height: 1.25;
   }
   .room-forms label {
-    margin-top: 20px;
+    margin-block: 16px 8px;
     font-size: clamp(13px, 0.6vw, 18px);
   }
   .room-forms input:not([type='checkbox']) {
@@ -999,7 +671,7 @@
     font-size: var(--control-font);
   }
   .room-forms .checkbox-label {
-    margin-block: 14px 18px;
+    margin-block: 10px 14px;
     font-size: clamp(12px, 0.55vw, 17px);
     line-height: 1.5;
     min-height: 36px;
@@ -1009,39 +681,74 @@
     min-width: 0;
     padding-top: clamp(8px, 0.6vw, 20px);
   }
+  .welcome-discord {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 32px;
+    padding: var(--panel-space) 0 0;
+    border-top: 1px solid var(--line);
+  }
+  .welcome-discord p {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: var(--body-size);
+    line-height: 1.55;
+  }
   @media (max-width: 1100px) {
     .welcome-hero {
       grid-template-columns: minmax(0, 1fr);
     }
     .welcome-stage {
+      grid-column: 1;
       grid-row: 4;
+      aspect-ratio: 16 / 9;
     }
   }
+  /* Start and Join are both on the first screen of a phone. */
   @media (max-width: 650px) {
     .welcome-hero {
       gap: 20px;
     }
-    .welcome-copy {
-      gap: 10px;
-    }
     .welcome-statement {
-      font-size: clamp(34px, 10.6vw, 56px);
+      font-size: clamp(32px, 10.4vw, 56px);
       letter-spacing: -0.055em;
     }
     .welcome .intro {
-      max-width: none;
+      margin-top: 10px;
       font-size: 15px;
     }
     .room-forms {
       grid-template-columns: 1fr;
-      gap: 16px;
+      gap: 12px;
     }
-    .room-forms > form + form .button {
-      margin-top: 18px;
+    .room-forms > form {
+      padding: 16px;
     }
-  }
-  .next-track {
-    flex-shrink: 0;
+    .room-forms label {
+      margin-top: 10px;
+    }
+    .room-forms .checkbox-label {
+      margin-block: 6px 8px;
+    }
+    .room-forms > .join {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 10px;
+    }
+    .join > :is(h2, label) {
+      grid-column: 1 / -1;
+    }
+    .join .button {
+      width: auto;
+      margin: 0;
+    }
+    .welcome-discord .button {
+      width: 100%;
+      justify-content: space-between;
+    }
   }
   .app-shell {
     isolation: isolate;
@@ -1053,408 +760,14 @@
     display: flex;
     flex-direction: column;
   }
-  .room-heading {
-    display: block;
-    margin: 0;
-  }
-  .listening-grid {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 520px);
-    gap: 24px;
-  }
-  .empty-stage {
-    --empty-stage-height: clamp(240px, calc(100svh - 300px), 1440px);
-    display: grid;
-    place-items: center;
-    height: var(--empty-stage-height);
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    overflow: hidden;
-  }
-  .empty-stage-scene {
-    width: min(100%, calc(var(--empty-stage-height) * 16 / 9));
-    aspect-ratio: 16 / 9;
-    max-height: 100%;
-  }
-  @media (max-width: 999px) {
-    .empty-stage {
-      height: auto;
-      aspect-ratio: 16 / 9;
-    }
-    .empty-stage-scene {
-      width: 100%;
-    }
-  }
-  .scene-fallback {
-    aspect-ratio: 16 / 9;
-    display: grid;
-    place-items: center;
-  }
-  .now-playing {
-    min-width: 0;
-    overflow: clip;
-    border: 1px solid var(--line);
-    border-radius: var(--panel-radius);
-    background: #111113;
-  }
-  .player-bar {
-    min-height: 44px;
-    margin: 0;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .player-bar > span {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .now-playing :global(.audio-stage:not(.fullscreen)) {
-    border: 0;
-    border-radius: 0;
-  }
-  .now-playing :global(.player-status) {
-    margin: 0;
-    padding: 10px 20px;
-    border-bottom: 1px solid var(--line);
-    background: #0e0e11;
-  }
-  .now-playing :global(.local-sync) {
-    margin: 0;
-    padding: 18px 20px;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
-  }
-  .now-playing :global(.audio-message) {
-    margin: 16px;
-  }
-  .playback-footer {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 18px 20px;
-    flex-wrap: wrap;
-  }
-  .playback-footer .track-meta {
-    padding: 0;
-    flex: 1;
-    min-width: 120px;
-  }
-  .playback-footer .track-meta h2 {
-    margin: 0;
-    font-size: 18px;
-    letter-spacing: -0.4px;
-  }
-  .playback-footer .track-meta p {
-    margin-top: 4px;
-    font-size: 13px;
-  }
-  .playback-progress {
-    order: 1;
-    flex: 1 0 100%;
-  }
-  .playback-footer .permission-note {
-    order: 2;
-    width: 100%;
-    margin: 0;
-  }
-  .transport {
-    flex-wrap: wrap;
-  }
-  .next-track {
-    padding: 10px;
-    min-width: 44px;
-  }
-  .next-track span {
-    display: none;
-  }
-  .room-settings {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    padding: 22px 0 0;
-    display: grid;
-    gap: 14px;
-    border-top: 1px solid var(--line);
-  }
-  .room-settings > label:not(.checkbox-label) {
-    font-size: 13px;
-    color: var(--muted);
-    margin-bottom: -6px;
-  }
-  .room-settings > input {
-    width: 100%;
-    min-height: 48px;
-    border-radius: 10px;
-    font-size: 16px;
-  }
-  .room-settings h3 {
-    font-size: 15px;
-    margin-top: 12px;
-  }
-  .room-settings .permission-note {
-    font-size: 13px;
-    line-height: 1.65;
-  }
-  .room-settings h2 {
-    font-size: 18px;
-  }
-  .room-settings-empty {
-    padding: 18px 20px;
-    border-top: 1px solid var(--line);
-  }
-  .room-settings-empty > summary {
-    cursor: pointer;
-    color: var(--muted);
-    font-weight: 650;
-  }
-  .player-extras :global(.room-social) {
-    margin: 0;
-    padding: 14px 20px;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
-  }
-  .player-extras :global(.social-heading) {
-    padding: 0;
-  }
-  .player-extras :global(.social-heading p) {
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  .player-extras :global(.social-body) {
-    padding: 18px 0 6px;
-  }
-  .player-extras :global(.social-heading h2) {
-    margin: 0 0 2px;
-    font-size: 14px;
-    letter-spacing: normal;
-  }
-  .player-extras :global(.social-heading .eyebrow) {
-    display: none;
-  }
-  .room-side {
-    min-width: 0;
-    max-height: calc(100dvh - 48px);
-    overflow: auto;
-    scrollbar-width: thin;
-    scrollbar-gutter: stable;
-    position: sticky;
-    top: 24px;
-  }
-  .now-playing:has(:global(.fullscreen-fallback)) {
-    z-index: 1000;
-  }
-  /* A TV shows the music. The settings are one press away, outside TV mode. */
-  .tv-mode {
-    --tv-control-space: clamp(262px, 13.65vw, 524px);
-  }
-  .tv-mode :global(.player-status) {
-    background: transparent;
-    padding-inline: 0;
-  }
-  .tv-mode :global(.local-sync),
-  .tv-mode :global(.control-scope),
-  .tv-mode .room-side,
-  .tv-mode .player-extras,
-  .tv-mode .room-settings-empty {
-    display: none;
-  }
   .tv-mode .workspace {
     max-width: none;
   }
-  .tv-mode .now-playing {
-    position: static;
-    overflow: visible;
-    border: 0;
-    background: transparent;
-  }
-  .tv-mode .playback-footer {
-    padding: 8px 0;
-    /* The progress line must fit in the height the video leaves. */
-    row-gap: 4px;
-  }
-  .mobile-music-nav {
-    display: none;
-  }
-  #room-player,
-  #room-workspace {
-    scroll-margin-top: 16px;
-  }
-  @media (max-width: 900px) {
-    .workspace:has(.mobile-music-nav) {
-      padding-bottom: calc(74px + env(safe-area-inset-bottom));
-    }
-    .mobile-music-nav {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      z-index: 30;
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--line);
-      background: #111113;
-      padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
-    }
-    .mobile-music-nav button {
-      min-height: 56px;
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-      gap: 4px;
-      font-size: 11px;
-      border-radius: 8px;
-    }
-    .mobile-music-nav button.chosen {
-      color: var(--text);
-      background: #222227;
-      box-shadow: inset 0 2px var(--red);
-    }
-    .room-heading .room-actions {
-      gap: 8px;
-    }
-    .room-heading .room-actions .invite {
-      padding-inline: 12px;
-      gap: 8px;
-    }
-    .listening-grid {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .room-side {
-      position: static;
-      max-height: none;
-      overflow: visible;
-    }
-  }
-  .tv-mode {
-    grid-template-columns: 1fr;
-  }
-  .tv-mode main {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-    gap: var(--tv-gap);
-    padding: var(--tv-space);
-  }
-  .tv-mode .room-heading {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-  .tv-mode .room-share {
-    grid-column: 2;
-    grid-row: 2;
-    display: flex;
-    flex-direction: column;
-    gap: var(--tv-gap);
-  }
-  /* Takes only the space the video leaves. Songs that do not fit wrap into a
-     hidden second column, so a row is never cut in half. */
-  .tv-next {
-    flex: 1;
-    min-height: 0;
-    contain: size;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .tv-next h2 {
-    margin: 0;
-    font-size: var(--tv-body);
-    color: var(--muted);
-  }
-  .tv-next ol {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    display: flex;
-    flex-flow: column wrap;
-    gap: 14px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .tv-next li {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: var(--tv-body);
-  }
-  .tv-next li > div {
-    min-width: 0;
-  }
-  .tv-next strong,
-  .tv-next li > div > span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 1.45;
-  }
-  .tv-next li > div > span {
-    color: var(--muted);
-  }
-  .tv-mode .listening-grid {
-    grid-column: 1;
-    grid-row: 2;
-    display: block;
-  }
-  .tv-mode :global(.playback-diagnostics) {
-    display: none;
-  }
-  .tv-mode .section-heading,
-  .tv-mode .playback-footer .permission-note {
-    display: none;
-  }
-  .tv-mode .track-meta p {
-    margin: 0;
-    font-size: var(--tv-body);
-    line-height: 1.45;
-  }
-  .tv-mode .track-meta {
-    margin: 0;
-    padding: 0;
-  }
-  .tv-mode .track-meta h2 {
-    font-size: var(--tv-track);
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .tv-mode :global(.audio-stage:not(.fullscreen)) {
-    width: min(100%, calc((100dvh - var(--tv-control-space)) * 16 / 9));
-    margin-inline: auto;
-  }
-  @media (max-width: 700px) {
-    .tv-mode main {
-      display: block;
-      padding: 16px;
-    }
-    .tv-mode .room-share {
-      margin-block: 16px;
-    }
-    .tv-next {
+  /* On a phone the room fills the screen, see RoomView. Its Room tab has the way out. */
+  @media (max-width: 900px), (max-width: 960px) and (max-height: 500px) {
+    .in-room > :global(.site-header),
+    .in-room > .workspace > :global(.site-footer) {
       display: none;
-    }
-    .tv-mode .listening-grid {
-      margin-bottom: 20px;
-    }
-    .tv-mode :global(.audio-stage:not(.fullscreen)) {
-      width: 100%;
     }
   }
 </style>

@@ -17,7 +17,7 @@ Godkjende treff blir lagra i sju dagar, med ny metadatakontroll før gjenbruk. O
 
 Dette strøymer ikkje Spotify sin originale lyd. Metadata og spelbar lydkjelde er separate. Tittelbasert reserve er framleis ei vurdering og kan ikkje garantere at alle innspelingar blir identifiserte rett.
 
-Edition notes such as `Remastered 2011`, `Single Version`, `Mono` and `From "Film"`, and credits such as `(feat. …)` or `(with …)`, are not required in the upload title. Version markers such as Live, Remix and Radio Edit must still agree. When Spotify credits several artists, the lead artist must appear in the match.
+Edition notes such as `Remastered 2011`, `Single Version`, `Mono` and `From "Film"`, and credits such as `(feat. …)` or `(with …)`, are not required in the upload title. Version markers such as Live, Remix and Radio Edit must still agree. An upload that calls itself an acapella, piano version, rework, demo, reaction or similar is refused unless the song does too. "Unplugged" is allowed when the song says Live or Acoustic. An unknown `(X Edit)` or `(X Version)` is refused when its length differs by more than five seconds, and otherwise ranks below every other match. Notes such as `Radio Edit`, `Extended Mix` and `Edit` may disagree when the lengths are within three seconds. When Spotify credits several artists, the lead artist must appear in the match.
 
 ### Artist links and limits
 

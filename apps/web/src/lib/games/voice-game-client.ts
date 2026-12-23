@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { headers as browserHeaders } from '../../../../../lib/browser-api.ts';
 import type { VoiceQuizState } from '../../../../../services/core/src/quiz-view.ts';
 
@@ -62,7 +63,7 @@ export function createVoiceGame(
       method: 'POST',
       headers: browserHeaders(),
       cache: 'no-store',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
+      signal: anySignal([signal, timeoutSignal(TIMEOUT_MS)]),
       body: JSON.stringify(fields),
     });
     const data = (await response.json().catch(() => ({}))) as Partial<VoiceQuizState> & {
@@ -157,7 +158,7 @@ export function createVoiceGame(
         const response = await request('/api/admin/session', {
           method: 'DELETE',
           headers: browserHeaders(),
-          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(TIMEOUT_MS)]),
+          signal: anySignal([lifetime.signal, timeoutSignal(TIMEOUT_MS)]),
         });
         if (!response.ok) throw new Error('Sign-out failed.');
         pause();

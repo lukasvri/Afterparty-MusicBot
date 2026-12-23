@@ -10,7 +10,7 @@ import { Providers } from './providers.ts';
 import { DiscordSink } from './audio.ts';
 import { Engine } from './engine.ts';
 import { Commands } from './commands.ts';
-import { DiscordBot } from './discord.ts';
+import { DiscordBot, type RawPacket } from './discord.ts';
 import { createServers } from './server.ts';
 import { Publisher } from './publisher.ts';
 import { Guilds } from './guilds.ts';
@@ -49,6 +49,7 @@ metrics.onStall = (delayMs) => {
 };
 const publishers = new Map<string, Publisher>(),
   starting = new Map<string, Promise<void>>();
+const SERVER_RETRY_MS = 300000;
 let closing = false;
 async function ensure(id: string) {
   if (guilds.sessions.has(id)) return;
@@ -106,8 +107,11 @@ async function ensure(id: string) {
       guilds.remove(id);
       await bot.close();
       controls.close();
-      player.close();
-      if (!own) data.close();
+      // The default server keeps its engine and store, so a later attempt can use them.
+      if (!own) {
+        player.close();
+        data.close();
+      }
       throw error;
     }
   })().finally(() => starting.delete(id));
@@ -121,12 +125,17 @@ client.on(Events.InteractionCreate, (i) => {
 client.on(Events.VoiceStateUpdate, (before, after) =>
   guilds.sessions.get(after.guild.id)?.bot.voiceState(before, after),
 );
+client.on(Events.Raw, (packet: RawPacket) => {
+  const id = packet.d?.guild_id;
+  if (id) guilds.sessions.get(id)?.bot.rawEvent(packet);
+});
 client.on(Events.ShardReconnecting, () => {
   for (const s of guilds.sessions.values()) s.bot.gatewayLost();
 });
-client.on(Events.GuildCreate, (g) => {
-  void ensure(g.id).catch(() => console.warn('A Discord server could not be started.'));
-});
+/** One server that refuses the bot must not silence the others. */
+const tryEnsure = (id: string) =>
+  ensure(id).catch(() => console.warn('A Discord server could not be started.'));
+client.on(Events.GuildCreate, (g) => void tryEnsure(g.id));
 client.on(Events.GuildDelete, (g) => {
   const s = guilds.remove(g.id);
   if (!s) return;
@@ -155,8 +164,12 @@ if (!shadow) {
   await client.login(env.DISCORD_TOKEN ?? '');
   if (!client.isReady()) await new Promise<void>((r) => client.once(Events.ClientReady, () => r()));
   ready(true);
-  for (const id of client.guilds.cache.keys()) await ensure(id);
+  for (const id of client.guilds.cache.keys()) await tryEnsure(id);
 }
+const retryServers = setInterval(() => {
+  if (!client.isReady()) return;
+  for (const id of client.guilds.cache.keys()) if (!guilds.sessions.has(id)) void tryEnsure(id);
+}, SERVER_RETRY_MS);
 const oauth = new DiscordOAuth(
   key,
   client.user?.id ?? env.DISCORD_CLIENT_ID ?? '',
@@ -187,13 +200,13 @@ const close = async () => {
   guessLifetime.abort();
   guessSource.dispose();
   clearInterval(presence);
+  clearInterval(retryServers);
   for (const p of publishers.values()) p.close();
   for (const s of guilds.sessions.values()) {
     s.engine.checkpoint();
     await s.bot.close();
     s.commands.close();
     s.engine.close();
-    if (s.id !== defaultId) s.engine.store.close();
   }
   if (!guilds.sessions.has(defaultId)) {
     commands.close();
@@ -201,7 +214,9 @@ const close = async () => {
   }
   await client.destroy();
   metrics.close();
+  // A request that is still running may use any of the databases.
   await servers?.close();
+  for (const s of guilds.sessions.values()) if (s.id !== defaultId) s.engine.store.close();
   store.close();
   process.exit(0);
 };

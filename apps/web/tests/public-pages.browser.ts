@@ -41,9 +41,9 @@ for (const [width, height] of [
       let frame:
         | { brand: number; menu: number; headingX: number; headingY: number; titleSize: string }
         | undefined;
-      for (const [path, active] of [
-        ['/', 'Music'],
+      for (const [path, active, title = active] of [
         ['/?view=rooms', 'Open rooms'],
+        ['/?view=sets', 'Sets', 'Festival sets'],
         ['/discord', 'Concerts'],
         ['/admin', 'DJ tools'],
         ['/games', 'Games'],
@@ -57,7 +57,7 @@ for (const [width, height] of [
         assert.match(headers['content-security-policy'], /connect-src 'self'/);
         const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true });
         await navigation.waitFor();
-        await page.getByRole('heading', { level: 1, name: active, exact: true }).waitFor();
+        await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         const geometry = await page.evaluate(() => {
           const header = document.querySelector('.site-header')!;
@@ -74,7 +74,7 @@ for (const [width, height] of [
         assert.deepEqual(
           geometry,
           frame,
-          'all five sections share the same header and page-heading geometry',
+          'all sections share the same header and page-heading geometry',
         );
         assert.equal(await page.locator('.site-header').count(), 1);
         assert.equal(await page.locator('.site-footer').count(), 1);
@@ -82,7 +82,7 @@ for (const [width, height] of [
 
         assert.deepEqual(
           (await navigation.locator('.nav-link').allTextContents()).map((text) => text.trim()),
-          ['Music', 'Open rooms', 'Concerts', 'DJ tools', 'Games'],
+          ['Music', 'Open rooms', 'Sets', 'Concerts', 'DJ tools', 'Games'],
         );
         assert.equal(
           (await navigation.locator('[aria-current="page"]').innerText()).trim(),
@@ -107,6 +107,22 @@ for (const [width, height] of [
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       }
       await page.goto(origin);
+      // The start page says one thing: its slogan is the heading, without a toolbar above.
+      await page
+        .getByRole('heading', { level: 1, name: 'Good music needs good company.' })
+        .waitFor();
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.equal(await page.locator('.page-toolbar').count(), 0);
+      assert.equal(await page.locator('.site-header [aria-current="page"]').innerText(), 'Music');
+      assert.equal(await page.locator('main a[href="/install"]').count(), 1);
+      assert.equal(await page.locator('.site-footer a[href="/install"]').count(), 1);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      for (const name of ['Create private room', 'Join room']) {
+        const button = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        // A common phone shows 844 pixels. A smaller one may scroll.
+        if (width >= 390)
+          assert(button.y + button.height <= 844 || width > 1440, `${name} is on the first screen`);
+      }
       // Both forms are on the page itself, so no shortcut has to lead to them.
       for (const [field, action] of [
         ['Room name', 'Create private room'],
@@ -272,4 +288,41 @@ test('a page that works after all, or has no network, is not loaded again', asyn
     }
     await page.context().close();
   }
+});
+
+test('the site can be installed with the logo as its icon', async (t) => {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--no-sandbox'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy/i.test(message.text())) violations.push(message.text());
+  });
+  await page.goto(`${origin}/tv`);
+  const session = await page.context().newCDPSession(page);
+  // The browser's own reading of it, under the policy of the page.
+  const read = await session.send('Page.getAppManifest');
+  assert.equal(read.url, `${origin}/manifest.webmanifest`);
+  assert.deepEqual(read.errors, []);
+  assert.deepEqual(violations, []);
+  const response = await page.request.get(read.url);
+  assert.match(response.headers()['content-type'], /^application\/(manifest\+)?json/);
+  const manifest = await response.json();
+  assert.equal(manifest.name, 'Afterparty');
+  assert.equal(manifest.display, 'standalone');
+  for (const field of ['id', 'start_url', 'scope']) assert.equal(manifest[field], '/');
+  assert.equal('share_target' in manifest, false);
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  for (const { src, sizes } of [...manifest.icons, { src: touch, sizes: '180x180' }]) {
+    const icon = await page.request.get(new URL(src!, origin).href);
+    assert.equal(icon.headers()['content-type'], 'image/png', src);
+    const png = await icon.body();
+    assert.equal(png.subarray(1, 4).toString(), 'PNG');
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, src);
+  }
+  assert.equal(await page.evaluate(() => navigator.serviceWorker?.controller ?? null), null);
 });

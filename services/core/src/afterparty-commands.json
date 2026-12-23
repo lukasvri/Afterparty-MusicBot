@@ -324,5 +324,15 @@
       }
     ],
     "default_member_permissions": null
+  },
+  {
+    "type": 3,
+    "name": "Play this",
+    "default_member_permissions": null
+  },
+  {
+    "type": 3,
+    "name": "Play this next",
+    "default_member_permissions": null
   }
 ]

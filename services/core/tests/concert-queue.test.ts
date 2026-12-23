@@ -199,6 +199,106 @@ test('public enqueue uses durable moderation while normal Discord music remains 
   }
 });
 
+test('the last skip vote does not wait for the next song, and changes meanwhile keep the queue whole', async () => {
+  const a = setup(),
+    lookups = new Map<string, (error: Error) => void>();
+  a.e.settings.radio = false;
+  a.e.queue.push(track('three'), track('four'));
+  a.e.providers.stream = (song) =>
+    new Promise((_, reject) => lookups.set((song as Track).entryId, reject));
+  // As the server does it: one change at a time.
+  const act = (input: Record<string, unknown>, admin = false) =>
+    a.e.serialize(() => a.q.apply({ revision: a.q.revision(), ...input }, admin));
+  const vote = (actor: string) =>
+    act({
+      action: 'skip-vote',
+      participantHash: actor.repeat(64),
+      playbackKey: a.e.snapshot().playbackKey,
+    });
+  const answered = async <T>(change: Promise<T>) => {
+    const late = Symbol('late');
+    const first = await Promise.race([
+      change,
+      new Promise<typeof late>((resolve) => setTimeout(resolve, 1000, late)),
+    ]);
+    assert(first !== late, 'nobody waits while the next song is found');
+    return first as T;
+  };
+  const order = () => a.e.queue.map((t) => t.entryId),
+    playing = () => a.e.current?.entryId;
+  try {
+    await vote('a');
+    await vote('b');
+    const skipped = await answered(vote('c'));
+    assert.equal(skipped.current?.title, 'one');
+    assert.equal(skipped.buffering, true);
+    assert.equal(skipped.skipVotes, 0);
+    assert.deepEqual(order(), ['private', 'two', 'three', 'four']);
+
+    // The skip still looks for its song. Everything the queue allows can come in between.
+    const liked = await answered(
+      act({ action: 'vote', videoId: 'two', participantHash: 'd'.repeat(64) }),
+    );
+    assert.equal(liked.voteCounts.two, 1);
+    await answered(act({ action: 'move', videoId: 'four', to: 0 }, true));
+    await answered(act({ action: 'remove', videoId: 'two' }, true));
+    assert.deepEqual(order(), ['private', 'four', 'three']);
+    assert.equal(playing(), 'one');
+    const { undo } = a.q.read();
+    assert(undo?.some((t) => t.entryId === 'two'));
+
+    // The song cannot be played. The skip ends here and goes on with the changed queue.
+    lookups.get('one')!(new Error('synthetic failure'));
+    for (let n = 0; n < 50 && playing() !== 'private'; n++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(playing(), 'private');
+    assert.deepEqual(order(), ['four', 'three']);
+    assert.deepEqual(
+      a.e.store.get<Track[]>('queue', []).map((t) => t.entryId),
+      ['four', 'three'],
+    );
+    await assert.rejects(act({ action: 'undo' }, true), /Playback has changed/);
+    assert.equal(a.e.mixer, null);
+  } finally {
+    a.close();
+  }
+});
+test('two skips at once cannot lose or repeat a song', async () => {
+  const a = setup();
+  a.e.settings.radio = false;
+  a.e.providers.stream = () => new Promise(() => {});
+  const vote = (actor: string, playbackKey: string | null) =>
+    a.e.serialize(() =>
+      a.q.apply(
+        {
+          action: 'skip-vote',
+          participantHash: actor.repeat(64),
+          playbackKey,
+          revision: a.q.revision(),
+        },
+        false,
+      ),
+    );
+  try {
+    const { playbackKey } = a.e.snapshot();
+    // The fourth vote for the same song arrives after it has already been skipped.
+    const votes = await Promise.allSettled(['a', 'b', 'c', 'd'].map((v) => vote(v, playbackKey)));
+    assert.deepEqual(
+      votes.map(({ status }) => status),
+      ['fulfilled', 'fulfilled', 'fulfilled', 'rejected'],
+    );
+    assert.equal(a.e.current?.entryId, 'one');
+    // Somebody uses /skip in Discord while the voted skip still loads.
+    void a.e.skip();
+    assert.equal(a.e.current?.entryId, 'private');
+    assert.deepEqual(
+      a.e.queue.map((t) => t.entryId),
+      ['two'],
+    );
+  } finally {
+    a.close();
+  }
+});
 test('three distinct skip votes apply only to the current public playback key', async () => {
   const a = setup();
   try {

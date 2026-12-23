@@ -1647,3 +1647,39 @@ test('video metadata retains explicit genre tags for unlabelled song titles', as
   }
 });
 import { fixtureRadioContent } from './radio-content-fixture.ts';
+
+test('a disk that takes nothing costs only the cache: songs, searches and suggestions still arrive', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const t = setup();
+  try {
+    const p = new Providers(t.store, {});
+    p.youtube = async <K extends keyof YouTubeResponses>(path: K) => {
+      if (path === 'search') throw Error('quota');
+      return {
+        items: [
+          {
+            id: 'abcdefghijk',
+            snippet: { title: 'Artist - Example Song', channelTitle: 'Artist - Topic' },
+            contentDetails: { duration: 'PT3M20S' },
+            status: { embeddable: true },
+          },
+        ],
+      } as YouTubeResponses[K];
+    };
+    p.extract = async () => ({ entries: [{ id: 'abcdefghijk', title: 'Example Song' }] });
+    const seed = { ...track(), id: 'bcdefghijkl', catalog: source };
+    const recommendations = new Recommendations(
+      t.store,
+      deezerCatalog(seed, { radio: [{ title: 'Other Song', artist: 'Other Artist' }] }),
+    );
+    t.store.db.exec('PRAGMA query_only=ON');
+    assert.equal((await p.video(['abcdefghijk']))[0]?.id, 'abcdefghijk');
+    assert.equal((await p.search('Example Song', 5))[0]?.id, 'abcdefghijk');
+    assert.equal((await p.matchSong(source)).id, 'abcdefghijk');
+    assert.equal((await p['youtubeMix'](seed, () => true))[0]?.id, 'abcdefghijk');
+    assert.equal((await recommendations.similar(seed))[0]?.title, 'Other Song');
+    assert.equal(t.store.savingFails, true);
+  } finally {
+    t.close();
+  }
+});

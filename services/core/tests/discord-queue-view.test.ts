@@ -219,6 +219,7 @@ test('a long set can be moved around in from the card, a song and a stream canno
       'krutt:back60',
       'krutt:forward60',
       'krutt:forward300',
+      'krutt:jump',
     ]);
     t.engine.snapshot = () => ({ current: t.engine.current, position: 100 }) as never;
     for (const id of ['back60', 'forward60', 'forward300']) await pressCard(t.bot, 'krutt:' + id);
@@ -273,7 +274,7 @@ test('the card says that radio is still looking instead of calling the queue fin
     const labels = finishedComponents(bot as never)[0]
       .toJSON()
       .components.map((c) => ('label' in c ? c.label : ''));
-    assert.deepEqual(labels, ['Stop'], 'radio can be told not to go on');
+    assert.deepEqual(labels, ['Stop', 'Add'], 'radio can be told not to go on');
   } finally {
     t.close();
   }
@@ -459,13 +460,15 @@ test('the confirmation names one added song and its number in the queue', async 
 async function pressCard(bot: DiscordBot, customId: string) {
   let done = 0;
   bot.updateMessage = async () => {};
+  bot.playerMessage = { ...bot.playerMessage, hold: () => () => {} } as never;
   await bot.interaction({
     ...listener(),
     customId,
     isButton: () => true,
-    deferReply: async () => {},
-    deleteReply: async () => void done++,
-    editReply: async (text: string) => assert.fail(text),
+    // The card is the answer, so nobody gets a private message that only comes and goes.
+    deferReply: async () => assert.fail('a private reply'),
+    deferUpdate: async () => void done++,
+    followUp: async ({ content }: { content: string }) => assert.fail(content),
   } as never);
   assert.equal(done, 1);
 }

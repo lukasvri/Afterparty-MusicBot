@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium } from 'playwright';
+import { openRoomTab } from './room-fixture.ts';
 
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['localhost', '127.0.0.1'].includes(new URL(origin).hostname));
@@ -287,6 +288,7 @@ for (const mode of ['room', 'discord'] as const) {
             (call) => call.action === 'cue',
           ),
         );
+      if (mode === 'room') await openRoomTab(page);
       await page
         .getByText(mode === 'room' ? 'Room settings' : 'Playback settings', { exact: true })
         .click();

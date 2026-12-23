@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { chromium } from 'playwright';
 import type { Room, Video } from '../../../lib/types.ts';
+import { openRoomTab } from './room-fixture.ts';
 
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
@@ -46,6 +47,7 @@ async function open(t: TestContext, width: number, path = `/?room=${code}`) {
     name: 'Friday, after hours',
     current: state.current,
     queue: [song(2, 'Second', 302), song(3, long, 5400), song(4, 'No cover', 214, { image: '' })],
+    playbackKey: 'synthetic-instance',
     playing: state.playing,
     // A real server's clock moves on between reads.
     position: state.position + (Date.now() - openedAt) / 1000,
@@ -385,6 +387,7 @@ test('patch notes start short, and links to older notes still open them', async 
 test('on a phone the buttons take one row, and every one still has its name', async (t) => {
   const { page, errors, answer } = await open(t, 390);
   answer();
+  await openRoomTab(page);
   const names = ['Theater mode', 'TV mode', 'Leave room'].map((name) =>
     page.getByRole('button', { name, exact: true }),
   );
@@ -438,6 +441,14 @@ for (const [width, height] of [
     await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
+    const video = (await page.locator('.audio-stage').boundingBox())!;
+    for (const problem of ['.audio-message', '.error-message']) {
+      const box = (await page.locator(problem).boundingBox())!;
+      assert(
+        box.x >= video.x + video.width || box.y >= video.y + video.height,
+        `${problem} stands beside the player, not on it`,
+      );
+    }
     await enable.click({ trial: true });
     assert.deepEqual(errors, []);
   });

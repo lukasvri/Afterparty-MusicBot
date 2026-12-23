@@ -1,3 +1,4 @@
+import { timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import type { Room } from '../../../../../lib/types.ts';
 import { socialHeaders } from './room-social-client.ts';
@@ -22,7 +23,7 @@ export function createReactionSender(options: Options = {}) {
       method: 'POST',
       headers: socialHeaders(storage, room.code),
       cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
+      signal: timeoutSignal(8000),
       body: JSON.stringify({
         ...fields,
         scope: room.mode === 'discord' ? 'guild' : 'room',

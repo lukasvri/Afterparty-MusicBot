@@ -13,6 +13,18 @@ export function isRadioSet(track: Pick<Track, 'live' | 'duration'>) {
   );
 }
 
+/** Our own list of festival sets. It knows who plays, but not whether a video still works. */
+export type ConcertLibrary = {
+  /** The billing and everybody in it. Empty for a set that is not in the library. */
+  performers: (id: string) => string[];
+  /** Sets by exactly this performer, newest first. Shared sets come last. */
+  by: (name: string) => string[];
+  /** Other sets from the same festival and year. */
+  beside: (id: string) => string[];
+  /** Video details. Sets that are gone are left out. */
+  load: (ids: string[]) => Promise<Track[]>;
+};
+
 export type ConcertRadioInput = {
   seed: Track;
   recent: PublicTrack[];
@@ -21,7 +33,8 @@ export type ConcertRadioInput = {
   search: (query: string) => Promise<Track[]>;
   relatedPerformers: (names: string[]) => Promise<{ artist: string; related: string[] } | null>;
   verifyContent: RadioContentVerifier;
-  /** Performers without a fitting set, tried again after everybody else. */
+  library?: ConcertLibrary;
+  /** Performers without a fitting set and library sets that are gone or refused, tried after all others. */
   barren?: Set<string>;
 };
 
@@ -43,12 +56,19 @@ export function setPerformers(track: Pick<Track, 'title' | 'artist'>): string[] 
   return [...new Set([...parts, channel].filter(Boolean))].slice(0, 4);
 }
 
+/** Details for one set can take seconds, so only the best few are looked up for each pick. */
+const LIBRARY_SETS = 4;
+/** The same small check budget as song radio keeps room controls responsive. */
+const CONTENT_CHECKS = 4;
+
 /**
- * Follow a set with a full set by a related performer. Deezer names related
- * artists; YouTube supplies their sets, which must still pass the AI check.
+ * Follow a set with a full set by a related performer. The catalogs name related artists. Our
+ * own library supplies their sets when it can, and YouTube the rest. All must pass the AI check.
  */
 export async function selectConcertRadio(input: ConcertRadioInput): Promise<Track | null> {
-  const own = setPerformers(input.seed);
+  const { library } = input;
+  const billed = library?.performers(input.seed.id) ?? [];
+  const own = billed.length ? billed : setPerformers(input.seed);
   // The catalog knows few smaller performers. Their own other sets are the next best thing.
   const performers =
     (await input.relatedPerformers(own).catch(() => null)) ??
@@ -74,10 +94,61 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
       (a, b) => last(a) - last(b),
     ),
   ].sort((a, b) => empty(a) - empty(b));
-  let searches = 0,
-    checks = 0;
+  let checks = 0;
+  const playable = (track: Track) =>
+    isRadioSet(track) &&
+    !played.has(track.id) &&
+    track.embeddable &&
+    (track.source ?? 'youtube') === 'youtube' &&
+    track.music !== false &&
+    track.aiGenerated !== true &&
+    metadataAiGenerated(track.title, track.artist) !== true &&
+    !notPerformance.test(track.title);
+  const checked = async (track: Track) => {
+    checks++;
+    return (await input.verifyContent(track).catch(() => 'unknown')) === 'not-observed'
+      ? { ...track, radioRelatedTo: input.seed.id }
+      : null;
+  };
+
+  if (library) {
+    // Without related artists the performer's own sets are close, but not two of them in a row.
+    const lately = [...new Map(input.recent.map((track) => [track.id, track])).values()].slice(-2);
+    const same = (a: string, b: string) => normalized(a) === normalized(b);
+    const enough = (name: string) =>
+      lately.length === 2 &&
+      lately.every((track) => library.performers(track.id).some((item) => same(item, name)));
+    const unplayed = (ids: string[]) => ids.filter((id) => !played.has(id));
+    const sets = names.filter((name) => !enough(name)).map((name) => unplayed(library.by(name)));
+    const gone = (id: string) => Number(input.barren?.has('set:' + id) ?? false);
+    const ids = [
+      ...new Set([
+        // One set by everybody before the second by anybody.
+        ...[0, 1].flatMap((turn) => sets.flatMap((mine) => mine[turn] ?? [])),
+        ...unplayed(library.beside(input.seed.id)).filter((id) =>
+          library.performers(id).every(fresh),
+        ),
+      ]),
+    ]
+      .sort((a, b) => gone(a) - gone(b))
+      .slice(0, LIBRARY_SETS);
+    const found = ids.length ? await library.load(ids).catch(() => null) : null;
+    for (const id of found ? ids : []) {
+      const track = found!.find((item) => item.id === id);
+      if (!track || !playable(track)) {
+        // No answer at all is more likely a slow source than four lost sets.
+        if (found!.length || id === ids[0]) input.barren?.add('set:' + id);
+        continue;
+      }
+      const next = await checked(track);
+      if (next) return next;
+      input.barren?.add('set:' + id);
+    }
+  }
+
+  let searches = 0;
   for (const name of names) {
-    if (searches >= 3) break;
+    if (searches >= 3 || checks >= CONTENT_CHECKS) break;
     searches++;
     let found: Track[];
     try {
@@ -88,23 +159,10 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
     const wanted = normalized(name);
     for (const track of found.slice(0, 10)) {
       const label = ` ${normalized(`${track.title} ${track.artist}`)} `;
-      if (
-        !isRadioSet(track) ||
-        played.has(track.id) ||
-        !track.embeddable ||
-        (track.source ?? 'youtube') !== 'youtube' ||
-        track.music === false ||
-        track.aiGenerated === true ||
-        metadataAiGenerated(track.title, track.artist) === true ||
-        notPerformance.test(track.title) ||
-        !label.includes(` ${wanted} `)
-      )
-        continue;
-      // The same small check budget as song radio keeps room controls responsive.
-      if (checks >= 4) return null;
-      checks++;
-      if ((await input.verifyContent(track).catch(() => 'unknown')) !== 'not-observed') continue;
-      return { ...track, radioRelatedTo: input.seed.id };
+      if (!playable(track) || !label.includes(` ${wanted} `)) continue;
+      if (checks >= CONTENT_CHECKS) return null;
+      const next = await checked(track);
+      if (next) return next;
     }
     input.barren?.add(wanted);
   }

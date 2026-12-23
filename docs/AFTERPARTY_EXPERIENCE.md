@@ -4,13 +4,13 @@ This update keeps Discord audio in its existing per-guild engine and gives brows
 
 ## Room playback
 
-`services/core/src/room-state.ts` contains the shared queue rules. Core and the Worker fallback use the same validation, moderation, voting, queue undo and history logic. `Rooms` owns persistence and compare-and-swap revisions. A Core timer advances finished videos even when the host or every browser disconnects. Live streams require an explicit skip. Radio lookups recheck revisions after awaiting results; a newer pause, queue edit or room closure wins. Failed automatic radio ends the completed track cleanly.
+`services/core/src/room-state.ts` contains the shared queue rules. Core and the Worker fallback use the same validation, moderation, voting, queue undo and history logic. `Rooms` owns persistence and compare-and-swap revisions. A Core timer advances finished videos when the host disconnects, and plays the songs people chose when every browser does. Radio stops choosing songs ten minutes after the last person left and goes on when somebody returns. Live streams require an explicit skip. Radio lookups recheck revisions after awaiting results; a newer pause, queue edit or room closure wins. Failed automatic radio ends the completed track cleanly.
 
-The Worker fallback advances expired tracks when a room is read. Unattended progression without any connected clients requires Core. Core and the website must be updated together for the new commands. Existing room records and database tables are reused; missing fields get backward-compatible defaults.
+The Worker fallback advances expired tracks when a room is read. Playing a queue on without any connected clients requires Core. Core and the website must be updated together for the new commands. Existing room records and database tables are reused; missing fields get backward-compatible defaults.
 
 ## Authority and privacy
 
-The website verifies owner and cohost credentials before forwarding commands. Guests can request tracks, vote for queued tracks and vote to skip. Three distinct browser participant votes skip a track; this is casual browser participation, not verified-person voting. Votes do not automatically reorder the queue. Owners and cohosts retain manual ordering controls.
+The website verifies owner and cohost credentials before forwarding commands. Guests can request tracks, vote for queued tracks and vote to skip. A track is skipped when more than half of the devices in the room vote for it, and never more than three: one vote for one device, two for two or three, three from four on. Core counts the devices itself: the open live streams, or the visitors the website spoke for in the last 15 seconds when those are more, so a device whose stream is reconnecting still counts. The website names each visitor only by a hash for that room. A TV and a phone used as a remote are devices, a request cannot supply the number, and without a count (nobody was heard from, or the website fallback runs the room) it takes three. When others leave after voting, nothing is skipped by itself, but the next press by anybody is enough. A vote that radio cannot follow keeps the song, as for the host. This is casual browser participation, not verified-person voting. Owners and cohosts retain manual ordering controls.
 
 Invitations are single-use, room-specific capabilities. Only owners can issue or revoke invitations or transfer ownership. Transfer revokes old cohosts and outstanding invitations. Invitation hashes stay in D1; immutable Core authority remains separate from transferable website ownership. Public snapshots use an explicit field allowlist and never contain invitation hashes, vote identities or host credentials.
 
@@ -40,9 +40,9 @@ side panel, stacked below the player on narrow screens. Hidden panels are inert,
 while searches, unfinished library fields and metadata jobs retain their state.
 The library mounts only after its first explicit visit. Room and device settings
 share the player disclosure; optional social extras stay within the player card.
-A mobile dock returns directly to player, search, queue and library. One room
-invitation panel groups QR and public-link copying, with selection after clipboard
-failure. The library groups collection, import and festival sections under local jump links.
+On a phone the video stays above the tabs for queue, search, library and room. One room
+invitation panel beside the video groups sharing, public-link copying and the QR code, with
+selection after clipboard failure. The library groups collection, import and festival sections under local jump links.
 `rooms/RoomQueue.svelte` owns compact native track disclosures and keyboard focus;
 existing clients retain command authority and revision checks. Room discovery
 filters the loaded list locally, preserves good cards after a failed refresh and
@@ -152,6 +152,12 @@ EOF during a fade retains incoming progress and its original clock segment.
 The configured fade is honored whenever the remaining source tail can cover it,
 including the canonical six-second default. Shorter tails retain the quarter-tail
 fallback; incoming-source eligibility and per-server saved values remain intact.
+Once a source has ended, its rest is in the reserve, so the fade ends where the
+music ends and not where the file does. Up to 15 seconds of silence at the end
+and 10 at the start (below -50 dB) are left out. The new song's clock begins at
+its first kept frame. Public concerts, live streams and a chosen start position
+keep every second. The fade is equal-power. Only when the sum would clip does
+the mixer take back what is needed, once and without letting go within the fade.
 Real FFmpeg regressions cover six seconds of overlap, seeked tails, paced reads,
 reserve retention, late cancellation, failures and disposal. These improvements
 remain separate from real Discord voice/provider listening acceptance.

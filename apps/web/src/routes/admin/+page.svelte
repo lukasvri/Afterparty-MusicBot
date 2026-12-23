@@ -5,6 +5,7 @@
   import DJDesk from '#lib/admin/DJDesk.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
+  import { queueKeys } from '#lib/rooms/queue-keys.ts';
 
   import { onMount } from 'svelte';
   import {
@@ -45,6 +46,7 @@
   const selected = $derived(view.guilds.find((guild) => guild.id === view.guildId));
   const detail = $derived(view.detail);
   const playback = $derived(detail?.state);
+  const rowKeys = $derived(queueKeys(playback?.queue ?? []));
   const invite = $derived(safeAdminLink(view.invite, view.guildId || undefined));
   onMount(() => {
     client = createAdminClient();
@@ -251,6 +253,10 @@
               {label}
             </button>{/each}
         </nav>
+        {#if detail?.audio?.savingFails}<p class="notice error" role="alert">
+            Core cannot save, so the disk on its host may be full. The music goes on, but a restart
+            would bring back an older queue and position.
+          </p>{/if}
         {#if !detail}<p role="status">Loading {selected?.name}…</p>
           <button
             class="button secondary"
@@ -383,7 +389,7 @@
             </form>
             <h3>Up next <span class="muted">{playback?.queue.length ?? 0}</span></h3>
             <ol class="queue">
-              {#each playback?.queue ?? [] as video, index (`${video.entryId ?? video.id}:${index}`)}<li>
+              {#each playback?.queue ?? [] as video, index (rowKeys[index])}<li>
                   <QueueTrack {video} {index} />
                   <div class="queue-actions">
                     <button
@@ -444,6 +450,15 @@
                     </li>{/each}
                 </ul>
               </details>
+              {#if Object.keys(detail.audio.counters ?? {}).length}<details>
+                  <summary>Totals since the bot started</summary>
+                  <p class="muted">All servers together.</p>
+                  <ul>
+                    {#each Object.entries(detail.audio.counters ?? {}) as [name, count]}<li>
+                        {name} · {count}
+                      </li>{/each}
+                  </ul>
+                </details>{/if}
             </section>{/if}
         {:else if tab === 'settings'}
           <form

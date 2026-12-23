@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium, type Locator } from 'playwright';
 import type { Room, Video } from '../../../lib/types.ts';
 import { CONCERT_CATALOG, CONCERT_PLAYLISTS } from '../../../lib/concert-catalog.ts';
+import { openRoomTab } from './room-fixture.ts';
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
 const code = 'LIBRARY1',
@@ -286,6 +287,7 @@ test('changing music tools keeps the existing playlist preview instead of cancel
     await f.page.getByRole('button', { name: 'Load playlist', exact: true }).click();
     await f.page.getByText('Loading playlist…', { exact: true }).waitFor();
     await f.page.getByRole('button', { name: 'Search', exact: true }).click();
+    await openRoomTab(f.page);
     await f.page.getByText('Room settings', { exact: true }).click();
     await f.page.getByLabel('Your display name', { exact: true }).fill('Music host');
     f.complete();
@@ -325,6 +327,7 @@ test(
         .fill('https://www.youtube.com/playlist?list=PL1234567890123456789');
       await f.page.getByRole('button', { name: 'Load playlist', exact: true }).click();
       await f.page.getByText('Loading playlist…', { exact: true }).waitFor();
+      await openRoomTab(f.page);
       await f.page.getByRole('button', { name: 'Leave room', exact: true }).click();
       await f.page.getByRole('heading', { name: 'Start something good', exact: true }).waitFor();
       await f.page.waitForTimeout(100);
@@ -511,6 +514,14 @@ test(
       assert(top >= 0 && top < 400, `the festival sets are in view (${top})`);
       await search.fill('nobody plays under this name');
       await catalog.getByText(/^No sets match this search/).waitFor();
+      await catalog.getByLabel('Festival', { exact: true }).selectOption('');
+      await search.fill('martin garix');
+      await catalog
+        .getByText(/^Nothing matches “martin garix”\. Showing \d+ sets for martin garrix$/i)
+        .waitFor();
+      assert.match(await sets.first().innerText(), /Martin Garrix/i);
+      await search.fill('david guetta ultra 2025');
+      await catalog.getByText(/^No set matches all of .* other sets by david guetta$/i).waitFor();
       assert.equal(
         await f.page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
         false,

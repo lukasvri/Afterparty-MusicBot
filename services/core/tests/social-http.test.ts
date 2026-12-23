@@ -290,14 +290,14 @@ test('social pressure reserves the public socket budget and forged forwarding he
       await response.arrayBuffer();
     }
     for (let i = 0; i < 600; i++) {
-      const response = await fetch(base + '/health', {
+      const response = await fetch(base + '/v1/state', {
         headers: forged(i + 620),
         signal: AbortSignal.timeout(5000),
       });
       assert.equal(response.status, 200, `reserved public request ${i + 1}`);
       await response.arrayBuffer();
     }
-    const exhausted = await fetch(base + '/health', {
+    const exhausted = await fetch(base + '/v1/state', {
       headers: forged(2001),
       signal: AbortSignal.timeout(5000),
     });

@@ -28,6 +28,20 @@ condition instead of pretending that local settings control Discord.
   per mixer. The fade starts only after its buffer is ready. A slow or failed next source
   cannot block available main-track frames. If it is not ready, playback continues without
   the scheduled fade. At the real end of the main source, the normal next-track path applies.
+- Silence between songs is left out of a transition in ordinary Discord music, with or without
+  crossfade: at most 15 seconds at the end of a song and 10 at the start of the next, below
+  -50 dB. It is found in the audio that is already decoded, so it needs no analysis and no
+  request. An opening that is silent for longer is left alone. A song that is added while only
+  the silent end is left takes over at its first sound, once that is found. Public concerts are
+  never cut, because the website shows the whole video. A change of song that still has more than
+  one second below -45 dB is counted as `quiet-transition` in the diagnostics.
+- The loudness scan of a song is a process of its own with low priority, one at a time for all
+  servers. It holds only numbers, never audio, and it ends when the song is skipped, stopped or
+  closed. Playback never waits for it. The gain is constant within a song, apart from one slow
+  glide when a song starts before it is measured. A song whose scan fails, or that starts while
+  scans are paused, stays at the usual gain of measured songs, so a refusal is never heard as a
+  jump. When the disk cannot be written, results stay in memory until a restart. Public concerts
+  get a gain too, but no cut.
 - The decoder's six-second data deadline precedes the sink's seven-second missed-frame limit.
   An unfinished sink source is an interruption, not a natural end. Recovery retries the same
   entry at the consumed position at most twice, then advances. Explicit stop and pause remain
@@ -54,6 +68,8 @@ condition instead of pretending that local settings control Discord.
   bot follows. `/stop` and `/disconnect` work from the new channel too.
 - An explicit stop clears the queue, but the player offers the stopped songs back, at the same
   position, until something else is queued. This is in memory only and ends with a Core restart.
+- A Core restart brings an interrupted song back at the volume and repeat mode it had. After
+  `/stop`, the next start uses the default volume without repeat.
 - The sleep timer is a saved moment. It holds through an outage or a Core restart, and a moment
   that passed while Core was down stops the saved music. Stopping, disconnecting or leaving an
   empty or finished channel ends it, so it never cuts off a later session.
@@ -68,8 +84,12 @@ condition instead of pretending that local settings control Discord.
 
 Admin diagnostics expose missing frames, longest interruption, maximum event-loop delay and
 up to 50 recent fixed-code audio events. FFmpeg stderr is reduced to fixed categories, never
-stored or displayed verbatim. Voice reconnects include elapsed time. Diagnostics are in memory
-and reset on restart. `/health` includes aggregate audio buffering/interruption information.
+stored or displayed verbatim. Voice reconnects include elapsed time. Rare events are also counted
+by fixed names for all servers together. Diagnostics are in memory and reset on restart. When the
+disk does not take Core's automatic saves (position, queue and history), the music goes on, new
+songs can still be found, and commands from the website are kept in memory. The queue and the
+position are tried again every second, and administration says so until saving works again; the log and `save-failed` in the events repeat it
+at most once a minute. `/health` includes aggregate audio buffering/interruption information.
 Browser-local `window.afterpartyPlaybackDiagnostics()` returns bounded anonymous buffer and
 correction events; it does not upload them.
 

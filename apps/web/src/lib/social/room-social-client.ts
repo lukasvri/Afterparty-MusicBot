@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import type { Room } from '../../../../../lib/types.ts';
 import {
@@ -165,7 +166,7 @@ export function createRoomSocialClient(
         method: 'POST',
         headers: headers(),
         cache: 'no-store',
-        signal: AbortSignal.any([lifecycle.signal, controller.signal, AbortSignal.timeout(8000)]),
+        signal: anySignal([lifecycle.signal, controller.signal, timeoutSignal(8000)]),
         body: JSON.stringify({
           ...fields,
           scope,
@@ -266,7 +267,7 @@ export function createRoomSocialClient(
         method: 'POST',
         headers: headers(),
         cache: 'no-store',
-        signal: AbortSignal.any([lifecycle.signal, controller.signal, AbortSignal.timeout(75000)]),
+        signal: anySignal([lifecycle.signal, controller.signal, timeoutSignal(75000)]),
         body: JSON.stringify({ scope, scopeId, token, action: 'stream' }),
       });
       if (!active(version)) return;

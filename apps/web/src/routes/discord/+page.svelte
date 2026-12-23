@@ -7,9 +7,11 @@
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import QueueTrack from '#lib/ui/QueueTrack.svelte';
   import SongProgress from '#lib/rooms/SongProgress.svelte';
+  import { queueKeys } from '#lib/rooms/queue-keys.ts';
   import { queueTime } from '#lib/rooms/queue-time.ts';
   import { roomQueueCapacity } from '../../../../../services/core/src/protocol.ts';
   import { onMount, tick as afterRender } from 'svelte';
+  import { closeAddress, followAddress, openAddress } from '#lib/ui/address.ts';
   import { page } from '$app/state';
   import { createDiscordClient, type ConcertView } from '#lib/concert/discord-client.ts';
   import { request } from '../../../../../lib/browser-api.ts';
@@ -17,6 +19,7 @@
   import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import TvUpNext from '#lib/rooms/TvUpNext.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
@@ -47,7 +50,8 @@
     resultPage = $state(0);
   const shownResults = $derived(view.results.slice(resultPage * 10, (resultPage + 1) * 10));
   const resultPages = $derived(Math.max(1, Math.ceil(view.results.length / 10)));
-  let invitationExpanded = $state(false);
+  let inviting = $state(false);
+  let inviteButton = $state<HTMLButtonElement>();
   let theater = $state(false);
   let tick = $state(0);
   let tv = $state(false);
@@ -55,10 +59,9 @@
   let playerFailed = $state(false);
   function toggleTV() {
     tv = !tv;
-    const url = new URL(location.href);
-    if (tv) url.searchParams.set('tv', '1');
-    else url.searchParams.delete('tv');
-    history.replaceState(history.state, '', url);
+    inviting = false;
+    if (tv) void openAddress((url) => url.searchParams.set('tv', '1'));
+    else void closeAddress((url) => url.searchParams.delete('tv'));
   }
   const target = $derived.by(() => {
     void tick;
@@ -66,16 +69,22 @@
     void view.connected;
     return client?.playback() ?? { position: 0, playing: false, stale: true, startsIn: 0 };
   });
+  // After Back from another page, the router keeps the address of a view beside its own.
+  const opened = (page.shallow?.url ?? page.url).searchParams;
   let guildId = $state('');
+  /** A festival set that somebody chose to play in Discord. */
+  let chosenSet = $state(/^[\w-]{11}$/.exec(opened.get('set') ?? '')?.[0] ?? '');
   /** A link or a choice named the server, so its concert comes before the form. */
-  let chosen = $state(/^\d{14,22}$/.test(page.url.searchParams.get('guildId') ?? ''));
+  let chosen = $state(/^\d{14,22}$/.test(opened.get('guildId') ?? ''));
   let choosing = $state(false);
   let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
   const concert = $derived(view.state);
+  const tvLayout = $derived(tv && Boolean(concert?.current));
   const canChange = $derived(chosen && (view.loading || Boolean(concert)));
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
   const queueTotal = $derived(queueTime(queue));
+  const rowKeys = $derived(queueKeys(queue));
   const online = $derived(view.connected && concert?.online === true);
   const canManage = $derived(view.queue?.canManage === true);
   const browserPlayerAvailable = $derived(
@@ -98,9 +107,14 @@
   const controlsDisabled = $derived(view.busy || controlsUnavailable);
   onMount(() => {
     tv = new URL(location.href).searchParams.get('tv') === '1';
+    const unfollow = followAddress((url) => {
+      inviting = false;
+      tv = url.searchParams.get('tv') === '1';
+      chosenSet = /^[\w-]{11}$/.exec(url.searchParams.get('set') ?? '')?.[0] ?? '';
+    });
     client = createDiscordClient();
     const unsubscribe = client.subscribe((value) => {
-      if (value.guildId !== view.guildId) invitationExpanded = false;
+      if (value.guildId !== view.guildId) inviting = false;
       if (value.loading || value.guildId !== view.guildId) {
         playerFailed = false;
         panel = 'queue';
@@ -125,10 +139,15 @@
     return () => {
       clearInterval(ticker);
       controller.abort();
+      unfollow();
       unsubscribe();
       client?.destroy();
     };
   });
+  function closeInvitation() {
+    inviting = false;
+    inviteButton?.focus();
+  }
   async function selectServer() {
     // The form stays until a choice succeeds, whatever the page shows meanwhile.
     choosing = true;
@@ -165,21 +184,35 @@
   class={[
     'concert-shell app-page',
     {
-      'tv-mode': tv && Boolean(concert?.current),
-      'theater-mode': theater && !tv && Boolean(concert?.current),
+      'tv-mode': tvLayout,
+      'theater-mode': theater && !tvLayout,
     },
   ]}
 >
   {#if concert?.current}<Ambience image={concert.current.image} />{/if}
-  <AppHeader active="concerts" guildId={view.guildId} hidden={tv && Boolean(concert?.current)} />
+  <AppHeader active="concerts" guildId={view.guildId} hidden={tvLayout} />
   <main class="app-main" id="concert">
+    {#snippet nextTrack()}
+      <button
+        class="button secondary next-track"
+        aria-label="Next track"
+        disabled={controlsDisabled}
+        onclick={() => {
+          void client?.control('skip');
+        }}
+      >
+        <Icon name="next" /><span>Next track</span>
+      </button>
+    {/snippet}
     {#snippet concertPageActions()}
+      {#if tvLayout}{@render nextTrack()}{/if}
       {#if concert?.current && !tv}<TheaterToggle
           bind:active={theater}
           controls="concert-player"
         />{/if}
       {#if view.guildId && (concert?.current || tv)}<TvModeActions
           active={tv}
+          resting={!(concert?.current && concert.playing)}
           onToggle={toggleTV}
           onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
         />{/if}
@@ -197,8 +230,10 @@
         </button>{/if}
       {#if concert?.current && !tv}<button
           class="button primary"
-          aria-expanded={invitationExpanded}
-          onclick={() => (invitationExpanded = !invitationExpanded)}
+          bind:this={inviteButton}
+          aria-expanded={inviting}
+          aria-controls="concert-invitation"
+          onclick={() => (inviting = !inviting)}
         >
           <span>Invite <span class="phone-hidden">friends</span></span>
         </button>{/if}
@@ -209,7 +244,7 @@
         ? undefined
         : 'One shared queue. Listen in Discord or enable synchronized video here.'}
       actions={concertPageActions}
-      compact={tv && Boolean(concert?.current)}
+      compact={tvLayout}
     />
     {#if choosing || !canChange}<section
         class="server-picker context-bar"
@@ -252,9 +287,29 @@
         </p>
       </section>{/if}
 
+    {#if chosenSet && !tvLayout && !view.loading}
+      {#await import('#lib/concert/SetForConcert.svelte') then { default: SetForConcert }}
+        <SetForConcert
+          videoId={chosenSet}
+          server={concert?.guildName}
+          ready={online && Boolean(concert?.connected)}
+          busy={view.busy || view.adding}
+          queued={[concert?.current, ...queue, ...(view.queue?.state.requests ?? [])].some(
+            (video) => video?.id === chosenSet,
+          )}
+          onAdd={() => addTracks([chosenSet], true)}
+          onClose={() => {
+            chosenSet = '';
+            void closeAddress((url) => url.searchParams.delete('set'));
+          }}
+        />
+      {:catch}<p class="error-message" role="alert">
+          The set could not load. Check your connection and open the link again.
+        </p>{/await}
+    {/if}
     {#if view.loading}<p class="empty-stage" role="status">Connecting to the stage…</p>
     {:else}
-      <section class="concert-content" aria-label="Concert state">
+      <section class={['concert-content', { 'tv-grid': tvLayout }]} aria-label="Concert state">
         <div class="current-track" id="concert-player">
           <div class="section-heading">
             <h2>{concert?.guildName ?? 'Discord concert'}</h2>
@@ -298,7 +353,7 @@
                   }}
                 />{/key}
             {:else}
-              <div class="concert-art">
+              <div class="concert-art tv-picture">
                 <img
                   src={concert.current.image}
                   alt=""
@@ -312,20 +367,12 @@
                 ? ''
                 : ' Video and sound start here when it is back.'}
             </p>
-            <div class="concert-playback">
+            <div class={['concert-playback', { 'tv-song': tvLayout }]}>
               <div class="track-meta">
                 <h2>{concert.current.title}</h2>
                 <p>{concert.current.artist}</p>
               </div>
-              <button
-                class="button secondary"
-                disabled={controlsDisabled}
-                onclick={() => {
-                  void client?.control('skip');
-                }}
-              >
-                <Icon name="next" />Next track
-              </button>
+              {#if !tvLayout}{@render nextTrack()}{/if}
               <div class="concert-progress">
                 <SongProgress
                   song={concert.current}
@@ -336,7 +383,7 @@
             {#if !tv && view.audioRoom?.current && view.audioLive}
               <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} />
             {/if}
-            {#if !browserPlayerAvailable || playerFailed}
+            {#if !tvLayout && (!browserPlayerAvailable || playerFailed)}
               <details class="concert-recovery">
                 <summary>Discord playback controls</summary>
                 <p>
@@ -378,19 +425,22 @@
           {/if}
           {#if view.notice}<p class="search-summary" role="status">{view.notice}</p>{/if}
         </div>
-        {#if view.guildId && (invitationExpanded || tv)}<div class="concert-share">
-            {#key view.guildId}<RoomSharing
-                code={concert?.roomCode ?? 'DISCORD1'}
-                guildId={view.guildId}
-                {tv}
-                bind:expanded={invitationExpanded}
-                showToggle={false}
-              />{/key}
-            {#if tv && view.audioRoom?.current && view.audioLive}
+        {#if view.guildId && tvLayout}<div class="concert-share tv-side">
+            <p class="tv-name">{concert?.guildName ?? 'Discord concert'}</p>
+            <RoomSharing guildId={view.guildId} tv />
+            <TvUpNext {queue} />
+            {#if view.audioRoom?.current && view.audioLive}
               <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
             {/if}
           </div>{/if}
         <section class="concert-workspace" aria-label="Concert music tools">
+          {#if inviting && view.guildId && !tvLayout}<div class="invite-panel">
+              <RoomSharing
+                guildId={view.guildId}
+                id="concert-invitation"
+                onClose={closeInvitation}
+              />
+            </div>{/if}
           {#if view.adding}<button
               class="button secondary"
               onclick={() => client?.cancelAdditions()}
@@ -496,7 +546,7 @@
                   </div>
                   {#if queue.length}
                     <ol class="queue-list">
-                      {#each queue as video, index (video.entryId ?? video.id)}
+                      {#each queue as video, index (rowKeys[index])}
                         <li>
                           <QueueTrack {video} {index} />
                           <div class="song-actions">
@@ -633,7 +683,7 @@
         </button>
       </div>{/if}
   </main>
-  <AppFooter hidden={tv && Boolean(concert?.current)} />
+  <AppFooter hidden={tvLayout} />
 </div>
 
 <style>
@@ -654,9 +704,8 @@
   .concert-recovery .button {
     margin: 4px 8px 4px 0;
   }
-  .concert-share {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .invite-panel {
+    margin-bottom: 16px;
   }
   .tv-mode .server-picker,
   .tv-mode .concert-queue {
@@ -694,56 +743,21 @@
     font-size: 12px;
     margin-top: 18px;
   }
-  .tv-mode :global(.playback-diagnostics),
-  .tv-mode .permission-note {
-    display: none;
-  }
   .concert-shell.tv-mode {
     max-width: none;
   }
-  .tv-mode main {
-    padding: var(--tv-gap) var(--tv-space);
+  .tv-mode .section-heading,
+  .tv-mode .search-summary {
+    display: none;
   }
-  .tv-mode .concert-content {
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-    gap: var(--tv-space);
+  .tv-mode .concert-playback {
+    display: block;
+    margin: 0;
   }
-  .tv-mode .concert-share {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .tv-mode .current-track:has(.concert-recovery) {
-    --concert-recovery-space: 80px;
-  }
-  .tv-mode .current-track:has(.concert-recovery[open]) {
-    --concert-recovery-space: 200px;
-  }
-  .tv-mode .concert-art,
-  .tv-mode :global(.audio-stage:not(.fullscreen)) {
-    width: min(
-      100%,
-      calc((100dvh - var(--tv-control-space) - 90px - var(--concert-recovery-space, 0px)) * 16 / 9)
-    );
-    margin-inline: auto;
-  }
-  .tv-mode .track-meta {
-    padding-block: 8px;
-  }
-  .tv-mode .track-meta h2 {
-    font-size: var(--tv-track);
-  }
-  @media (max-width: 700px) {
-    .tv-mode .concert-content {
-      grid-template-columns: 1fr;
-    }
-    .tv-mode .concert-share {
-      grid-column: 1;
-      grid-row: auto;
-    }
-    .tv-mode .concert-art,
-    .tv-mode :global(.audio-stage:not(.fullscreen)) {
-      width: 100%;
-    }
+  .tv-mode .clock-phase:not(:global(.sr-only)) {
+    margin: calc(0.8 * var(--u)) 0 0;
+    font-size: var(--tv-small);
+    line-height: 1.2;
   }
 
   .clock-phase {
@@ -941,9 +955,6 @@
     border-radius: 0;
     background: transparent;
   }
-  .tv-mode .concert-content {
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-  }
   @media (max-width: 900px) {
     .concert-content {
       grid-template-columns: minmax(0, 1fr);
@@ -955,11 +966,6 @@
     }
     .current-track {
       position: static;
-    }
-  }
-  @media (max-width: 700px) {
-    .tv-mode .concert-content {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

@@ -128,7 +128,10 @@ test('player posts a regular bot message, serializes updates and recovers a dele
       queue: [],
       paused: false,
       loop: false,
-      store: { get: (k: string) => saved.get(k), set: (k: string, v: unknown) => saved.set(k, v) },
+      store: {
+        get: (k: string) => saved.get(k),
+        cache: (k: string, v: unknown) => saved.set(k, v),
+      },
     },
   };
   const player = new PlayerMessage(bot as never);
@@ -245,7 +248,10 @@ function playerFixture() {
       queue: [],
       paused: false,
       loop: false,
-      store: { get: (k: string) => saved.get(k), set: (k: string, v: unknown) => saved.set(k, v) },
+      store: {
+        get: (k: string) => saved.get(k),
+        cache: (k: string, v: unknown) => saved.set(k, v),
+      },
     },
   };
   return {
@@ -271,7 +277,11 @@ test('play confirmation brings the complete player to the bottom and retires the
   assert.match(p.embeds[0].data.author!.name, /Now playing/);
   assert.equal(p.embeds[0].data.title, 'Song');
   assert.equal(p.embeds[0].data.url, 'https://www.youtube.com/watch?v=abcdefghijk');
-  assert.match(p.embeds[0].data.description!, /`0:25` ━+●─+ `1:40`/);
+  assert.match(
+    p.embeds[0].data.description!,
+    /\n━+●─+ `1:40` · ends <t:\d{10}:t> \(<t:\d{10}:R>\)$/,
+    'Discord counts down by itself',
+  );
   assert.equal(p.embeds[0].data.color, 0xff263e);
   assert.equal(p.components.length, 2);
   const labels = p.components.flatMap((r) =>
@@ -398,7 +408,7 @@ test('Player timeline is bounded and the image sits beside the text, with two bu
   const rows = playerComponents(t.bot as never).map((r) => r.toJSON());
   assert.deepEqual(
     rows.map((r) => r.components.length),
-    [4, 4],
+    [4, 5],
   );
   assert.equal(rows[0].components[2].style, 1);
   assert.equal(rows[0].components[3].style, 4);
@@ -409,9 +419,13 @@ test('Player timeline is bounded and the image sits beside the text, with two bu
   assert.equal(resume.emoji?.name, '▶️');
   t.state.current.concert = true;
   t.bot.guildId = '111111111111111';
-  const concert = playerComponents(t.bot as never)[1].components;
-  assert.equal(concert.length, 5);
-  const link = concert[4].toJSON();
+  const concert = playerComponents(t.bot as never);
+  assert.deepEqual(
+    concert.map((row) => row.components.length),
+    [4, 5, 1],
+    'the video has a row of its own, so no other button has to go',
+  );
+  const link = concert[2].components[0].toJSON();
   assert('url' in link);
   assert.equal(link.url, 'https://example.test/discord?guildId=111111111111111');
 });

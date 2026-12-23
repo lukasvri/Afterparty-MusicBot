@@ -9,6 +9,7 @@ import {
   ROOM_START_LEAD_MS,
   readRoomLead,
   roomStartLead,
+  skipVotesNeeded,
   type RoomVideo,
 } from '../src/protocol.ts';
 import { roomRecommendation } from '../src/room-radio.ts';
@@ -901,6 +902,27 @@ test('skip shares an in-flight radio lookup and takes priority over prefetch', a
     store.close();
   }
 });
+test('the last skip vote joins a prefetch on its way instead of losing to it', async () => {
+  const { rooms, store, input } = setup();
+  const gate = deferred<RoomVideo[]>();
+  rooms.search = () => gate.promise;
+  rooms.devices = () => 1;
+  try {
+    const preload = rooms.control('TESTROOM', { ...input, action: 'radio-prefetch' });
+    const skip = rooms.control('TESTROOM', {
+      action: 'skip-vote',
+      version: 1,
+      participantHash: 'b'.repeat(64),
+      actorHash: 'guest',
+    });
+    gate.resolve([next]);
+    await preload;
+    assert.equal((await skip).current?.id, next.id);
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
 test('an unsuccessful early skip keeps the current song and allows retry', async () => {
   const { rooms, store, input } = setup();
   try {
@@ -1175,6 +1197,129 @@ test('votes order the queue only when the host wants it, and radio stays last', 
     assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }), 'dbca');
     assert.equal(act({ action: 'vote', videoId: 'aaaaaaaaaaa' }, 'e'), 'dbac');
     assert(!JSON.stringify(rooms.snapshot('TESTROOM')).includes('b'.repeat(64)));
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('the votes a skip needs follow the devices in the room, and never pass three', () => {
+  const needed = [undefined, 0, 1, 2, 3, 4, 5, 10, 200].map((devices) => skipVotesNeeded(devices));
+  assert.deepEqual(needed, [3, 3, 1, 2, 2, 3, 3, 3, 3]);
+});
+
+test('two people can skip together, and a request cannot say how many they are', async () => {
+  const { store, rooms } = setup();
+  let devices = 2;
+  const vote = (actor: string, extra = {}) =>
+    rooms.control('TESTROOM', {
+      action: 'skip-vote',
+      version: rooms.snapshot('TESTROOM').version,
+      participantHash: actor.repeat(64),
+      actorHash: 'guest',
+      ...extra,
+    });
+  try {
+    rooms.devices = () => devices;
+    rooms.search = async () => [next];
+    assert.equal(rooms.snapshot('TESTROOM').skipVotesNeeded, 2);
+    const first = await vote('b', { devices: 1, viewers: 1, skipVotesNeeded: 1 });
+    assert.equal(first.current?.id, seed.id);
+    assert.equal(first.skipVotes, 1);
+    assert.equal((await vote('b')).skipVotes, 0, 'a vote can be taken back');
+    await vote('b');
+    // The last vote finds the next song although the queue is empty.
+    const skipped = await vote('c');
+    assert.equal(skipped.current?.id, next.id);
+    assert.equal(skipped.skipVotes, 0);
+
+    devices = 4;
+    assert.equal(rooms.snapshot('TESTROOM').skipVotesNeeded, 3);
+    await vote('b');
+    await vote('c');
+    assert.equal(rooms.snapshot('TESTROOM').current?.id, next.id);
+    // Two have left. Nobody skips by leaving, but one press is enough now.
+    devices = 2;
+    assert.equal(rooms.snapshot('TESTROOM').skipVotes, 2);
+    rooms.search = async () => [
+      { ...next, id: 'third000001', title: 'Third Artist - Third Song | Future House' },
+    ];
+    assert.equal((await vote('b')).current?.id, 'third000001');
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('a skip vote that radio cannot follow keeps the song, as the host sees it too', async () => {
+  const { store, rooms } = setup();
+  try {
+    rooms.devices = () => 1;
+    rooms.search = async () => [];
+    await assert.rejects(
+      rooms.control('TESTROOM', {
+        action: 'skip-vote',
+        version: 1,
+        participantHash: 'b'.repeat(64),
+        actorHash: 'guest',
+      }),
+      /Radio could not find/,
+    );
+    assert.equal(rooms.snapshot('TESTROOM').current?.id, seed.id);
+    assert.equal(rooms.snapshot('TESTROOM').playing, true);
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
+test('adding and voting need no current revision, and every other action does', () => {
+  const { store, rooms, input } = setup();
+  const guest = { actorHash: 'guest', participantHash: 'b'.repeat(64), version: 1 };
+  const song = (id: string) => ({ ...next, id });
+  const refused = (work: () => unknown, status: number) =>
+    assert.throws(work, (error: { status?: number }) => error.status === status);
+  try {
+    // Two people press in the same second, and both saw the same room.
+    rooms.mutate('TESTROOM', { ...input, action: 'add', video: song('first000001') });
+    rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('second00001') });
+    rooms.mutate('TESTROOM', { ...guest, action: 'vote', videoId: 'second00001' });
+    const state = rooms.snapshot('TESTROOM');
+    assert.deepEqual(
+      state.queue.map((track) => track.id),
+      ['first000001', 'second00001'],
+    );
+    assert.equal(state.voteCounts?.second00001, 1);
+    assert.equal(state.version, 4);
+    // The room as it is now still decides.
+    refused(
+      () => rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('first000001') }),
+      409,
+    );
+    refused(
+      () => rooms.mutate('TESTROOM', { ...guest, action: 'vote', videoId: 'removed0001' }),
+      409,
+    );
+    for (const action of ['pause', 'play', 'seek', 'next', 'remove', 'move', 'clear', 'undo'])
+      refused(
+        () => rooms.mutate('TESTROOM', { ...input, action, videoId: 'first000001', to: 1 }),
+        409,
+      );
+    refused(() => rooms.mutate('TESTROOM', { ...guest, action: 'skip-vote' }), 409);
+    rooms.mutate('TESTROOM', { ...input, action: 'approval', enabled: true, version: 4 });
+    rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('waiting0001') });
+    assert.equal(rooms.snapshot('TESTROOM').queue.length, 2);
+    assert.equal(rooms.snapshot('TESTROOM').requests?.length, 1);
+    for (let i = 3; i < 50; i++)
+      rooms.mutate('TESTROOM', {
+        ...input,
+        action: 'add',
+        video: song(`many${String(i).padStart(7, '0')}`),
+      });
+    refused(
+      () => rooms.mutate('TESTROOM', { ...input, action: 'add', video: song('toomany0001') }),
+      400,
+    );
   } finally {
     rooms.dispose();
     store.close();

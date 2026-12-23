@@ -8,7 +8,6 @@ test('browser connections allow only self and explicitly configured HTTPS servic
   assert.deepEqual(browserConnections('https://core.example', dsn), [
     "'self'",
     'https://core.example',
-    'wss://core.example',
     'https://o123.ingest.de.sentry.io',
   ]);
   assert.deepEqual(browserConnections(null, 'https://attacker.invalid/1'), ["'self'"]);

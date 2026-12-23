@@ -3,7 +3,7 @@
 </script>
 
 <PublicPage title="Privacy Policy">
-  <p class="service-date">Effective: 22 December 2026</p>
+  <p class="service-date">Effective: 23 December 2026</p>
   <p>
     This policy describes the hosted Afterparty Discord bot and Afterparty website. The service is
     operated by Discord user <strong>lukasvri</strong>, who handles privacy requests through the
@@ -35,13 +35,16 @@
     <li>
       <strong>Website security and preferences:</strong> session cookies, random visitor identifiers,
       hashes derived from IP addresses, request counters and operational errors support authentication,
-      viewer counts, rate limits and troubleshooting. Hosting providers process connection information
-      such as IP addresses and request metadata.
+      viewer counts, rate limits and troubleshooting. For live playback the website gives the audio engine
+      a keyed hash of your IP address, never the address itself, so that one visitor cannot take the connections
+      of all others. The audio engine keeps that hash only in memory. Hosting providers process connection
+      information such as IP addresses and request metadata.
     </li>
     <li>
       <strong>Device storage:</strong> your browser can retain language, volume, playback timing, display
-      name, visitor ID, room host credentials and saved evening settings in local storage. These remain
-      until you clear the site’s browser data or remove them through the interface.
+      name, visitor ID, room host credentials, saved evening settings and the rooms you opened recently
+      (name, code, whether you host and when the room ends) in local storage. These remain until you clear
+      the site’s browser data or remove them through the interface.
     </li>
     <li>
       <strong>Copyright requests:</strong> the <a href="/copyright">notice preparation form</a> keeps
@@ -54,19 +57,22 @@
   </ul>
   <p>
     The bot uses server and voice-state events. It does not request Discord’s Message Content,
-    Server Members or Presence privileged intents. Its audio engine sends music to voice channels;
-    it does not record participants’ conversations.
+    Server Members or Presence privileged intents. When someone chooses <strong>Play this</strong> on
+    a message, the bot reads that one message to find its music links or song name, and does not keep
+    the message. Its audio engine sends music to voice channels; it does not record participants’ conversations.
   </p>
   <h2>Visibility and service providers</h2>
   <p>
     Queues, current tracks and player messages are visible to people with access to the relevant
-    Discord channel or shared room. Room display names, requests and votes may be visible to other
-    participants. During Guess the Song, your name on the server, answers and points are visible to
-    the people in the bot’s voice channel and in the channel with the game’s message. Rooms are
-    private by default; choosing public visibility lists the room. Shared concert playback and
-    concert history can appear on the public website. Ordinary Discord music and private member
-    details are filtered from the public concert feed. Reactions in rooms and concerts are shown to
-    everyone listening, without a name.
+    Discord channel or shared room. If the bot has the permission for it, the current song is also
+    shown under the name of the voice channel, to everyone who can see that channel. Server managers
+    can turn this off. Room display names, requests and votes may be visible to other participants.
+    During Guess the Song, your name on the server, answers and points are visible to the people in
+    the bot’s voice channel and in the channel with the game’s message. Rooms are private by
+    default; choosing public visibility lists the room. Shared concert playback and concert history
+    can appear on the public website. Ordinary Discord music and private member details are filtered
+    from the public concert feed. Reactions in rooms and concerts are shown to everyone listening,
+    without a name.
   </p>
   <p>
     Discord processes bot interactions and optional sign-in. The website hosting platform and
@@ -79,10 +85,10 @@
     of the songs you choose are sent to us to find them. Embedded YouTube players and thumbnails
     make requests from your browser, including the festival pictures on the front page. Music rooms
     load the YouTube player automatically when a video is available, including when you join using a
-    room link or add the first song. Guess the Year on the Games page loads it when a round starts,
-    unless you chose to listen on another screen. Your browser may require a further tap to allow
-    sound. Display fonts are served by the website. Media providers may process connection data
-    under their own policies.
+    room link or add the first song. The code on a TV opens the room without the player. Guess the
+    Year on the Games page loads it when a round starts, unless you chose to listen on another
+    screen. Your browser may require a further tap to allow sound. Display fonts are served by the
+    website. Media providers may process connection data under their own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data
@@ -103,11 +109,12 @@
   <h2>Storage and retention</h2>
   <p>
     Server settings, favorites, saved queues and bot playback history persist in per-server bot
-    databases until removed or deleted by the operator. Removing the bot from a server does not
-    currently delete those databases automatically. Temporary website rooms expire after 48 hours.
-    Discord sign-ins and admin sessions expire within eight hours, and login state challenges within
-    ten minutes. Expired website records are cleaned during subsequent relevant requests, so expiry
-    does not mean immediate physical deletion.
+    databases until removed or deleted by the operator. The same databases hold how loud up to 1000
+    played songs are, by song and without any person or time. Removing the bot from a server does
+    not currently delete those databases automatically. Temporary website rooms expire after 48
+    hours. Discord sign-ins and admin sessions expire within eight hours, and login state challenges
+    within ten minutes. Expired website records are cleaned during subsequent relevant requests, so
+    expiry does not mean immediate physical deletion.
   </p>
   <p>
     The website bridge removes concert history older than 90 days and command records older than one

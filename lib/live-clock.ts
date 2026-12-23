@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from "./abort-signals.ts";
 /** Monotonic client time keeps wall-clock adjustments out of playback estimates. */
 export class LiveClock {
   private readonly origin: number;
@@ -47,7 +48,7 @@ export class LiveClock {
     const sampling = new AbortController();
     this.sampling = sampling;
     const sent = this.now(), generation = this.generation;
-    const requestSignal = AbortSignal.any([signal, sampling.signal, AbortSignal.timeout(5000)]);
+    const requestSignal = anySignal([signal, sampling.signal, timeoutSignal(5000)]);
     try {
       const response = await request("/api/realtime/clock", {
         cache: "no-store",

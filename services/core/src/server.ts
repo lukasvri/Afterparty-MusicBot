@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { WebSocketServer, WebSocket } from 'ws';
 import { Engine } from './engine.ts';
 import { Commands } from './commands.ts';
 import { UserError, publicTrack } from './types.ts';
@@ -17,14 +16,26 @@ import type { LiveReaction } from './social-protocol.ts';
 import type { Guilds, GuildSession } from './guilds.ts';
 import type { DiscordOAuth } from './oauth.ts';
 import { QuizHttp } from './quiz-http.ts';
+import { counters } from './counters.ts';
+import { LIVE_VISITOR_HEADER, readLiveVisitor } from './bridge-checkpoint.ts';
 import { verifyTicket } from './tickets.ts';
 import {
   LIVE_SNAPSHOT_INTERVAL_MS,
   ROOM_START_LEAD_MS,
   readRoomLead,
   roomStartLead,
+  skipVotesNeeded,
 } from './protocol.ts';
 const LOST_STREAM_MS = 15000;
+/** Requests a minute. The website speaks for every visitor, so its signed calls need more. */
+const SIGNED_REQUESTS = 6000,
+  UNSIGNED_REQUESTS = 600;
+/** Live connections in all, and how many of them may come without the website's signature. */
+const STREAMS = 128,
+  UNSIGNED_STREAMS = 64;
+/** For one visitor of the website: several friends on one network, but not everything. */
+const VISITOR_STREAMS = 24,
+  VISITOR_REQUESTS = 600;
 export function equalSecret(a: string, b: string) {
   return timingSafeEqual(
     createHash('sha256').update(a).digest(),
@@ -109,10 +120,40 @@ export async function createServers(engine: Engine, commands: Commands, options:
             code === room ? [roomLeads.get(client) ?? null] : [],
           ),
         );
-  const roomState = (code: string, joining = false) => ({
-    ...rooms.snapshot(code),
-    viewers: [...roomClients.values()].filter((value) => value === code).length + (joining ? 1 : 0),
-  });
+  const devices = (code: string) =>
+    [...roomClients.values()].filter((value) => value === code).length;
+  /** Who the website lately spoke for, newest last. Each is in one room. */
+  const participants = new Map<string, { code: string; at: number }>();
+  const hearParticipant = (hash: unknown, code: string) => {
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return;
+    const now = Date.now();
+    participants.delete(hash);
+    participants.set(hash, { code, at: now });
+    for (const [id, { at }] of participants) {
+      if (now - at < LOST_STREAM_MS) break;
+      participants.delete(id);
+    }
+  };
+  /**
+   * A device without a stream, such as one that reconnects, still reads the room every few seconds.
+   * One with both must not count twice, so the larger number holds. It can only ask for more votes.
+   */
+  const present = (code: string, streams = devices(code)) => {
+    const since = Date.now() - LOST_STREAM_MS;
+    return Math.max(
+      streams,
+      [...participants.values()].filter((heard) => heard.code === code && heard.at > since).length,
+    );
+  };
+  rooms.devices = present;
+  const roomState = (code: string, joining = false) => {
+    const viewers = devices(code) + (joining ? 1 : 0);
+    return {
+      ...rooms.snapshot(code),
+      viewers,
+      skipVotesNeeded: skipVotesNeeded(present(code, viewers)),
+    };
+  };
   /** Everybody already has a live stream open, so a reaction arrives there. It names nobody. */
   const shareReaction = (key: string, reaction: LiveReaction) => {
     const payload = 'data: ' + JSON.stringify({ type: 'reaction', reaction }) + '\n\n';
@@ -124,11 +165,11 @@ export async function createServers(engine: Engine, commands: Commands, options:
   };
   const rate = new Map<string, { until: number; count: number }>();
   const socialUnauthorized = new Map<string, { until: number; count: number }>();
-  let rejectedUpgrades = 0;
-  const upgradeOrigins = new Set<string>();
   const eventClients = new Set<ServerResponse>();
   const eventGuilds = new Map<ServerResponse, string>();
-  const socketGuilds = new Map<WebSocket, string>();
+  const unsignedStreams = new Set<ServerResponse>();
+  /** Open streams for each visitor. Only the website's keyed hash is known here. */
+  const visitorStreams = new Map<string, number>();
   const limit = (key: string, max: number, window = 60000) => {
     const now = Date.now();
     if (rate.size > 2000) for (const [k, v] of rate) if (v.until < now) rate.delete(k);
@@ -139,9 +180,32 @@ export async function createServers(engine: Engine, commands: Commands, options:
     }
     if (++v.count > max) throw new UserError('Too many requests. Try again later.', 429);
   };
+  const signed = (request: IncomingMessage) =>
+    equalSecret(String(request.headers.authorization ?? '').replace(/^Bearer /, ''), options.key);
   const authenticate = (request: IncomingMessage) => {
-    const token = String(request.headers.authorization ?? '').replace(/^Bearer /, '');
-    if (!equalSecret(token, options.key)) throw new UserError('Access denied.', 403);
+    if (!signed(request)) throw new UserError('Access denied.', 403);
+  };
+  const liveVisitor = (request: IncomingMessage) =>
+    signed(request) ? readLiveVisitor(request.headers[LIVE_VISITOR_HEADER]) : null;
+  /**
+   * Everybody behind the proxy shares one address, and its forwarding headers prove nothing.
+   * So each kind of caller has an own allowance, and none can use up that of another.
+   */
+  const charge = (request: IncomingMessage, path: string) => {
+    const live = path === '/events' || path === '/v1/clock';
+    if (signed(request)) {
+      const visitor = live && liveVisitor(request);
+      if (visitor) limit('visitor:' + visitor, VISITOR_REQUESTS);
+      limit(live ? 'signed-live' : 'signed', SIGNED_REQUESTS);
+      return;
+    }
+    const group =
+      path === '/health'
+        ? 'health:'
+        : live && request.headers.origin === options.origin
+          ? 'live:'
+          : 'public:';
+    limit(group + request.socket.remoteAddress, UNSIGNED_REQUESTS);
   };
   const select = (id?: unknown) =>
     options.guilds
@@ -175,7 +239,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
             'failed',
             error instanceof Error ? error.message : 'The command failed.',
           ),
-        );
+        )
+        .catch(() => console.warn('The result of a command could not be saved.'));
     }
     return { id, status: previous?.status ?? 'processing' };
   };
@@ -218,6 +283,12 @@ export async function createServers(engine: Engine, commands: Commands, options:
     if (!request.url?.startsWith('/v1/quiz'))
       response.once('finish', () => options.onRequest?.(performance.now() - started));
     try {
+      // No upgrade is offered, so the connection ends with this answer.
+      if (request.headers.upgrade) {
+        response.setHeader('Connection', 'close');
+        throw new UserError('Connection upgrades are not supported.');
+      }
+      if (!URL.canParse(request.url ?? '/', 'http://core')) throw new UserError('Invalid address.');
       const url = new URL(request.url ?? '/', 'http://core');
       if (url.pathname === '/v1/playlists') {
         authenticate(request);
@@ -268,7 +339,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
           throw error;
         }
       }
-      if (url.pathname !== '/v1/social') limit('public:' + request.socket.remoteAddress, 600);
+      // Social and tickets are counted once it is known who sent them.
+      if (!['/v1/social', '/v1/ticket'].includes(url.pathname)) charge(request, url.pathname);
       if (request.method === 'GET' && ['/events', '/v1/clock'].includes(url.pathname)) {
         if (request.headers.origin !== options.origin) throw new UserError('Access denied.', 403);
         response.setHeader('Access-Control-Allow-Origin', options.origin);
@@ -277,7 +349,14 @@ export async function createServers(engine: Engine, commands: Commands, options:
           json(response, 200, { serverTime: Date.now() });
           return;
         }
-        if (eventClients.size + roomClients.size + socialClients.size >= 128)
+        const unsigned = !signed(request),
+          visitor = liveVisitor(request),
+          held = (visitor && visitorStreams.get(visitor)) || 0;
+        if (
+          eventClients.size + roomClients.size + socialClients.size >= STREAMS ||
+          (unsigned && unsignedStreams.size >= UNSIGNED_STREAMS) ||
+          held >= VISITOR_STREAMS
+        )
           throw new UserError('Too many connections.', 503);
         const code = url.searchParams.get('room');
         const target = code ? null : select(url.searchParams.get('guildId'));
@@ -292,6 +371,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
           'X-Content-Type-Options': 'nosniff',
         });
         response.flushHeaders();
+        if (unsigned) unsignedStreams.add(response);
+        if (visitor) visitorStreams.set(visitor, held + 1);
         if (code) {
           roomClients.set(response, code);
           roomLeads.set(response, readRoomLead(url.searchParams.get('lead')));
@@ -301,12 +382,19 @@ export async function createServers(engine: Engine, commands: Commands, options:
         }
         response.write('data: ' + JSON.stringify(initial) + '\n\n');
         response.once('close', () => {
+          unsignedStreams.delete(response);
+          if (visitor) {
+            const left = visitorStreams.get(visitor)! - 1;
+            if (left) visitorStreams.set(visitor, left);
+            else visitorStreams.delete(visitor);
+          }
           eventClients.delete(response);
           eventGuilds.delete(response);
-          if (code) {
+          if (code && roomLeads.get(response) !== 0) {
             for (const [room, at] of lostStreams)
               if (Date.now() - at >= LOST_STREAM_MS) lostStreams.delete(room);
             lostStreams.set(code, Date.now());
+            rooms.touch(code);
           }
           roomClients.delete(response);
           roomLeads.delete(response);
@@ -314,7 +402,10 @@ export async function createServers(engine: Engine, commands: Commands, options:
         return;
       }
       if (url.pathname === '/v1/ticket') {
-        if (request.headers.origin !== options.origin) throw new UserError('Access denied.', 403);
+        if (request.headers.origin !== options.origin) {
+          charge(request, url.pathname);
+          throw new UserError('Access denied.', 403);
+        }
         response.setHeader('Access-Control-Allow-Origin', options.origin);
         response.setHeader('Vary', 'Origin');
         if (request.method === 'OPTIONS') {
@@ -324,16 +415,21 @@ export async function createServers(engine: Engine, commands: Commands, options:
           response.end();
           return;
         }
-        if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
-        const input = verifyTicket((await body(request)).ticket, options.key);
+        let input: ReturnType<typeof verifyTicket>;
+        try {
+          if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
+          input = verifyTicket((await body(request)).ticket, options.key);
+        } catch (error) {
+          charge(request, url.pathname);
+          throw error;
+        }
+        limit('ticket:' + request.socket.remoteAddress, UNSIGNED_REQUESTS);
         const target = select(input.guildId);
         const id = String(input.id);
         execute(id, { ...input, bridge: true }, input.scope === 'public' ? 'public' : 'admin');
         const deadline = Date.now() + 25000;
         while (!response.destroyed && Date.now() < deadline) {
-          const job = target.engine.store
-            .prepare('SELECT id,status,result FROM jobs WHERE id=?')
-            .get(id);
+          const job = target.engine.store.jobStatus(id);
           if (job && job.status !== 'processing') {
             json(response, 200, { command: job, state: snapshot(target) });
             return;
@@ -459,6 +555,9 @@ export async function createServers(engine: Engine, commands: Commands, options:
             audio: {
               ...target.engine.diagnostics.snapshot(),
               ...target.engine.sink.diagnostics?.(),
+              savingFails: target.engine.store.savingFails,
+              // Totals for this Core, not for the selected server.
+              counters: counters.snapshot(),
             },
             guildId: target.id,
             roomCode: target.roomCode,
@@ -593,12 +692,12 @@ export async function createServers(engine: Engine, commands: Commands, options:
           throw error;
         }
         limit('social-global', 300);
-        limit('public:' + request.socket.remoteAddress, 600);
+        charge(request, url.pathname);
         const result = { ...social.apply(input, playback, host), canManage: host };
         if (input.action === 'stream') {
           if (
             socialClients.size >= 64 ||
-            socialClients.size + eventClients.size + roomClients.size >= 128
+            socialClients.size + eventClients.size + roomClients.size >= STREAMS
           )
             throw new UserError('Social connections are busy.', 503);
           response.writeHead(200, {
@@ -628,6 +727,11 @@ export async function createServers(engine: Engine, commands: Commands, options:
         if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
         const input = await body(request, 1048576),
           code = String(input.code ?? '');
+        // Every request comes from somebody with the room open, except the admin list.
+        if (input.operation !== 'close' && input.watching !== false) {
+          rooms.touch(code);
+          hearParticipant(input.participantHash, code);
+        }
         if (input.operation === 'import') {
           json(response, 200, { room: rooms.import(input) });
           return;
@@ -669,10 +773,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
         authenticate(request);
         if (url.searchParams.get('diagnostics') === '1') {
           json(response, 200, {
-            clients: wss.clients.size,
+            clients: eventClients.size + roomClients.size + socialClients.size,
             httpStreams: eventClients.size,
-            rejectedUpgrades,
-            origins: [...upgradeOrigins],
           });
           return;
         }
@@ -683,10 +785,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           200,
           id
             ? {
-                command:
-                  target.engine.store
-                    .prepare('SELECT id,status,result FROM jobs WHERE id=?')
-                    .get(id) ?? null,
+                command: target.engine.store.jobStatus(id),
               }
             : { commands: target.engine.store.jobs() },
         );
@@ -701,85 +800,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
             : 'The service could not complete the request.',
       });
     }
-  });
-  const wss = new WebSocketServer({
-    noServer: true,
-    maxPayload: 2048,
-    perMessageDeflate: false,
-  });
-  publicServer.on('upgrade', (request, socket, head) => {
-    const origin = String(request.headers.origin ?? 'missing').slice(0, 200);
-    if (upgradeOrigins.size < 10) upgradeOrigins.add(origin);
-    let url: URL;
-    try {
-      url = new URL(request.url ?? '/', 'http://core');
-    } catch {
-      rejectedUpgrades++;
-      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    if (
-      url.pathname !== '/live' ||
-      request.headers.origin !== options.origin ||
-      wss.clients.size >= 128
-    ) {
-      rejectedUpgrades++;
-      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    try {
-      limit('upgrade:' + request.socket.remoteAddress, 120);
-    } catch {
-      socket.destroy();
-      return;
-    }
-    let target;
-    try {
-      target = select(url.searchParams.get('guildId'));
-    } catch {
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      socketGuilds.set(ws, target.id);
-      wss.emit('connection', ws, request);
-    });
-  });
-  wss.on('connection', (ws) => {
-    ws.send(
-      JSON.stringify({
-        type: 'state',
-        state: snapshot(select(socketGuilds.get(ws))),
-      }),
-    );
-    ws.on('close', () => socketGuilds.delete(ws));
-    let count = 0,
-      reset = Date.now();
-    ws.on('message', (raw) => {
-      if (Date.now() - reset > 10000) {
-        count = 0;
-        reset = Date.now();
-      }
-      if (++count > 30) {
-        ws.close(1008);
-        return;
-      }
-      try {
-        const value = JSON.parse(raw.toString());
-        if (value.type !== 'ping' || !Number.isFinite(value.sent)) throw new Error();
-        ws.send(
-          JSON.stringify({
-            type: 'pong',
-            sent: value.sent,
-            serverTime: Date.now(),
-          }),
-        );
-      } catch {
-        ws.close(1008);
-      }
-    });
   });
   const broadcast = (guildId?: string) => {
     const snapshots = new Map<string, string>();
@@ -803,21 +823,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
           client.write('data: ' + payload(id) + '\n\n');
         } catch {
           client.end();
-        }
-      }
-    }
-    for (const ws of wss.clients) {
-      const id = socketGuilds.get(ws) ?? '';
-      if (guildId && id !== guildId) continue;
-      if (ws.readyState === WebSocket.OPEN) {
-        if (ws.bufferedAmount > 65536) {
-          ws.terminate();
-          continue;
-        }
-        try {
-          ws.send(payload(id));
-        } catch {
-          ws.close(1001);
         }
       }
     }
@@ -883,37 +888,18 @@ export async function createServers(engine: Engine, commands: Commands, options:
           eventGuilds.delete(client);
           eventClients.delete(client);
         }
-      for (const [socket, id] of socketGuilds) if (id === s.id) socket.close(1001);
     };
   if (options.guilds) {
     for (const s of options.guilds.sessions.values()) added(s);
     options.guilds.on('added', added);
     options.guilds.on('removed', removed);
   } else subscribe(engine);
-  const heartbeat = setInterval(() => {
-    for (const ws of wss.clients) {
-      const target = ws as WebSocket & { alive?: boolean };
-      if (target.alive === false) {
-        ws.terminate();
-        continue;
-      }
-      target.alive = false;
-      ws.ping();
-    }
-  }, 20000);
-  wss.on('connection', (ws) => {
-    (ws as WebSocket & { alive?: boolean }).alive = true;
-    ws.on('pong', () => {
-      (ws as WebSocket & { alive?: boolean }).alive = true;
-    });
-  });
   publicServer.requestTimeout = 15000;
   publicServer.headersTimeout = 10000;
   publicServer.on('clientError', (_e, socket) => socket.destroy());
   let closePromise: Promise<void> | undefined;
   const close = (failedStartup = false) =>
     (closePromise ??= (async () => {
-      clearInterval(heartbeat);
       clearInterval(roomClock);
       clearInterval(roomAdvance);
       rooms.dispose();
@@ -931,11 +917,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
       subscriptions.clear();
       options.guilds?.off('added', added);
       options.guilds?.off('removed', removed);
-      for (const ws of wss.clients) {
-        if (failedStartup) ws.terminate();
-        else ws.close(1001);
-      }
-      wss.close();
       for (const client of eventClients) client.end();
       eventClients.clear();
       await new Promise<void>((resolve) => {
@@ -966,5 +947,5 @@ export async function createServers(engine: Engine, commands: Commands, options:
     await close(true);
     throw error;
   }
-  return { publicServer, wss, close: () => close() };
+  return { publicServer, close: () => close() };
 }

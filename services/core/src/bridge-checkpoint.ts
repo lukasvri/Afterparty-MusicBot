@@ -15,6 +15,8 @@ export function validBridgeCheckpoint(value: Record<string, unknown>): boolean {
 export const CORE_PRESENCE_CAPABILITY = 'core-authority-v1';
 export const CORE_PRESENCE_DEADLINE_MS = 1500;
 export const BRIDGE_RECONCILIATION_REQUIRED = 'bridge_reconciliation_required';
+/** The website could not reach Core. Core's own refusals never carry this code. */
+export const CORE_OFFLINE = 'CORE_OFFLINE';
 export function validBridgeIntent(value: Record<string, unknown>): boolean {
   return (
     typeof value.epoch === 'string' &&
@@ -36,3 +38,11 @@ export function sameBridgeIntent(
     (left.buffering === true) === (right.buffering === true)
   );
 }
+
+/**
+ * Tells the visitors of live reads apart, so that one cannot take the places of all others. The
+ * website sends a keyed hash and never the address. Core believes it only in a signed call.
+ */
+export const LIVE_VISITOR_HEADER = 'x-afterparty-visitor';
+export const readLiveVisitor = (value: unknown) =>
+  typeof value === 'string' && /^[a-f0-9]{32}$/.test(value) ? value : null;

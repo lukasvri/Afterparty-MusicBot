@@ -7,6 +7,7 @@
     guildId,
     onMusic,
     onRooms,
+    onSets,
     onHome,
     hidden = false,
   }: ComponentProps<typeof AppNavigation> & {
@@ -21,7 +22,7 @@
       <img src="/afterparty-mark.svg" width="36" height="36" alt="" />
       <span>afterparty<span class="red">.</span></span>
     </a>
-    <AppNavigation {active} {roomCode} {guildId} {onMusic} {onRooms} />
+    <AppNavigation {active} {roomCode} {guildId} {onMusic} {onRooms} {onSets} />
   </div>
 </header>
 

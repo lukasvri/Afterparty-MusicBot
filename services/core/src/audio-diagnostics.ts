@@ -11,11 +11,14 @@ export type AudioReason =
   | 'recovery-exhausted'
   | 'network-wait'
   | 'crossfade-unavailable'
+  | 'quiet-transition'
   | 'voice-disconnected'
   | 'voice-error'
   | 'voice-reconnected'
+  | 'voice-join-rescued'
   | 'voice-underrun'
-  | 'event-loop-stall';
+  | 'event-loop-stall'
+  | 'save-failed';
 /** Timing reasons that may explain audible speed changes in Discord. */
 const TIMING_REASONS: ReadonlySet<AudioReason> = new Set(['voice-underrun', 'event-loop-stall']);
 /** Log at most one timing line per interval so a stalled host cannot flood the log. */

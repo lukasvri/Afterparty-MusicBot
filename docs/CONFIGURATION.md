@@ -27,7 +27,7 @@ File: `services/core/.env`. Docker Compose loads this file. After editing it, ru
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Yes | Your Discord bot token, not the OAuth client secret |
 | `DISCORD_GUILD_ID` | Yes | The initial owner server ID; the bot must already be installed there |
-| `PUBLIC_SITE_URL` | Yes | Your website origin, for example `https://afterparty.example.com` |
+| `PUBLIC_SITE_URL` | Yes | Your website origin, for example `https://afterparty.example.com`. Core also names its `/support` page as the contact when it asks the open music catalogs |
 | `PUBLIC_SITE_ADMIN_KEY` | Yes | A random bridge secret shared only with your website runtime |
 | `DISCORD_CLIENT_ID` | For admin setup | Your Discord Application ID; the running bot can also supply its own ID |
 | `DISCORD_CLIENT_SECRET` | For Discord admin login | The OAuth client secret for the same application |
@@ -79,7 +79,7 @@ Local file: `.dev.vars` in the repository root, read by `npm run dev` and by the
 | `GUTTA_CORE_BRIDGE_MODE` | Optional rollback only | `legacy` requests a return to five-second D1 heartbeats after a newer checkpoint is verified against Core. Removing Core configuration alone never revives a saved authority checkpoint. See [D1 write budget](D1_WRITE_BUDGET.md). |
 | `GUTTA_CORE_SITE_ORIGIN` | Recommended | Your website origin; otherwise derived from the request URL |
 | `YOUTUBE_API_KEY` | For website search | YouTube Data API key with access to the required API |
-| `SPOTIFY_CONNECT_CLIENT_ID` | Optional | Client ID (not the secret) of a Spotify app. Shows **Connect Spotify** in the library, where people choose among their own playlists. Add `<website origin>/spotify` as a redirect URI in the Spotify dashboard first. In Spotify's Development Mode only the owner (with Premium) and people added there, at most five in all, can connect. |
+| `SPOTIFY_CONNECT_CLIENT_ID` | Optional | Client ID (not the secret) of a Spotify app. Shows **Connect Spotify** in the library, where people choose among their own playlists. Add `<website origin>/spotify` as a redirect URI in the Spotify dashboard first. Use the same Spotify app as Core. On Spotify's Personal tier (formerly Development Mode) only the owner, who needs Premium, and up to five others added under **User Management** can connect. |
 | `COPYRIGHT_CONTACT_EMAIL` | For independently hosted copies | Your operator's public copyright contact address. If absent, the hosted installation's owner-approved address is used. An empty or invalid value disables email drafts and shows the support fallback. See [copyright requests](COPYRIGHT_REQUESTS.md). |
 
 Core's optional `CORE_BRIDGE_PRESENCE=authority` enables the negotiated presence

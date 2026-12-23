@@ -32,10 +32,12 @@ Commands below run from the repository root unless a step explicitly changes dir
 1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application.
 2. Copy its **Application ID** into `DISCORD_CLIENT_ID` in `services/core/.env`.
 3. In the bot settings, obtain a bot token and save it as `DISCORD_TOKEN`. Keep it private.
-4. Configure a **Guild Install** with the `bot` and `applications.commands` scopes. Grant **View Channels**, **Send Messages**, **Embed Links**, **Read Message History**, **Connect** and **Speak**. Do not grant Administrator just for this bot.
+4. Configure a **Guild Install** with the `bot` and `applications.commands` scopes. Grant **View Channels**, **Send Messages**, **Embed Links**, **Read Message History**, **Connect**, **Speak** and **Set Voice Channel Status**. Do not grant Administrator just for this bot.
 5. Use the application's installation link to add it to a test server you manage. Enable Public Bot if other people should be able to install your bot on their own servers.
 6. Enable Developer Mode in your Discord client. Right-click the test server and copy its server ID into `DISCORD_GUILD_ID`.
 7. Optionally copy a text channel ID into `MUSIC_TEXT_CHANNEL_ID` to choose where the player appears.
+
+**Set Voice Channel Status** lets the bot show the song under the name of the voice channel. The install link asks for it, but a server that already has the bot must grant it by hand: open **Server Settings**, **Roles**, the bot's role, and turn it on. Without it the bot works as before and shows no status. It leaves a status that somebody else wrote until that is removed. If somebody disconnects or moves the bot by hand, its last line can stay under the old channel, because a bot may only change the status of the channel it is in: use `/disconnect` to stop the bot, or remove the line by hand. Turn the feature off with **Show the song under the voice channel** in the admin settings.
 
 Core uses the Guilds and Guild Voice States gateway intents. It does not require the privileged Message Content intent for slash commands. You do not need to configure an HTTP Interactions Endpoint for Core: it receives interactions through the gateway.
 
@@ -127,7 +129,7 @@ Open the URL printed by the development server, normally `http://localhost:5173`
 
 ### Core endpoint
 
-Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering and WebSocket upgrades if you use WebSockets.
+Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering. WebSocket upgrades are not used.
 
 Check your own endpoint:
 
@@ -194,7 +196,8 @@ Useful commands:
 
 | Command | Purpose |
 | --- | --- |
-| `/play` | Add ordinary Discord music |
+| `/play` | Add ordinary Discord music. Paste up to ten links or song names on separate lines to add them together |
+| **Play this** on a message | Right-click or long-press a message, choose Apps, and its music links are added. **Play this next** puts them after the current song |
 | `/concert url` | Add a public concert video |
 | `/queue` | View the queue, turn pages, and play a song next or remove it |
 | `/now-playing` | Bring up the player |
@@ -206,13 +209,17 @@ Bot descriptions, help, player controls and standard replies use English.
 The 18 registered commands are `/play`, `/pause`, `/resume`, `/skip`, `/stop`,
 `/disconnect`, `/queue`, `/now-playing`, `/favorites`, `/concert`, `/help`,
 `/vote-skip`, `/history`, `/volume`, `/seek`, `/fseek`, `/cleanup` and `/guess`.
+Two more, **Play this** and **Play this next**, are in the Apps menu of a message.
 Use optional `next`, `now` and `shuffle` fields on `/play` instead of separate
 advanced-play commands. Playback controls also remain on the player and in admin.
+**Add** on the player opens a form for links, song names and your own recent music.
+In a set of 15 minutes or more, **Jump** goes to any time, and **Save** keeps the
+moment you are at as a favorite that starts there.
 
 Open `/admin`, select an authorized Discord server and choose Settings for
 persistent defaults. Audio, queue and voice groups cover bitrate, crossfade,
-default volume, radio, playlist limits, queue page size, empty-queue delay,
-leaving empty voice channels and voice ducking. Helpers show units and limits;
+equal loudness, default volume, radio, playlist limits, queue page size, empty-queue delay,
+leaving empty voice channels, the song under the voice channel's name and voice ducking. Helpers show units and limits;
 save confirmation requires the Core settings acknowledgment. Manage Server,
 Administrator or server ownership is required; owner-password access stays
 limited to the configured server.
@@ -244,6 +251,8 @@ registration on an existing deployment.
 | Container exits immediately | Check the required values and bot token in `services/core/.env`; read the recent Core logs. |
 | `/health` returns 503 | Discord is not ready yet. Check token validity, connectivity and startup logs. |
 | Slash commands do not appear | Install the bot with `applications.commands` on the intended server; check startup logs for registration errors. |
+| `A Discord server could not be started.` in the logs | Discord refused that server, often for missing access. The other servers play on, and Core tries it again every five minutes. |
+| `Core cannot save.` in the logs or in administration | Free disk space on the host. Music goes on meanwhile, but a restart would bring back an older queue and position. |
 | Bot cannot join or stays silent | Join a voice channel; verify Connect/Speak permissions, channel overrides, media availability and host networking. |
 | Website reports missing tables | Apply the D1 migrations to the database actually bound as `DB`. |
 | Duplicate table or column error | Initial migrations were rerun. Do not delete a populated database; inspect its schema and apply only missing changes. |

@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogTitle, scoreMatch, type CatalogSong } from '../src/matching.ts';
+import {
+  catalogTitle,
+  preferMatch,
+  scoreMatch,
+  scoreRadioEdit,
+  type CatalogSong,
+} from '../src/matching.ts';
+import { Providers } from '../src/providers.ts';
+import { Store } from '../src/store.ts';
 import type { Track } from '../src/types.ts';
 
 const ACCEPT = 0.85;
@@ -185,3 +193,190 @@ for (const [name, song, candidate] of differentRecording)
   test(`matching rejects a different recording: ${name}`, () => {
     assert.ok(scoreMatch(song, candidate) < ACCEPT, String(scoreMatch(song, candidate)));
   });
+
+const by = (artist: string, title: string, duration: number): CatalogSong => {
+  const artists = artist.split(', ');
+  return { artist, title, duration, artists };
+};
+const score = (song: CatalogSong, upload: Track) =>
+  scoreMatch(song, upload) || scoreRadioEdit(song, upload);
+
+// Uploads that say themselves that they are another arrangement, whatever their length.
+const altered: [CatalogSong, Track][] = [
+  [by('Eric Prydz', 'Opus', 543), video('Eric Prydz - Opus (Four Tet Rework)', 'Eric Prydz', 541)],
+  [
+    by('Alan Walker', 'Faded', 212),
+    video('Alan Walker - Faded (Piano Version)', 'Piano Dreams', 214),
+  ],
+  [by('Alan Walker', 'Faded', 212), video('Alan Walker - Faded (Restrung)', 'Alan Walker', 215)],
+  [
+    by('David Guetta, Sia', 'Titanium', 245),
+    video('David Guetta ft. Sia - Titanium (Acapella)', 'Studio Vocals', 244),
+  ],
+  [by('Zedd, Foxes', 'Clarity', 271), video('Zedd - Clarity (Hardstyle Flip)', 'Hard Edits', 270)],
+  [
+    by('Martin Garrix', 'Animals', 304),
+    video('Martin Garrix - Animals (Orchestral Version)', 'Orchestra Fan', 300),
+  ],
+  [
+    by('Martin Garrix', 'Animals', 304),
+    video('Martin Garrix - Animals (8 Bit)', '8 Bit Universe', 300),
+  ],
+  [
+    by('Martin Garrix', 'Animals', 304),
+    video('Martin Garrix - Animals (Launchpad Performance)', 'Pad Kid', 300),
+  ],
+  [by('Avicii', 'Wake Me Up', 247), video('Avicii - Wake Me Up (Demo)', 'Leaks', 250)],
+  [by('Marshmello', 'Alone', 273), video('Marshmello - Alone type beat', 'Beats', 270)],
+  [by('Avicii', 'Levels', 338), video('Avicii - Levels (Drake AI Version)', 'AI Songs', 338)],
+  [by('Avicii', 'Levels', 338), video('Avicii - Levels REACTION', 'Reacts', 338)],
+  [by('Avicii', 'Levels', 338), video('Avicii - Levels (Dub)', 'Avicii', 338)],
+  [by('Oasis', 'Wonderwall', 258), video('Oasis - Wonderwall (MTV Unplugged)', 'Oasis', 258)],
+  [by('Billy Joel', 'Piano Man', 339), video('Billy Joel - Piano Man (Piano Version)', 'x', 339)],
+  // The other way round the plain song is not the arrangement that was asked for.
+  [
+    by('Sigrid', "Don't Kill My Vibe Tonight Again Piano", 200),
+    video("Sigrid - Don't Kill My Vibe Tonight Again", 'Sigrid', 200),
+  ],
+];
+test('an upload that names itself another arrangement is refused', () => {
+  for (const [song, upload] of altered)
+    assert.equal(score(song, upload), 0, `${song.title} => ${upload.title}`);
+});
+
+test('a song, artist or album that is only called that still matches', () => {
+  for (const [song, upload] of [
+    [
+      by('Beats International', 'Dub Be Good to Me', 240),
+      video('Beats International - Dub Be Good To Me', 'x', 240),
+    ],
+    [
+      by('Billy Joel', 'Piano Man', 339),
+      video('Billy Joel - Piano Man (Official HD Video)', 'billyjoelVEVO', 338),
+    ],
+    [
+      by('Dub Pistols, Rodney P', 'Mucky Weekend', 230),
+      video('Dub Pistols feat. Rodney P - Mucky Weekend', 'x', 230),
+    ],
+    [
+      by('Nirvana', 'About A Girl - Live', 217),
+      video('Nirvana - About A Girl (Live On MTV Unplugged, 1993 / Unedited)', 'NirvanaVEVO', 217),
+    ],
+    [
+      by('Eric Clapton', 'Layla - Live', 280),
+      video('Eric Clapton - Layla (Live) [MTV Unplugged]', 'Eric Clapton', 282),
+    ],
+    [by('Rusko', 'Woo Boost', 225), video('Rusko - Woo Boost [Dub Police]', 'Dub Police', 225)],
+    [
+      by('Alan Walker', 'Faded - Restrung', 215),
+      video('Alan Walker - Faded (Restrung)', 'Alan Walker', 215),
+    ],
+    [
+      by('Billie Eilish', 'Bad Guy', 194),
+      video('Billie Eilish - bad guy (Clean Version)', 'x', 194),
+    ],
+    [
+      by('Alan Walker, Ava Max', 'Alone, Pt. II', 179),
+      video('Alan Walker & Ava Max - Alone Part 2', 'Alan Walker', 179),
+    ],
+    [
+      by('Alan Walker, Ava Max', 'Alone, Pt. II', 179),
+      video('Alan Walker, Ava Max - Alone, Pt. II (Official Music Video)', 'Alan Walker', 185),
+    ],
+  ] as [CatalogSong, Track][])
+    assert.ok(score(song, upload) >= ACCEPT, `${song.title} => ${upload.title}`);
+});
+
+// Labels write such notes on the original as well, so at the same length they only rank lower.
+test('an unknown edit or version at the same length ranks below the others', () => {
+  for (const [song, upload, plain] of [
+    [
+      by('Martin Garrix', 'Animals', 304),
+      video('Martin Garrix - Animals (Spinnin Records Edit)', 'Martin Garrix', 304),
+      video('Martin Garrix - Animals', 'x', 302),
+    ],
+    [
+      by('New Order', 'Blue Monday', 447),
+      video('New Order - Blue Monday (12" Version)', 'New Order', 447),
+      video('New Order - Blue Monday', 'x', 445),
+    ],
+    [
+      by('Darude', 'Sandstorm', 225),
+      video('Darude - Sandstorm (Official Music Video) [Short Version]', 'Darude', 225),
+      video('Darude - Sandstorm', 'x', 223),
+    ],
+    [
+      by('Avicii', 'Levels', 338),
+      video('Avicii - Levels (Skrillex Edit)', 'Avicii', 340),
+      video('Avicii - Levels', 'x', 336),
+    ],
+  ] as [CatalogSong, Track, Track][]) {
+    assert.ok(score(song, upload) >= ACCEPT, upload.title);
+    assert.equal(preferMatch(song, upload).other, 1, upload.title);
+    assert.equal(preferMatch(song, plain).other, 0, plain.title);
+    // Another length says that it really is another recording.
+    assert.equal(score(song, { ...upload, duration: upload.duration + 9 }), 0, upload.title);
+  }
+  for (const title of [
+    'Avicii - Levels (Original Version)',
+    'Avicii - Levels (Official Video Edit)',
+    'Avicii - Levels feat. Somebody (Official Audio)',
+    'Avicii - Levels (Avicii Version)',
+  ])
+    assert.equal(preferMatch(by('Avicii', 'Levels', 338), video(title, 'x', 338)).other, 0, title);
+});
+
+test('catalogs and uploads may disagree about edit notes when the length is the same', () => {
+  const same: [CatalogSong, Track][] = [
+    [
+      by('Martin Garrix', 'Animals - Extended Mix', 304),
+      video('Martin Garrix - Animals (Original Mix)', 'Spinnin Records', 304),
+    ],
+    [
+      by('OMI, Felix Jaehn', 'Cheerleader - Felix Jaehn Remix Radio Edit', 180),
+      video('OMI - Cheerleader (Felix Jaehn Remix) [Official Video]', 'UltraRecords', 182),
+    ],
+    [
+      by('Steve Aoki, Showtek, MAKJ', 'Rave - Edit', 190),
+      video('Steve Aoki, Showtek, MAKJ - Rave (Official Video)', 'Steve Aoki', 192),
+    ],
+    [by('Eric Prydz', 'Opus - Radio Edit', 220), video('Eric Prydz - Opus (Edit)', 'x', 220)],
+  ];
+  for (const [song, upload] of same) {
+    assert.ok(score(song, upload) >= ACCEPT, `${song.title} => ${upload.title}`);
+    assert.ok(score(song, { ...upload, duration: song.duration + 9 }) < ACCEPT, upload.title);
+  }
+  // Another remix stays another remix.
+  assert.equal(
+    score(
+      by('OMI', 'Cheerleader - Felix Jaehn Remix Radio Edit', 180),
+      video('OMI - Cheerleader (Ricky Blaze Remix)', 'x', 180),
+    ),
+    0,
+  );
+});
+
+test("the plain song wins over the artist's own alternative version, also after an old match", async () => {
+  const store = new Store(':memory:'),
+    providers = new Providers(store, {});
+  const song = by('Alan Walker', 'Faded', 212);
+  const found = [
+    { ...video('Alan Walker - Faded (Restrung)', 'Alan Walker', 214), id: 'restrung001' },
+    { ...video('Alan Walker - Faded (Night Edit)', 'Alan Walker', 212), id: 'nightedit01' },
+    { ...video('Alan Walker - Faded (Lyrics)', 'Bass Nation', 212), id: 'original001' },
+  ];
+  providers.search = async () => found;
+  providers.video = async (ids) => found.filter((track) => ids.includes(track.id));
+  const key = JSON.stringify(['', song.artist, song.title, song.duration]);
+  store.set('match:v3:' + key, { at: Date.now(), track: found[1] });
+  store.set('radio-match:v2:' + key, { at: Date.now(), track: found[1] });
+  try {
+    assert.equal((await providers.matchSong(song)).id, 'original001');
+    assert.equal((await providers.matchSong(song, 'radio')).id, 'original001');
+    found.pop();
+    store.set('match:v4:' + key, null);
+    assert.equal((await providers.matchSong(song)).id, 'nightedit01', 'better than nothing');
+  } finally {
+    store.close();
+  }
+});

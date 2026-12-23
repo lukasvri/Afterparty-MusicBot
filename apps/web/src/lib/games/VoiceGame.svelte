@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
+  import { AWAKE, keepAwake } from '#lib/ui/screen-awake.ts';
   import type { VoiceQuizGame } from '../../../../../services/core/src/quiz-view.ts';
   import { createVoiceGame, type VoiceGameView } from './voice-game-client.ts';
 
@@ -38,6 +39,11 @@
     me = $derived(game?.players.findIndex((player) => player.me) ?? -1);
   $effect(() => {
     active = playing;
+  });
+  // The music is in Discord and the phone only shows buttons, so nothing else keeps it on.
+  const awake = $derived(playing ? `${game?.id}.${game?.round}` : '');
+  $effect(() => {
+    if (awake) return keepAwake(AWAKE.round);
   });
   let section: HTMLElement | undefined,
     inside = false;

@@ -8,6 +8,8 @@
     upNext,
     queueCount = 0,
     searchInputId,
+    extra,
+    extraActive = $bindable(false),
   }: {
     active?: 'queue' | 'discover' | 'library';
     search: Snippet;
@@ -16,6 +18,9 @@
     upNext: Snippet<[Snippet]>;
     queueCount?: number;
     searchInputId: string;
+    /** A phone tab for what stands beside the music on a wide screen. The page shows it. */
+    extra?: { label: string; controls: string };
+    extraActive?: boolean;
   } = $props();
   const id = $props.id();
   let libraryOpened = $state(false);
@@ -28,6 +33,7 @@
     const scroller = workspace.parentElement;
     if (scroller) scrollPositions[active] = scroller.scrollTop;
     active = value;
+    extraActive = false;
     await tick();
     if (scroller) scroller.scrollTop = scrollPositions[value];
     if (value === 'discover') document.getElementById(searchInputId)?.focus();
@@ -35,6 +41,11 @@
       workspace
         .querySelector<HTMLElement>(`[data-panel="${value}"]`)
         ?.focus({ preventScroll: true });
+  }
+  async function selectExtra() {
+    extraActive = true;
+    await tick();
+    if (extra) document.getElementById(extra.controls)?.focus({ preventScroll: true });
   }
   async function browseFestivals() {
     await select('library');
@@ -76,32 +87,44 @@
 <div class="music-workspace" bind:this={workspace}>
   <nav class="workspace-nav" aria-label="Music workspace">
     <button
-      class={{ chosen: active === 'queue' }}
+      class={{ chosen: active === 'queue' && !extraActive }}
       id={`${id}-queue-button`}
-      aria-pressed={active === 'queue'}
+      aria-pressed={active === 'queue' && !extraActive}
       aria-controls={`${id}-queue`}
       onclick={() => void select('queue')}
     >
-      Queue <span class="count">{queueCount}</span>
+      {#if extra}<Icon name="music" />{/if}Queue <span class="count">{queueCount}</span>
     </button>
     <button
-      class={{ chosen: active === 'discover' }}
+      class={{ chosen: active === 'discover' && !extraActive }}
       id={`${id}-search-button`}
-      aria-pressed={active === 'discover'}
+      aria-pressed={active === 'discover' && !extraActive}
       aria-controls={`${id}-search`}
       onclick={() => void select('discover')}
     >
-      Search
+      {#if extra}<Icon name="search" />{/if}Search
     </button>
     <button
-      class={{ chosen: active === 'library' }}
+      class={{ chosen: active === 'library' && !extraActive }}
       id={`${id}-library-button`}
-      aria-pressed={active === 'library'}
+      aria-pressed={active === 'library' && !extraActive}
       aria-controls={`${id}-library`}
       onclick={() => void select('library')}
     >
-      Library & playlists
+      {#if extra}<Icon name="headphones" />{/if}<span>
+        Library <span class="long-name">& playlists</span>
+      </span>
     </button>
+    {#if extra}
+      <button
+        class={['extra', { chosen: extraActive }]}
+        aria-pressed={extraActive}
+        aria-controls={extra.controls}
+        onclick={() => void selectExtra()}
+      >
+        <Icon name="users" />{extra.label}
+      </button>
+    {/if}
   </nav>
   <section
     id={`${id}-queue`}
@@ -182,6 +205,11 @@
     background: #222227;
     color: var(--text);
     border-bottom-color: var(--red);
+  }
+  /* Only the phone layout of the page that asked for the extra tab shows these. */
+  .workspace-nav button > :global(svg),
+  .workspace-nav .extra {
+    display: none;
   }
   .count {
     padding: 2px 6px;

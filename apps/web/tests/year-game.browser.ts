@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chromium, type Page } from 'playwright';
 import { ROOM, yearGame } from '../../../services/core/tests/year-game-fixture.ts';
+import { screenHeld, watchScreen } from './screen-fixture.ts';
 const origin = new URL(process.env.PREVIEW_URL ?? 'http://127.0.0.1:5174').origin;
 assert(['127.0.0.1', 'localhost'].includes(new URL(origin).hostname));
 type Played = { videoId: string; startSeconds: number };
@@ -45,6 +46,7 @@ test('two people guess the year while the songs play on the page', async (t) => 
     const page = await (await browser.newContext({ viewport: { width, height: 844 } })).newPage();
     page.setDefaultTimeout(8000);
     page.on('pageerror', (error) => errors.push(error.message));
+    await watchScreen(page);
     await page.route(/^https:/, (route) =>
       route.request().url() === 'https://www.youtube.com/iframe_api'
         ? route.fulfill({ contentType: 'text/javascript', body: YOUTUBE })
@@ -150,6 +152,8 @@ test('two people guess the year while the songs play on the page', async (t) => 
   await ann.waitForFunction(() => (window as unknown as Fake).played.length === 2);
   assert.notEqual((await played(ann))[1].videoId, first.videoId);
   await bob.getByText('Now playing:', { exact: false }).waitFor();
+  // Without a video of its own, only this keeps his phone from locking during a round.
+  await screenHeld(bob, 1);
   assert.equal((await played(bob)).length, 1);
   await ann.evaluate(() => (window as unknown as Fake).events.onError({ data: 150 }));
   await ann.getByText('This video does not play here.', { exact: false }).waitFor();
@@ -159,6 +163,7 @@ test('two people guess the year while the songs play on the page', async (t) => 
   await ann.getByRole('button', { name: 'End game', exact: true }).click();
   await ann.getByText('THE BRAGGING RIGHTS GO TO', { exact: true }).waitFor();
   assert.equal(await ann.evaluate(() => (window as unknown as Fake).gone), 1, 'The video stops');
+  for (const page of [ann, bob]) await screenHeld(page, 0);
   await picture(ann, 'over');
   assert.deepEqual(errors, []);
 });

@@ -206,7 +206,8 @@ export class Publisher {
               error instanceof Error ? error.message : 'The command failed.',
             );
             this.changed();
-          });
+          })
+          .catch(() => console.warn('The result of a command could not be saved.'));
       }
     } catch {
       if (this.closed) return;

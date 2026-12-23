@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import type { Video } from '../../../../../lib/types.ts';
 import type { SpotifySong } from './spotify-connect.ts';
 import { normalizePlaylistUrl } from '../../../../../services/core/src/playlist-url.ts';
@@ -100,9 +101,7 @@ export function createPlaylistImport(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
-          : AbortSignal.timeout(15000),
+        signal: signal ? anySignal([signal, timeoutSignal(15000)]) : timeoutSignal(15000),
       });
     } catch {
       throw new PlaylistRequestError(failure, true);

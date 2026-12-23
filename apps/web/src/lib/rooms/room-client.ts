@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import { browserStorage } from '../../../../../lib/browser-storage.ts';
 import { createPlayerLead, PLAYER_LEAD_KEY } from '../../../../../lib/player-lead.ts';
@@ -5,8 +6,11 @@ import {
   validReaction,
   type LiveReaction,
 } from '../../../../../services/core/src/social-protocol.ts';
+import { CORE_OFFLINE } from '../../../../../services/core/src/bridge-checkpoint.ts';
 import { LiveClock } from '../../../../../lib/live-clock.ts';
 import {
+  ROOM_ANSWER_MS,
+  ROOM_COAST_MS,
   ROOM_QUEUE_LIMIT,
   roomQueueCapacity,
   elapsedPlayingMs,
@@ -56,6 +60,8 @@ export type RoomClientState = {
   busy: boolean;
   /** The last read failed in a way that the next automatic read can repair. */
   retrying: boolean;
+  /** Core is away. The music goes on by itself, and nothing can be changed until it is back. */
+  coasting: boolean;
   error: string;
   searching: boolean;
   searchIncomplete: boolean;
@@ -67,6 +73,8 @@ export type RoomClientState = {
 type Storage = Pick<typeof browserStorage, 'get' | 'set'>;
 type RoomStream = Pick<EventSource, 'addEventListener' | 'close' | 'readyState'>;
 export type RoomClientOptions = {
+  /** A room is not there any more. */
+  onEnded?: (code: string) => void;
   request?: typeof browserRequest;
   storage?: Storage;
   now?: () => number;
@@ -87,6 +95,8 @@ type Realtime = {
   epoch: string;
   latest: Room | null;
   freshUntil: number;
+  /** Opens the stream again at once, with what this device now says about itself. */
+  reopen?: () => void;
   retry?: ReturnType<typeof setTimeout>;
   measure?: ReturnType<typeof setTimeout>;
   lease?: ReturnType<typeof setTimeout>;
@@ -101,6 +111,10 @@ type Session = {
   pollRecovering: boolean;
   accessLost: boolean;
   awaitingClock: boolean;
+  /** The last read says that Core is away, which is no fault of this device. */
+  coreAway: boolean;
+  /** One limit for the whole outage. Only a successful read gives a new one. */
+  coastUntil: number;
   command?: {
     id: string;
     epoch: string;
@@ -154,6 +168,13 @@ export function conflictOutcome(action: RoomAction, before: Room, fresh: Room) {
 
 /** How long a measured clock is trusted without a new sample, as for concerts. */
 const CLOCK_MEMORY_MS = 60000;
+/** An authenticated read this close to its end cannot carry the music until the next answer. */
+const NEXT_READ_MS = 1500;
+/**
+ * Frames come every second. With this much left of the lease of the last one, the stream has gone
+ * quiet, and a read still gets its answer, also when Core has none, before the video would stop.
+ */
+const FRAME_MISSING_MS = ROOM_ANSWER_MS + 500;
 /** Browser rooms only. The existing website owns authorization, persistence and progression. */
 export function createRoomClient(options: RoomClientOptions = {}) {
   const request = options.request ?? browserRequest;
@@ -170,11 +191,16 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       : options.eventSource;
   const listeners = new Set<(state: RoomClientState) => void>();
   const reactionListeners = new Set<(reaction: LiveReaction) => void>();
+  /** This device plays nothing, so no song has to wait for it. */
+  let silent = false;
+  /** The playback this device's player could not show. */
+  let unplayable: string | undefined;
   let state: RoomClientState = {
     room: null,
     connection: 'idle',
     busy: false,
     retrying: false,
+    coasting: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -198,8 +224,9 @@ export function createRoomClient(options: RoomClientOptions = {}) {
   };
   const current = (target: Session) =>
     !destroyed && session === target && !target.controller.signal.aborted;
+  const coasting = (target: Session) => target.coreAway && now() < target.coastUntil;
   const signal = (controller: AbortController, budget = 12000) =>
-    AbortSignal.any([controller.signal, AbortSignal.timeout(budget)]);
+    anySignal([controller.signal, timeoutSignal(budget)]);
   const message = (error: unknown) =>
     error instanceof Error ? error.message : 'The room is temporarily unavailable. Try again.';
   const headers = (code?: string) => {
@@ -253,6 +280,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       pollRecovering: false,
       accessLost: false,
       awaitingClock: recovering,
+      coreAway: false,
+      coastUntil: 0,
     };
     session = target;
     publish({
@@ -262,6 +291,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       connection: recovering ? 'reconnecting' : 'connecting',
       busy: false,
       retrying: false,
+      coasting: false,
       error: recovering ? 'Reconnecting to the room…' : '',
       searching: false,
       searchError: '',
@@ -297,6 +327,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     target.authority = { room: next, receivedAt: now() };
     target.pollRecovering = false;
     target.accessLost = false;
+    target.coreAway = false;
+    target.coastUntil = 0;
     const live = target.realtime;
     if (live && live.epoch !== next.syncEpoch) {
       live.epoch = next.syncEpoch ?? '';
@@ -319,31 +351,43 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       room: update.snapshot,
       connection: target.awaitingClock ? 'reconnecting' : 'connected',
       retrying: false,
+      coasting: false,
       ...(update.timeline ? { receivedAt: now() } : {}),
     });
     startStream(target);
     if (target.awaitingClock && target.realtime) void sampleClock(target, target.realtime);
   };
-  const loseStream = (target: Session, live: Realtime) => {
+  const loseStream = (target: Session, live: Realtime, clockLost = false) => {
     if (!current(target) || target.realtime !== live) return;
     live.freshUntil = 0;
     target.pollRecovering = false;
     const authority = target.authority,
       previous = state.room;
-    if (
+    const confirmed =
       authority &&
       previous &&
       authority.room.version === previous.version &&
       authority.room.syncEpoch === previous.syncEpoch &&
       authority.room.current?.id === previous.current?.id &&
-      authority.room.playing === previous.playing &&
-      !playbackTarget(authority.room, authority.receivedAt, now()).stale
+      authority.room.playing === previous.playing;
+    const left = (room: Room, receivedAt: number) =>
+      (room.syncValidForMs ?? 0) - (now() - receivedAt);
+    if (
+      confirmed &&
+      !clockLost &&
+      left(authority.room, authority.receivedAt) < NEXT_READ_MS &&
+      left(previous, state.receivedAt) > left(authority.room, authority.receivedAt)
     ) {
+      // The last frame says the same, and its own lease lasts until the next read answers.
+    } else if (confirmed && !playbackTarget(authority.room, authority.receivedAt, now()).stale) {
       // A fresh authenticated poll can sustain playback after a stream outage.
       // Do not return to an older revision or extend its original lease.
       publish({ room: authority.room, receivedAt: authority.receivedAt });
     } else {
-      publish({ connection: 'reconnecting', error: 'Live playback is reconnecting.' });
+      publish({
+        connection: 'reconnecting',
+        ...(coasting(target) ? {} : { error: 'Live playback is reconnecting.' }),
+      });
     }
   };
   const sampleClock = async (target: Session, live: Realtime) => {
@@ -382,7 +426,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     } else if (now() - live.calibratedAt >= CLOCK_MEMORY_MS) {
       // One failed check says nothing about a clock that was right a moment ago.
       live.calibrated = false;
-      loseStream(target, live);
+      loseStream(target, live, true);
     }
   };
   const startStream = (target: Session) => {
@@ -408,13 +452,17 @@ export function createRoomClient(options: RoomClientOptions = {}) {
     target.realtime = live;
     const activeStream = () => current(target) && target.realtime === live;
     const connect = () => {
-      if (!activeStream() || !eventSource) return;
+      if (!activeStream() || !eventSource || live.source) return;
       let source: RoomStream;
       try {
         const lead = createPlayerLead(storage.get(PLAYER_LEAD_KEY));
         source = eventSource(
           `/api/realtime/stream?room=${target.code}` +
-            (lead.knows('load') ? `&lead=${Math.round(lead.seconds('load') * 1000)}` : ''),
+            (silent
+              ? '&lead=0'
+              : lead.knows('load')
+                ? `&lead=${Math.round(lead.seconds('load') * 1000)}`
+                : ''),
         );
       } catch {
         live.retry = schedule(connect, 10000);
@@ -533,6 +581,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (live.source) void sampleClock(target, live);
       live.measure = schedule(measure, 10000);
     };
+    live.reopen = () => {
+      if (live.retry !== undefined) cancel(live.retry);
+      live.source?.close();
+      live.source = null;
+      connect();
+    };
     connect();
     // Measured while the stream opens, so its first message can start the music.
     if (live.source) void sampleClock(target, live);
@@ -558,32 +612,47 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       if (current(target) && target.serial === serial && !clockDiscontinuity()) {
         const status = (error as { status?: number })?.status;
         if (status === 401 || status === 403 || status === 404) target.accessLost = true;
+        if (status === 404) options.onEnded?.(target.code);
         target.pollRecovering = !target.accessLost && (!status || status >= 500);
+        // Every change goes through Core, so while it is away there is nothing newer to miss.
+        // A device that slept first needs a fresh answer about where the music is.
+        // The website's own read limit, which one home can reach together, says nothing about Core.
+        target.coreAway =
+          ((error as { code?: string })?.code === CORE_OFFLINE ||
+            (status === 429 && coasting(target))) &&
+          target.authority !== null &&
+          !target.accessLost &&
+          !target.awaitingClock;
+        if (target.coreAway) target.coastUntil ||= now() + ROOM_COAST_MS;
         publish({
           connection: 'reconnecting',
           retrying: target.pollRecovering || status === 429,
-          error: message(error),
+          coasting: coasting(target),
+          error: coasting(target) ? '' : message(error),
         });
       }
     }
   };
   const poll = (target: Session) => {
     if (!current(target)) return;
+    const interval = options.pollMs ?? 1000,
+      quietIn = (target.realtime?.freshUntil ?? 0) - now() - FRAME_MISSING_MS,
+      wait = quietIn > 0 ? Math.min(interval, quietIn) : interval;
     timer = schedule(() => {
       if (!current(target) || clockDiscontinuity()) return;
       const live = target.realtime;
       // SSE supplies the live timeline. Keep authenticated roles and presence
       // bounded to five seconds without repeating the same snapshot each second.
-      // The local one-second timer restores reads as soon as the live lease fails.
+      // The local timer restores reads as soon as the frames stay away.
       const liveFresh =
         live?.calibrated &&
         live.source?.readyState === 1 &&
-        live.freshUntil > now() &&
+        live.freshUntil - now() > FRAME_MISSING_MS &&
         state.connection === 'connected';
       const authorityFresh = target.authority && now() - target.authority.receivedAt < 5000;
       if (liveFresh && authorityFresh) poll(target);
       else void read(target).finally(() => poll(target));
-    }, options.pollMs ?? 1000);
+    }, wait);
   };
   const mutate = async (
     action: RoomAction,
@@ -649,6 +718,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
                   : {}),
                 action,
                 version: before.version,
+                // Skipping a video that does not play says nothing about the music.
+                ...(['next', 'skip-vote'].includes(action) &&
+                unplayable &&
+                unplayable === before.playbackKey
+                  ? { unplayable: true }
+                  : {}),
                 ...(commandId ? { commandId, syncEpoch: before.syncEpoch } : {}),
               }),
             },
@@ -871,6 +946,15 @@ export function createRoomClient(options: RoomClientOptions = {}) {
       poll(target);
       return current(target) && state.room !== null;
     },
+    /** A remote control is silent. It must stop being so before its player starts. */
+    setSilent(value: boolean) {
+      if (silent === value) return;
+      silent = value;
+      session?.realtime?.reopen?.();
+    },
+    setUnplayable(failed: boolean) {
+      unplayable = failed ? state.room?.playbackKey : undefined;
+    },
     async refresh() {
       if (clockDiscontinuity()) return;
       const target = session;
@@ -918,12 +1002,13 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         return;
       }
       publish({ searching: true });
+      // Preserve the existing cold-provider budget instead of the generic
+      // twelve-second API deadline. Editing or leaving still aborts promptly.
+      const budget = signal(controller, 35000);
       try {
         const result = await request<MusicSearchResponse>(
           `/api/search?q=${encodeURIComponent(query)}`,
-          // Preserve the existing cold-provider budget instead of the generic
-          // twelve-second API deadline. Editing or leaving still aborts promptly.
-          { headers: headers(), signal: signal(controller, 35000) },
+          { headers: headers(), signal: budget },
         );
         if (!destroyed && serial === searchSerial && roomGeneration === generation)
           publish({
@@ -935,7 +1020,9 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         if (!destroyed && serial === searchSerial && roomGeneration === generation) {
           const timedOut =
             error instanceof Error &&
+            // An old browser rejects with its own error, and only the signal knows why.
             (error.name === 'TimeoutError' ||
+              (budget.reason as Error | undefined)?.name === 'TimeoutError' ||
               (error as Error & { status?: number }).status === 504);
           publish({
             searching: false,
@@ -984,10 +1071,20 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         const room = active();
         if (!room) throw new Error('The room changed or disconnected. Adding was stopped.');
         if (present(room, videoId)) continue;
-        if (!(await mutate('add', { videoId })))
-          throw new Error(
-            `${added} tracks added. ${current(target) ? state.error || 'Adding was interrupted.' : 'The room changed.'} Check the queue before retrying.`,
-          );
+        if (!(await mutate('add', { videoId }))) {
+          // Somebody else chose the same song in the same second.
+          const after = active();
+          if (after && present(after, videoId)) {
+            publish({ error: '' });
+            continue;
+          }
+          const reason = current(target)
+            ? state.error || 'Adding was interrupted.'
+            : 'The room changed.';
+          // One refused song needs no count.
+          if (missing.length === 1) throw new Error(reason);
+          throw new Error(`${added} tracks added. ${reason} Check the queue before retrying.`);
+        }
         added++;
       }
     },
@@ -1030,6 +1127,8 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         live?.calibrated &&
         live.source?.readyState === 1 &&
         live.freshUntil > now();
+      if (!recovering && session && coasting(session))
+        return playbackTarget({ ...state.room, syncValidForMs: Infinity }, state.receivedAt, now());
       return !recovering && (state.connection === 'connected' || sustained)
         ? target
         : { ...target, playing: false, stale: true, startsIn: 0 };
@@ -1042,6 +1141,7 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         connection: 'idle',
         busy: false,
         retrying: false,
+        coasting: false,
         error: '',
         searching: false,
         searchIncomplete: false,

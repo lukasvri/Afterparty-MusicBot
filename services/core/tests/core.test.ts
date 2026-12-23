@@ -118,7 +118,7 @@ test('PCM fast paths preserve samples and never change the input during gain or 
       for (let i = 0; i < FRAME_BYTES; i += 2)
         assert.equal(
           out.readInt16LE(i),
-          Math.round((input.readInt16LE(i) * (next ? 0.5 : 1) * volume) / 100) || 0,
+          Math.round((input.readInt16LE(i) * (next ? Math.SQRT1_2 : 1) * volume) / 100) || 0,
         );
       assert.deepEqual(input, original);
     }
@@ -924,8 +924,12 @@ test('volume mixing remains bounded and preserves chosen gain through a fade', (
     a.writeInt16LE(20000, i);
     b.writeInt16LE(10000, i);
   }
-  assert.equal(mixPcm(a, b, 0.5, 100).readInt16LE(0), 15000);
-  assert.equal(mixPcm(a, b, 0.5, 50).readInt16LE(0), 7500);
+  // Halfway through a fade both songs have half their power.
+  assert.equal(mixPcm(a, b, 0.5, 100).readInt16LE(0), Math.round(30000 * Math.SQRT1_2));
+  assert.equal(mixPcm(a, b, 0.5, 50).readInt16LE(0), Math.round(15000 * Math.SQRT1_2));
+  assert.equal(mixPcm(a, a, 0.5, 100).readInt16LE(0), 28284);
+  assert.equal(mixPcm(a, b, 0, 100).readInt16LE(0), 20000);
+  assert.equal(mixPcm(a, b, 1, 100).readInt16LE(0), 10000);
   assert.equal(mixPcm(a, null, 0, 0).readInt16LE(0), 0);
 });
 test('Spotify matching rejects wrong artists and compilation lengths', () => {

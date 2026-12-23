@@ -1,3 +1,4 @@
+import { timeoutSignal } from '../../../../../lib/abort-signals.ts';
 /**
  * Signs a listener in to their own Spotify account from this browser only (authorization code
  * with PKCE). The access lasts an hour, stays in this page's memory and never reaches a server
@@ -101,7 +102,7 @@ export class SpotifyAccount {
         client_id: clientId,
         code_verifier: asked.verifier,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: timeoutSignal(15000),
     }).catch(() => null);
     const answer = (await response?.json().catch(() => null)) as {
       access_token?: string;
@@ -117,7 +118,7 @@ export class SpotifyAccount {
     if (Date.now() >= this.until) throw new SpotifyExpired();
     const response = await this.request(url, {
       headers: { Authorization: 'Bearer ' + this.token },
-      signal: AbortSignal.timeout(15000),
+      signal: timeoutSignal(15000),
     }).catch(() => null);
     if (response?.status === 401) throw new SpotifyExpired();
     if (response?.status === 403)

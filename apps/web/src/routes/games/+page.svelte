@@ -10,6 +10,7 @@
   import YearAnswer from '#lib/games/YearAnswer.svelte';
   import YearVideo from '#lib/games/YearVideo.svelte';
   import Icon from '#lib/ui/Icon.svelte';
+  import { AWAKE, keepAwake } from '#lib/ui/screen-awake.ts';
   import { createGameClient, type GameScope, type GameView } from '#lib/games/game-client.ts';
   import type { createRoomClient as RoomClientFactory } from '#lib/rooms/room-client.ts';
   import {
@@ -117,6 +118,18 @@
   });
   let unsubscribe: (() => void) | undefined;
 
+  // A phone that locks itself drops out of the round. The results let it rest.
+  const awake = $derived(
+    game?.phase === 'lobby'
+      ? game.sessionId
+      : game && ['round', 'reveal'].includes(game.phase)
+        ? (round?.roundId ?? '')
+        : '',
+  );
+  const waiting = $derived(game?.phase === 'lobby');
+  $effect(() => {
+    if (awake) return keepAwake(waiting ? AWAKE.lobby : AWAKE.round);
+  });
   $effect(() => {
     if (!game) return;
     const key = `${game.sessionId}:${game.round?.roundId ?? ''}:${game.phase}`;

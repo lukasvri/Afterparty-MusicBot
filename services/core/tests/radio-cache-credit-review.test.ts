@@ -9,7 +9,7 @@ import type { YouTubeVideo } from '../src/external-types.ts';
 
 const DAY = 86400000;
 const song = { artist: 'Oasis', title: captured.track, duration: 259 };
-const cacheKey = 'match:v3:' + JSON.stringify(['', song.artist, song.title, song.duration]);
+const cacheKey = 'match:v4:' + JSON.stringify(['', song.artist, song.title, song.duration]);
 
 beforeEach(() =>
   mock.method(globalThis, 'fetch', async () => {

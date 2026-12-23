@@ -29,7 +29,8 @@ previous artists. A known matching specific genre or named station recording ran
 ahead of a catalog-related recording whose style is unknown, unless that artist was
 heard in the last two songs. Collaborations count for their lead artist. From the second
 song by an artist that listeners skipped within 24 hours, that artist sorts after the
-others. All of these are preferences: the only eligible result can still play. Comparable candidates may
+others and a matching genre label no longer helps them.
+All of these are preferences: the only eligible result can still play. Comparable candidates may
 prefer a stored favorite and an official upload, with stable provider order as
 the final tie-breaker. No audio analysis or cross-server listening profile is
 introduced.
@@ -181,8 +182,16 @@ Without enough mix songs, open catalogs supply the song relationships. `open-cat
 original song and artist at ListenBrainz (MusicBrainz and Apple's catalog help with names it does not know),
 reads which artists the same people listen to, and puts those with the same genre tags first. Songs by the
 nearest artists come from ListenBrainz, and top songs from Apple's public catalog. Neither needs a key. One song
-costs at most five requests and is remembered for a day. A refusal from a catalog rests it for six hours, a busy
-answer for a minute. Shared listeners alone favour the biggest pop stars, which is why genre decides first.
+usually costs five requests and is remembered for a day. All servers in one Core process share the pace that
+ListenBrainz and MusicBrainz ask for: at most one request a second to each, with a User-Agent that names the
+version and a public contact page (the `/support` page of `PUBLIC_SITE_URL`, or this repository). A lookup that
+would wait more than eight seconds for its turn is given up, and no request starts more than twelve seconds after
+its lookup began, because a skip in a website room waits for the answer. Lookups that began first are finished
+first, so in a crowd some get an answer and the rest use the fallbacks below at once. A refusal from a catalog rests it for six hours. A
+busy answer rests it for as long as it asks, or a minute, and so does a web page in place of data. While every
+catalog is away, or finds nothing, radio uses the last good answer for up to 14 days and tries again every five
+minutes. Shared listeners alone favour the biggest pop stars, which is why genre decides first. When the genre
+tags cannot be read, the lookup counts as failed and nothing from it is kept.
 
 Deezer is the fallback while it exists: its keyless API closes in January 2027. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 
@@ -224,10 +233,17 @@ a later retry. This does not cache permissions or broaden music relationships.
 
 A whole set (20 minutes to 6 hours, not a live stream) is followed by another
 set, never by a single song. Core reads the performer from the set title or
-channel, asks the open catalogs (then Deezer) for related artists, and searches YouTube for
-`<artist> live set`. Performers already heard come last. A candidate must be a
-full set by that performer, embeddable, not a reaction or trailer, and pass the
-same AI-content check as songs. The pick carries the server's relation token;
+channel, or from our own festival library when the set is in it, and asks the open catalogs
+(then Deezer) for related artists. Performers already heard come last. The library answers first:
+the newest unplayed set by each of these artists, then other performers from the same festival and
+year. Without related artists that means the performer's own other sets, but not two of them in a
+row. Core looks up at most four library sets for each pick and spends no search on them. A set that is
+gone or fails the content check is tried last from then on. Only when none of the four can be used does
+Core search YouTube for `<artist> live set`, for at most three artists. A pick has four content checks
+in all, so when the library sets used them up, it ends without a set and the next pick tries others.
+A candidate must be a full set by that performer, not played recently, embeddable, not a reaction
+or trailer, and pass the same AI-content check as songs. Discord and rooms run by Core share this;
+the website's own fallback has no concert radio. The pick carries the server's relation token;
 rooms and the engine accept a set only with it.
 
 Live tests found three catalog problems that are fixed: an upload credits every
@@ -318,3 +334,12 @@ its artist. After one, the next pick is found only when the current one is heard
 repeated broken picks wait from 15 seconds up to 5 minutes, so a music source that refuses
 everything is not asked in a loop.
 A new manual song removes waiting picks that belong to the previous one.
+
+## Skips in browser rooms
+
+A room teaches the same ranking what people skip. A radio song counts when the host presses
+next, or the votes to skip are complete, after its first five seconds and before half of it
+was heard. A chosen song, a song that ended by itself, a radio pick removed from the queue and
+a video the presser's own player could not show do not count. The room keeps the last 40 in
+its private state for the ranking's 24 hours. They are never part of a room snapshot and go
+when the room does.

@@ -94,6 +94,18 @@ function fixture(
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 
+test('one song that is refused gives the reason and no count', async () => {
+  const f = fixture(async (_path, init) =>
+    init.method === 'POST' ? json({ error: 'The queue is full.' }, 409) : json(room()),
+  );
+  try {
+    await f.client.join('ROOM0001');
+    await assert.rejects(f.client.append(['newtrack001']), { message: 'The queue is full.' });
+  } finally {
+    f.client.destroy();
+  }
+});
+
 test('library retry skips confirmed tracks and uses each new room revision', async () => {
   let snapshot = room(),
     fail = true;
@@ -128,6 +140,60 @@ test('library retry skips confirmed tracks and uses each new room revision', asy
     );
   } finally {
     f.client.destroy();
+  }
+});
+
+test('an evening of thirty songs arrives while friends vote and add the same songs', async () => {
+  const { Rooms } = await import('../../../services/core/src/rooms.ts');
+  const { Store } = await import('../../../services/core/src/store.ts');
+  const store = new Store(':memory:'),
+    core = new Rooms(store);
+  const owner = 'a'.repeat(64),
+    friend = { actorHash: 'guest', participantHash: 'b'.repeat(64), version: 1 };
+  const video = (id: string) => ({ ...room().current!, id });
+  core.import({
+    code: 'ROOM0001',
+    name: 'Synthetic room',
+    owner_hash: owner,
+    state: { current: video('current0001'), queue: [], playing: false, position: 0, radio: false },
+    version: 1,
+    updated_at: Date.now(),
+    expires_at: Date.now() + 60000,
+  });
+  const ids = Array.from({ length: 30 }, (_, i) => `evening${String(i).padStart(4, '0')}`);
+  let requests = 0;
+  const f = fixture(async (_path, init) => {
+    const snapshot = () => ({ ...core.snapshot('ROOM0001'), isHost: true });
+    if (init.method !== 'POST') return json(snapshot());
+    const input = JSON.parse(String(init.body));
+    // Between the press and Core, a friend is always a little faster.
+    core.mutate('ROOM0001', {
+      ...friend,
+      ...(++requests % 10
+        ? { action: 'vote', videoId: requests > 1 ? ids[0] : undefined, index: 0 }
+        : { action: 'add', video: video(input.videoId) }),
+    });
+    try {
+      core.mutate('ROOM0001', { ...input, actorHash: owner, video: video(input.videoId) });
+    } catch (error) {
+      const { message, status } = error as Error & { status: number };
+      return json({ error: message }, status);
+    }
+    return json({ room: snapshot() });
+  });
+  try {
+    core.mutate('ROOM0001', { ...friend, action: 'add', video: video(ids[0]) });
+    await f.client.join('ROOM0001');
+    await f.client.append(ids);
+    assert.deepEqual(
+      core.snapshot('ROOM0001').queue.map((track) => track.id),
+      ids,
+    );
+    assert.equal(f.state.error, '');
+  } finally {
+    f.client.destroy();
+    core.dispose();
+    store.close();
   }
 });
 
@@ -569,6 +635,7 @@ test('leave cancels reads, searches and polling, clears the view and preserves o
     connection: 'idle',
     busy: false,
     retrying: false,
+    coasting: false,
     error: '',
     searching: false,
     searchIncomplete: false,
@@ -2076,6 +2143,39 @@ for (const [action, change] of [
     }
   });
 
+test('a skip says when this device could not play the video, and only for that video', async () => {
+  let snapshot: Room = { ...room(), playing: true, playbackKey: 'one' };
+  const sent: Record<string, unknown>[] = [];
+  const f = fixture(async (_path, init) => {
+    if (init.method !== 'POST') return json(snapshot);
+    sent.push(JSON.parse(String(init.body)));
+    snapshot = { ...snapshot, version: snapshot.version + 1 };
+    return json({ room: snapshot });
+  });
+  try {
+    await f.client.join('ROOM0001');
+    f.client.setUnplayable(true);
+    await f.client.control('pause');
+    snapshot = { ...snapshot, playbackKey: 'two' };
+    await f.client.control('next');
+    await f.client.control('next');
+    f.client.setUnplayable(true);
+    f.client.setUnplayable(false);
+    await f.client.action('skip-vote');
+    assert.deepEqual(
+      sent.map((body) => [body.action, body.unplayable]),
+      [
+        ['pause', undefined],
+        ['next', true],
+        ['next', undefined],
+        ['skip-vote', undefined],
+      ],
+    );
+  } finally {
+    f.client.destroy();
+  }
+});
+
 test('a skip vote is never replayed, and a skip never overrides a concurrent pause', async () => {
   for (const [action, isHost, change] of [
     ['skip-vote', false, {}],
@@ -2315,3 +2415,51 @@ for (const sampleAge of [4900, 5990])
       f.client.destroy();
     }
   });
+
+test('a remote control never delays a start, and tells its real delay before it plays', async () => {
+  for (const [saved, real] of [
+    [null, ''],
+    ['{"load":0.82}', '&lead=820'],
+  ] as const) {
+    const f = streamFixture();
+    if (saved) f.data.set('afterparty-player-lead-v1', saved);
+    f.client.setSilent(true);
+    await f.client.join('ROOM0001');
+    assert.deepEqual(f.streamUrls, ['/api/realtime/stream?room=ROOM0001&lead=0']);
+    const silent = f.sources[0];
+    silent.open();
+    await flush();
+    silent.send({ ...f.snapshot, version: 2, serverTime: 1100 });
+    f.client.setSilent(false);
+    // At once, because the player starts in the same press.
+    assert.deepEqual(f.streamUrls.slice(1), [`/api/realtime/stream?room=ROOM0001${real}`]);
+    assert.equal(silent.readyState, 2, 'the silent stream is closed');
+    f.client.setSilent(false);
+    assert.equal(f.sources.length, 2, 'the stream is replaced once');
+    assert.equal(f.state.connection, 'connected');
+    assert.equal(f.state.room?.version, 2, 'the room stays while the stream is replaced');
+    f.sources[1].open();
+    f.now = 200;
+    silent.send({ ...f.snapshot, version: 9, serverTime: 1200 });
+    assert.equal(f.state.room?.version, 2, 'the old stream is retired');
+    f.sources[1].send({ ...f.snapshot, version: 3, serverTime: 1200 });
+    assert.equal(f.state.room?.version, 3, 'the measured clock is still trusted');
+    f.client.destroy();
+  }
+});
+
+test('leaving silent mode while the stream waits to try again does not open it twice', async () => {
+  const f = streamFixture();
+  f.client.setSilent(true);
+  await f.client.join('ROOM0001');
+  f.sources[0].open();
+  await flush();
+  f.sources[0].fail(true);
+  const retries = f.scheduled.slice();
+  f.client.setSilent(false);
+  assert.equal(f.sources.length, 2);
+  retries.forEach((retry) => retry());
+  await flush();
+  assert.equal(f.sources.filter((source) => source.readyState !== 2).length, 1);
+  f.client.destroy();
+});

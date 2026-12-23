@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isRadioSet, selectConcertRadio, setPerformers } from '../src/concert-radio.ts';
+import { festivalLibrary, suggestSets } from '../src/festival-sets.ts';
+import { Providers } from '../src/providers.ts';
 import { selectRadio } from '../src/radio-pipeline.ts';
 import { canPlayRadioTrack, createRadioRanker } from '../src/radio.ts';
+import { Store } from '../src/store.ts';
 import type { Track } from '../src/types.ts';
 
 let identifier = 0;
@@ -182,4 +185,168 @@ test('a seed-dependent style rejection is not remembered as unplayable', async (
     verifyContent: allowed,
   });
   assert.equal(unplayableSongs.size, 0);
+});
+
+const { performers, by, beside } = festivalLibrary;
+/** A set from our own library as YouTube would describe it. */
+const listed = (id: string, extra: Partial<Track> = {}) => ({
+  ...video(`${performers(id)[0]} live`, 'A festival', 60, extra),
+  id,
+});
+const alesso = by('Alesso')[0];
+const followAlesso = (
+  related: string[] | null,
+  extra: Partial<Parameters<typeof selectConcertRadio>[0]> = {},
+  load = async (ids: string[]) => ids.map((id) => listed(id)),
+) =>
+  selectConcertRadio({
+    seed: listed(alesso),
+    recent: [],
+    excluded: [],
+    search: async (query) => assert.fail(`searched for ${query}`),
+    relatedPerformers: async (names) => {
+      assert.equal(names[0], 'Alesso');
+      return related && { artist: 'Alesso', related };
+    },
+    library: { ...festivalLibrary, load },
+    verifyContent: allowed,
+    ...extra,
+  });
+
+test('the library knows its performers, their shared sets and the same festival', () => {
+  assert.deepEqual(performers('no-such-set'), []);
+  assert.deepEqual(performers(alesso), ['Alesso']);
+  const shared = by('Nico Moreno').find((id) => performers(id)[0].includes('Dimitri Vegas'))!;
+  assert.deepEqual(performers(shared), [
+    'Dimitri Vegas B2B Nico Moreno',
+    'Dimitri Vegas',
+    'Nico Moreno',
+  ]);
+  assert(by('dimitri vegas').includes(shared));
+  assert.deepEqual(by('Mark'), [], 'a part of a name is not the artist');
+  assert.deepEqual(by('ALESSO'), by('Alesso'));
+  assert(beside(alesso).length > 5 && !beside(alesso).includes(alesso));
+  assert.equal(beside('no-such-set').length, 0);
+});
+
+test('a set is followed by a related artist from our own library, without a search', async () => {
+  const loads: string[][] = [];
+  const next = await followAlesso(
+    ['Avicii', 'Ellie Goulding', 'Zedd', 'Martin Garrix', 'Calvin Harris'],
+    {},
+    async (ids) => {
+      loads.push(ids);
+      return ids.map((id) => listed(id));
+    },
+  );
+  assert.equal(performers(next!.id)[0], 'Zedd');
+  assert.equal(next!.radioRelatedTo, alesso);
+  assert.equal(loads.length, 1);
+  assert(loads[0].length <= 4, 'only a few sets are looked up for each pick');
+});
+
+test('library sets that were played, cannot be shown or carry an AI label are passed over', async () => {
+  const [first] = by('Zedd'),
+    [garrix, second] = by('Martin Garrix');
+  const related = ['Zedd', 'Martin Garrix'];
+  // Zedd was heard, so the other artist comes first, and no set comes twice.
+  assert.equal((await followAlesso(related, { recent: [listed(first)] }))?.id, garrix);
+  assert.equal(
+    (await followAlesso(['Martin Garrix'], { recent: [listed(first)], excluded: [garrix] }))?.id,
+    second,
+  );
+  const only = (extra: (id: string) => Partial<Track>) =>
+    followAlesso(related, {}, async (ids) => ids.map((id) => listed(id, extra(id))));
+  assert.equal((await only((id) => (id === first ? { embeddable: false } : {})))?.id, garrix);
+  assert.equal((await only((id) => (id === first ? { aiGenerated: true } : {})))?.id, garrix);
+  assert.equal(
+    (
+      await followAlesso(related, {
+        verifyContent: async (track) => (track.id === first ? 'disclosed' : 'not-observed'),
+      })
+    )?.id,
+    garrix,
+  );
+});
+
+test('the library also answers when related artists are unknown or have no set in it', async () => {
+  // The artist's own other sets are the closest thing, but not for the whole evening.
+  const own = await followAlesso(null);
+  assert.equal(own?.id, by('Alesso')[1]);
+  const after = await followAlesso(null, { recent: [listed(alesso), listed(own!.id)] });
+  assert(beside(alesso).includes(after!.id));
+  assert(!by('Alesso').includes(after!.id));
+  // A set that YouTube does not give is not asked for first every time.
+  const barren = new Set<string>();
+  const give = (ids: string[]) => ids.filter((id) => id !== own!.id).map((id) => listed(id));
+  await followAlesso(null, { barren }, async (ids) => give(ids));
+  let asked: string[] = [];
+  await followAlesso(null, { barren }, async (ids) => give((asked = ids)));
+  assert(!asked.includes(own!.id));
+});
+
+test('library sets that fail the content check are tried last on the next pick', async () => {
+  const barren = new Set<string>(),
+    refused = new Set<string>();
+  const pick = () =>
+    followAlesso(null, {
+      barren,
+      verifyContent: async (track) => {
+        if (refused.size < 4) refused.add(track.id);
+        return refused.has(track.id) ? 'unknown' : 'not-observed';
+      },
+    });
+  assert.equal(await pick(), null, 'four checks are all there are for one pick');
+  const next = await pick();
+  assert(next && !refused.has(next.id));
+});
+
+test('YouTube is searched only when the library gives nothing', async () => {
+  for (const load of [async () => [], async () => Promise.reject(new Error('synthetic outage'))]) {
+    const searches: string[] = [];
+    const next = await followAlesso(
+      ['Zedd'],
+      {
+        search: async (query) => {
+          searches.push(query);
+          return [video('ZEDD LIVE @ RED ROCKS', 'Zedd', 80)];
+        },
+      },
+      load,
+    );
+    assert.equal(next?.title, 'ZEDD LIVE @ RED ROCKS');
+    assert.deepEqual(searches, ['Zedd live set']);
+  }
+});
+
+test('Discord and rooms follow a festival set from the library, 24 picks without a repeat', async () => {
+  const store = new Store(':memory:'),
+    providers = new Providers(store, {});
+  const seed = listed(suggestSets('hardwell').sets[0].id);
+  const heard: Track[] = [seed];
+  providers.search = async () => assert.fail('the library needs no search');
+  providers.video = async (ids) => ids.map((id) => listed(id));
+  providers.verifyRadioContent = allowed;
+  providers.recommendations.relatedPerformers = async () => ({
+    artist: 'Hardwell',
+    related: ['Afrojack', 'Tiësto', 'Nobody Known'],
+  });
+  try {
+    for (let pick = 0; pick < 24; pick++) {
+      const { track } = await selectRadio({
+        ...providers.radioCatalog(),
+        seed,
+        recent: heard,
+        excluded: [],
+        requireEmbeddable: true,
+        search: async () => [],
+      });
+      assert(track && !heard.some((item) => item.id === track.id), `pick ${pick}`);
+      heard.push(track);
+    }
+  } finally {
+    store.close();
+  }
+  const names = heard.slice(1, 4).map((track) => performers(track.id)[0].toLowerCase());
+  assert.deepEqual(names.slice(0, 2), ['afrojack', 'tiësto']);
 });

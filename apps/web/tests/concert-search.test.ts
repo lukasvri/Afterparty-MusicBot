@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CONCERT_CATALOG } from '../../../lib/concert-catalog.ts';
+import { normalized } from '../../../services/core/src/matching.ts';
 import {
   concertSets,
   FEATURED_SETS,
   featuredSets,
+  findSets,
   searchSets,
   titleDetail,
 } from '../src/lib/library/concert-search.ts';
@@ -62,6 +64,70 @@ test('people may ask in their own words, and find a weekend by its label', () =>
   const found = new Set(searchSets(all, 'tomorrowland weekend 2'));
   assert(labelled.length > 10 && labelled.every((entry) => found.has(entry)));
   assert([...found].every((entry) => /\b(?:WE|Weekend|W) ?2\b/i.test(entry.title)));
+});
+
+test('misspelled searches find the sets that were meant, and say so', () => {
+  const all = concertSets();
+  for (const [query, meant] of [
+    ['martin garix', 'martin garrix'],
+    ['charlote de witte', 'charlotte de witte'],
+    ['armin van buren', 'armin van buuren'],
+    ['tomorowland 2026', 'tomorrowland 2026'],
+    ['erik prydz', 'eric prydz'],
+    ['marshmelow', 'marshmello'],
+    ['david getta', 'david guetta'],
+    ['afrojak', 'afrojack'],
+    ['john sumit', 'john summit'],
+    ['boris brecha', 'boris brejcha'],
+    ['timy trumpet', 'timmy trumpet'],
+    ['lost frequences', 'lost frequencies'],
+    ['amelie lense', 'amelie lens'],
+    ['alesso tommorowland', 'alesso tomorrowland'],
+  ]) {
+    assert.deepEqual(searchSets(all, query), [], `${query} is not in the library as written`);
+    const found = findSets(all, query);
+    assert.equal(found.corrected, meant);
+    assert(!found.others && found.sets.length > 0);
+    assert.deepEqual(found.sets, searchSets(all, meant));
+  }
+  const right = findSets(all, 'martin garrix');
+  assert.deepEqual(right, { sets: searchSets(all, 'martin garrix') });
+  assert.deepEqual(findSets(all, 'nosuchword'), { sets: [] });
+});
+
+test('one typing mistake in an artist name still finds the artist in two of three cases', () => {
+  const all = concertSets();
+  let seed = 7;
+  const random = (limit: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % limit;
+  const mistype = (name: string) => {
+    const at = 1 + random(name.length - 2),
+      [before, letter, after] = [name.slice(0, at), name[at]!, name.slice(at + 1)];
+    return [
+      () => before + after,
+      () => before + after[0] + letter + after.slice(1),
+      () => before + letter + letter + after,
+      () => before + 'aeiou'[random(5)] + after,
+    ][random(4)]!();
+  };
+  const artists = [...new Set(all.map((entry) => normalized(entry.artist)))].filter(
+    (name) => name.length >= 5 && !/ b2b | feat /.test(name),
+  );
+  const right = artists.filter((name) =>
+    normalized(findSets(all, mistype(name)).sets[0]?.artist ?? '').includes(name),
+  );
+  assert(artists.length > 400);
+  assert(right.length / artists.length >= 0.65, `${right.length} of ${artists.length}`);
+});
+
+test("an artist without a set at that festival or year is answered with the artist's other sets", () => {
+  const all = concertSets(),
+    query = 'david guetta ultra 2025';
+  assert.deepEqual(searchSets(all, query), []);
+  const found = findSets(all, query);
+  assert.equal(found.others, 'david guetta');
+  assert.deepEqual(found.sets, searchSets(all, 'david guetta'));
+  assert.equal(findSets(all, 'david getta ultra 2025').others, 'david guetta');
+  assert.deepEqual(findSets(all, 'ultra 1999'), { sets: [] }, 'a festival alone has no artist');
 });
 
 test('a title is shown only when it adds something', () => {
