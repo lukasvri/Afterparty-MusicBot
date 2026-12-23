@@ -667,7 +667,6 @@
     /* What belongs to the room waits on its own tab. Its name and the connection stay
        readable for a screen reader on every tab. */
     .regular:not(.room-tab, .starting) :global(.page-actions),
-    .regular :global(.player-status.well),
     .regular :global(.ambience.halo),
     .regular:not(.starting) .empty-stage {
       display: none;

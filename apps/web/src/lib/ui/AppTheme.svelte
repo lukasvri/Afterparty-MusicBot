@@ -612,8 +612,26 @@
     .side-panel .invite-panel {
       margin: 12px;
     }
-    /* While a video plays, its light reaches the top of the page. */
-    .app-page.video-light > .site-header {
+    /* What continues below fades out instead of being cut off. */
+    @media (min-width: 901px) {
+      .side-panel::after {
+        display: block;
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        height: 44px;
+        margin-top: -20px;
+        border-radius: 0 0 var(--panel-radius) var(--panel-radius);
+        background: linear-gradient(#11111300, #111113 85%);
+        pointer-events: none;
+        content: '';
+      }
+    }
+    /* While a video plays, its light reaches the whole page, and stops at no line. */
+    .app-page.video-light {
+      overflow-x: clip;
+    }
+    .app-page.video-light :is(.site-header, .site-footer) {
       border-color: transparent;
       background: transparent;
     }

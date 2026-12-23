@@ -509,14 +509,21 @@ for (const [width, height] of [
         return Math.max(...pixels.filter((_, i) => i % 4 !== 3));
       }, shot.toString('base64'));
     };
-    // Beside the end of the status line, just above the video: only the page and its light.
-    const note = (await page.locator('.page-note').boundingBox())!;
-    const text = (await page.locator('.page-note > span').last().boundingBox())!;
-    const clip = { x: text.x + text.width + 12, y: note.y, width: 60, height: note.height };
-    const light = await lightest(clip);
-    assert(light > 20, `the cover lights the page (${light})`);
-    // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
-    assert(light <= 70, `the page stays dark enough (${light})`);
+    // Beside the muted text above and below the video there is only the page and its light.
+    for (const text of ['.page-note > span:last-child', '.playback-footer .track-meta p']) {
+      const line = page.locator(text);
+      await line.scrollIntoViewIfNeeded();
+      const end = await line.evaluate((node) => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        const { right, top, height } = words.getBoundingClientRect();
+        return { x: right + 12, y: top, width: 60, height };
+      });
+      const light = await lightest(end);
+      assert(light > 20, `${text}: the cover lights the page (${light})`);
+      // #a6a8b7, the muted text, needs a background darker than #464646 for 4.5:1.
+      assert(light <= 70, `${text}: the page stays dark enough (${light})`);
+    }
   });
 
 for (const width of [1440, 390])

@@ -820,3 +820,50 @@ test('joining another room from the Room tab opens it on its music', async (t) =
     .waitFor({ state: 'detached' });
   assert.equal(await tab(page, 'Room').getAttribute('aria-pressed'), 'false');
 });
+
+for (const width of [1440, 1920])
+  test(`the light around the video ends softly on every side at ${width}px`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height: 1080, host: true });
+    await videoReady(page);
+    await page.waitForTimeout(1500);
+    // Only the light itself: words and panels have edges of their own.
+    await page.evaluate(() => {
+      const others = '.page-toolbar, .playback-footer, .room-side, .site-header, .site-footer';
+      for (const node of document.querySelectorAll<HTMLElement>(others)) node.style.opacity = '0';
+    });
+    const video = (await playerBox(page))!;
+    const shot = (await page.screenshot()).toString('base64');
+    const jumps = await page.evaluate(
+      async ([data, { left, top, right, bottom }]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+        const paths = {
+          above: { x: middle.x, y: top - 3, dx: 0, dy: -1 },
+          below: { x: middle.x, y: bottom + 3, dx: 0, dy: 1 },
+          left: { x: left - 3, y: middle.y, dx: -1, dy: 0 },
+          right: { x: right + 3, y: middle.y, dx: 1, dy: 0 },
+        };
+        return Object.entries(paths).map(([side, { x, y, dx, dy }]) => {
+          const seen: number[] = [];
+          for (; x >= 0 && y >= 0 && x < image.width && y < image.height; x += dx, y += dy)
+            seen.push(
+              Math.max(
+                ...context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data.slice(0, 3),
+              ),
+            );
+          const steps = seen.slice(1).map((value, i) => Math.abs(value - seen[i]!));
+          return { side, start: seen[0]!, end: seen.at(-1)!, largest: Math.max(...steps) };
+        });
+      },
+      [shot, video] as const,
+    );
+    for (const { side, start, largest } of jumps) {
+      assert(start > 25, `${side}: there is light at the video (${start})`);
+      assert(largest <= 12, `${side}: no sharp edge (${largest})`);
+    }
+    assert.deepEqual(errors, []);
+  });

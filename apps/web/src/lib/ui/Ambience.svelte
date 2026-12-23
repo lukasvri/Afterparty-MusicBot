@@ -137,30 +137,37 @@
   }
   @supports (mask-composite: intersect) {
     .halo {
-      --spread: clamp(18px, 2.2vw, 60px);
+      --spread: clamp(56px, 7vw, 160px);
+      /* It thins out all the way, so no edge shows and the words above and below stay readable. */
+      --fade:
+        transparent, #0000000a calc(0.45 * var(--spread)), #0000000f calc(0.68 * var(--spread)),
+        #00000040 calc(0.85 * var(--spread)), #0009 var(--spread), #000 calc(1.6 * var(--spread));
+      /* Beside the video there are no words, so the light reaches further there. */
+      --side:
+        transparent, #0000000a calc(0.15 * var(--spread)), #0004 calc(0.55 * var(--spread)),
+        #0009 calc(0.85 * var(--spread)), #000c var(--spread), #000 calc(1.6 * var(--spread));
       display: block;
       position: absolute;
       inset: calc(-1 * var(--spread)) calc(-1 * var(--spread)) auto;
-      height: auto;
-      aspect-ratio: auto;
       overflow: visible;
       mask-image:
-        linear-gradient(
-          90deg,
-          transparent,
-          #000 calc(2 * var(--spread)) calc(100% - 2 * var(--spread)),
-          transparent
-        ),
-        linear-gradient(
-          transparent,
-          #000 calc(2 * var(--spread)) calc(100% - 2 * var(--spread)),
-          transparent
-        );
+        linear-gradient(90deg, var(--side)), linear-gradient(-90deg, var(--side)),
+        linear-gradient(var(--fade)), linear-gradient(0deg, var(--fade));
       mask-composite: intersect;
     }
+    /* On a TV the next songs stand beside it. */
+    :global(.tv-mode) .halo {
+      --side: var(--fade);
+    }
+    /* As high as a 16:9 video and the light on both sides of it. */
+    .halo::before {
+      display: block;
+      padding-bottom: calc((100% - 2 * var(--spread)) * 9 / 16 + 2 * var(--spread));
+      content: '';
+    }
     .halo canvas {
-      height: auto;
-      aspect-ratio: 16 / 9;
+      position: absolute;
+      inset: 0;
       filter: saturate(1.7) brightness(0.8);
     }
   }
