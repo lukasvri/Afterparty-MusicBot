@@ -1400,6 +1400,30 @@ test('Worker forwards correlated native transport to Core with its own scoped ac
   }
 });
 
+test('D1 keeps both songs of two people who add at the same moment, and gives up after three tries', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: false, position: 5, radio: false });
+    t.mock.method(globalThis, 'fetch', async (target: string | URL) => {
+      const id = new URL(String(target)).searchParams.get('id')!;
+      return Response.json({ items: [{ id, snippet: { title: 'Synthetic ' + id, channelTitle: 'Synthetic' },
+        contentDetails: { duration: 'PT3M20S' }, status: { embeddable: true } }] });
+    });
+    const add = (videoId: string) => mutate(f.request, 'TESTROOM', { action: 'add', version: 1, videoId });
+    await Promise.all([add('first000001'), add('second00001'), add('third000001')]);
+    assert.deepEqual(f.roomState().queue.map(track => track.id).sort(), ['first000001', 'second00001', 'third000001']);
+    assert.equal(f.roomRow().version, 4);
+    await assert.rejects(add('first000001'), { status: 409 });
+    for (const action of ['pause', 'next', 'remove'])
+      await assert.rejects(mutate(f.request, 'TESTROOM', { action, version: 1, videoId: 'first000001' }), { status: 409 });
+    // Somebody else is first every single time.
+    f.sqlite.exec('CREATE TABLE tries(n INTEGER)');
+    f.sqlite.exec(`CREATE TRIGGER busy BEFORE UPDATE OF state ON rooms BEGIN INSERT INTO tries VALUES(1); SELECT RAISE(IGNORE); END`);
+    await assert.rejects(add('fourth00001'), { status: 409 });
+    assert.equal(f.sqlite.prepare('SELECT count(*) AS n FROM tries').get()!.n, 3);
+    assert.equal(f.roomState().queue.length, 3);
+  } finally { f.close(); }
+});
 test('only a Core that nobody reached lets a room play on by itself', async (t) => {
   const f = fixture();
   try {

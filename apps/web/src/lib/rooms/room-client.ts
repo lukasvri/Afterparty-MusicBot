@@ -1045,10 +1045,17 @@ export function createRoomClient(options: RoomClientOptions = {}) {
         const room = active();
         if (!room) throw new Error('The room changed or disconnected. Adding was stopped.');
         if (present(room, videoId)) continue;
-        if (!(await mutate('add', { videoId })))
+        if (!(await mutate('add', { videoId }))) {
+          // Somebody else chose the same song in the same second.
+          const after = active();
+          if (after && present(after, videoId)) {
+            publish({ error: '' });
+            continue;
+          }
           throw new Error(
             `${added} tracks added. ${current(target) ? state.error || 'Adding was interrupted.' : 'The room changed.'} Check the queue before retrying.`,
           );
+        }
         added++;
       }
     },

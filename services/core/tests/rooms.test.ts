@@ -1181,6 +1181,59 @@ test('votes order the queue only when the host wants it, and radio stays last', 
   }
 });
 
+test('adding and voting need no current revision, and every other action does', () => {
+  const { store, rooms, input } = setup();
+  const guest = { actorHash: 'guest', participantHash: 'b'.repeat(64), version: 1 };
+  const song = (id: string) => ({ ...next, id });
+  const refused = (work: () => unknown, status: number) =>
+    assert.throws(work, (error: { status?: number }) => error.status === status);
+  try {
+    // Two people press in the same second, and both saw the same room.
+    rooms.mutate('TESTROOM', { ...input, action: 'add', video: song('first000001') });
+    rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('second00001') });
+    rooms.mutate('TESTROOM', { ...guest, action: 'vote', videoId: 'second00001' });
+    const state = rooms.snapshot('TESTROOM');
+    assert.deepEqual(
+      state.queue.map((track) => track.id),
+      ['first000001', 'second00001'],
+    );
+    assert.equal(state.voteCounts?.second00001, 1);
+    assert.equal(state.version, 4);
+    // The room as it is now still decides.
+    refused(
+      () => rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('first000001') }),
+      409,
+    );
+    refused(
+      () => rooms.mutate('TESTROOM', { ...guest, action: 'vote', videoId: 'removed0001' }),
+      409,
+    );
+    for (const action of ['pause', 'play', 'seek', 'next', 'remove', 'move', 'clear', 'undo'])
+      refused(
+        () => rooms.mutate('TESTROOM', { ...input, action, videoId: 'first000001', to: 1 }),
+        409,
+      );
+    refused(() => rooms.mutate('TESTROOM', { ...guest, action: 'skip-vote' }), 409);
+    rooms.mutate('TESTROOM', { ...input, action: 'approval', enabled: true, version: 4 });
+    rooms.mutate('TESTROOM', { ...guest, action: 'add', video: song('waiting0001') });
+    assert.equal(rooms.snapshot('TESTROOM').queue.length, 2);
+    assert.equal(rooms.snapshot('TESTROOM').requests?.length, 1);
+    for (let i = 3; i < 50; i++)
+      rooms.mutate('TESTROOM', {
+        ...input,
+        action: 'add',
+        video: song(`many${String(i).padStart(7, '0')}`),
+      });
+    refused(
+      () => rooms.mutate('TESTROOM', { ...input, action: 'add', video: song('toomany0001') }),
+      400,
+    );
+  } finally {
+    rooms.dispose();
+    store.close();
+  }
+});
+
 test('a start waits for the slowest device, and the full time for an unknown one', () => {
   assert.equal(roomStartLead([]), ROOM_START_LEAD_MS);
   assert.equal(roomStartLead([200, null]), ROOM_START_LEAD_MS);

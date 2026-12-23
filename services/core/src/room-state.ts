@@ -87,6 +87,8 @@ export function roomCommandReceipt(state: RoomPlayback, version: number) {
   return receipt?.version === version ? { commandReceipt: { id: receipt.id, version } } : {};
 }
 export const guestActions = new Set(['add', 'vote', 'skip-vote']);
+/** They name one song and are checked against the room as it is now, so an older view does no harm. */
+export const revisionFree = new Set(['add', 'vote']);
 function publicVideo(video: RoomVideo): RoomVideo {
   if (video.radioRelatedTo === undefined && video.radioContentChecked === undefined) return video;
   const visible = { ...video };

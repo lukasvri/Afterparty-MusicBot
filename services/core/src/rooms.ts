@@ -15,6 +15,7 @@ import type { RadioCatalog } from './radio-pipeline.ts';
 import {
   changeRoom,
   guestActions,
+  revisionFree,
   needsRecommendation,
   finished,
   prefetchDue,
@@ -212,7 +213,7 @@ export class Rooms extends EventEmitter {
       throw new UserError('Only the host can control playback.', 403);
     const command = prepareRoomCommand(room.state, input, room.version, this.epoch);
     if (command?.duplicate) return this.snapshot(code);
-    if (input.version !== room.version)
+    if (input.version !== room.version && !revisionFree.has(String(input.action)))
       throw new UserError('The room has changed. Try again.', 409);
     const now = this.now();
     const state = changeRoom(

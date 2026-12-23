@@ -131,6 +131,60 @@ test('library retry skips confirmed tracks and uses each new room revision', asy
   }
 });
 
+test('an evening of thirty songs arrives while friends vote and add the same songs', async () => {
+  const { Rooms } = await import('../../../services/core/src/rooms.ts');
+  const { Store } = await import('../../../services/core/src/store.ts');
+  const store = new Store(':memory:'),
+    core = new Rooms(store);
+  const owner = 'a'.repeat(64),
+    friend = { actorHash: 'guest', participantHash: 'b'.repeat(64), version: 1 };
+  const video = (id: string) => ({ ...room().current!, id });
+  core.import({
+    code: 'ROOM0001',
+    name: 'Synthetic room',
+    owner_hash: owner,
+    state: { current: video('current0001'), queue: [], playing: false, position: 0, radio: false },
+    version: 1,
+    updated_at: Date.now(),
+    expires_at: Date.now() + 60000,
+  });
+  const ids = Array.from({ length: 30 }, (_, i) => `evening${String(i).padStart(4, '0')}`);
+  let requests = 0;
+  const f = fixture(async (_path, init) => {
+    const snapshot = () => ({ ...core.snapshot('ROOM0001'), isHost: true });
+    if (init.method !== 'POST') return json(snapshot());
+    const input = JSON.parse(String(init.body));
+    // Between the press and Core, a friend is always a little faster.
+    core.mutate('ROOM0001', {
+      ...friend,
+      ...(++requests % 10
+        ? { action: 'vote', videoId: requests > 1 ? ids[0] : undefined, index: 0 }
+        : { action: 'add', video: video(input.videoId) }),
+    });
+    try {
+      core.mutate('ROOM0001', { ...input, actorHash: owner, video: video(input.videoId) });
+    } catch (error) {
+      const { message, status } = error as Error & { status: number };
+      return json({ error: message }, status);
+    }
+    return json({ room: snapshot() });
+  });
+  try {
+    core.mutate('ROOM0001', { ...friend, action: 'add', video: video(ids[0]) });
+    await f.client.join('ROOM0001');
+    await f.client.append(ids);
+    assert.deepEqual(
+      core.snapshot('ROOM0001').queue.map((track) => track.id),
+      ids,
+    );
+    assert.equal(f.state.error, '');
+  } finally {
+    f.client.destroy();
+    core.dispose();
+    store.close();
+  }
+});
+
 test('library additions preflight the full queue including pending requests without partial writes', async () => {
   const snapshot = room();
   snapshot.queue = Array.from({ length: 48 }, (_, index) => ({

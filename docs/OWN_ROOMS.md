@@ -8,6 +8,8 @@ Create a browser room from the welcome screen, search for music and share its li
 
 The creator receives a private host credential. Keep it safe: a room code identifies the room, but does not grant host control. Normal shared links and QR codes contain the room code only.
 
+Adding a song and voting for one work although somebody else just changed the room: the song is checked against the queue as it is now, for duplicates, space and approval. Every other action still names the revision the person saw, and is refused when the room has moved on. The website fallback tries a colliding addition or vote at most three times.
+
 Hosts can control playback, order the queue, moderate requests and choose room settings. Guests can request music and participate in queue votes. In a new room the songs with most votes play first, chosen songs stay ahead of radio, and equal songs keep their order. A song the host moves stays where it was put. The host can turn that off in Room settings; older rooms keep their order until it is turned on. Hosts can invite cohosts or transfer ownership using room-specific, single-use invitations. Ownership transfer revokes old cohosts and outstanding invitations. See [authority and privacy](AFTERPARTY_EXPERIENCE.md#authority-and-privacy) for the exact access boundaries.
 
 Host credentials and preferences are saved locally. When browser storage is blocked, the current page keeps them in memory and offers a private recovery-link download. Keep that link to recover control after a reload. Invitation and recovery links contain private credentials; ordinary room links do not.
