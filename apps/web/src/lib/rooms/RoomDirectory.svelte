@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
   import { onMount } from 'svelte';
   import { request } from '../../../../../lib/browser-api.ts';
   import type { OpenRoom } from '../../../../../lib/types.ts';
@@ -38,7 +39,7 @@
     try {
       const result = await request<{ rooms: OpenRoom[] }>('/api/rooms', {
         cache: 'no-store',
-        signal: AbortSignal.any([current.signal, AbortSignal.timeout(12000)]),
+        signal: anySignal([current.signal, timeoutSignal(12000)]),
       });
       if (disposed || current.signal.aborted || controller !== current) return;
       read = { status: 'ready', rooms: result.rooms };

@@ -1,3 +1,4 @@
+import { timeoutSignal } from "./abort-signals.ts";
 import { browserStorage as storage } from "./browser-storage";
 export const headers = (code?: string) => ({
   "Content-Type": "application/json",
@@ -12,7 +13,7 @@ export async function request<T>(
 ): Promise<T> {
   const response = await fetch(path, {
     ...options,
-    signal: options.signal ?? AbortSignal.timeout(12000),
+    signal: options.signal ?? timeoutSignal(12000),
   });
   let data: T & { error?: string };
   try {

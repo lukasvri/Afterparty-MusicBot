@@ -1,3 +1,4 @@
+import { timeoutSignal } from "./abort-signals.ts";
 export type CommandReceipt = { id: string; status?: string; ticket?: string; url?: string };
 export type CommandResult = { command: { id: string; status: string; result?: string }; state: unknown };
 
@@ -8,7 +9,7 @@ export async function deliverCommand(receipt: CommandReceipt, request: typeof fe
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ticket: receipt.ticket }),
-      signal: AbortSignal.timeout(28000),
+      signal: timeoutSignal(28000),
       credentials: "omit",
     });
     if (!response.ok) return null;

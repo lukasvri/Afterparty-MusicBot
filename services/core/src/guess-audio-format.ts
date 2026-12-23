@@ -48,6 +48,8 @@ export function guessWaveSeconds(bytes: Uint8Array): number {
     throw Error('Invalid preview audio.');
   return (bytes.length - 44) / (GUESS_AUDIO_RATE * 2);
 }
+/** Chromium before 98 gives no reason, and before 100 has no `throwIfAborted`. */
+const canceled = (signal: AbortSignal) => signal.reason ?? Error('Preview request canceled.');
 export async function readGuessBytes(
   response: Response,
   maximum: number,
@@ -68,9 +70,9 @@ export async function readGuessBytes(
   signal.addEventListener('abort', abort, { once: true });
   try {
     while (true) {
-      signal.throwIfAborted();
+      if (signal.aborted) throw canceled(signal);
       const chunk = await guessAbort(reader.read(), signal);
-      signal.throwIfAborted();
+      if (signal.aborted) throw canceled(signal);
       if (chunk.done) break;
       size += chunk.value.length;
       if (size > maximum) throw Error('Preview is too large.');
@@ -95,7 +97,7 @@ export function guessAbort<T>(operation: Promise<T>, signal: AbortSignal): Promi
   return new Promise((resolve, reject) => {
     const aborted = () => {
       signal.removeEventListener('abort', aborted);
-      reject(signal.reason ?? Error('Preview request canceled.'));
+      reject(canceled(signal));
     };
     operation.then(
       (value) => {

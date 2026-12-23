@@ -1,3 +1,4 @@
+import { anySignal, timeoutSignal } from '../../../../../lib/abort-signals.ts';
 import { request as browserRequest } from '../../../../../lib/browser-api.ts';
 import type { DiscordState, Room } from '../../../../../lib/types.ts';
 import { settingGroupsFor } from '../../../../../services/core/src/settings.ts';
@@ -108,7 +109,7 @@ export function createAdminClient(
       method,
       headers: { 'Content-Type': 'application/json' },
       cache: 'no-store',
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(35000)]),
+      signal: anySignal([controller.signal, timeoutSignal(35000)]),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
   const retire = () => {
