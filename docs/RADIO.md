@@ -29,7 +29,8 @@ previous artists. A known matching specific genre or named station recording ran
 ahead of a catalog-related recording whose style is unknown, unless that artist was
 heard in the last two songs. Collaborations count for their lead artist. From the second
 song by an artist that listeners skipped within 24 hours, that artist sorts after the
-others. All of these are preferences: the only eligible result can still play. Comparable candidates may
+others and a matching genre label no longer helps them.
+All of these are preferences: the only eligible result can still play. Comparable candidates may
 prefer a stored favorite and an official upload, with stable provider order as
 the final tie-breaker. No audio analysis or cross-server listening profile is
 introduced.

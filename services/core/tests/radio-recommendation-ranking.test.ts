@@ -467,3 +467,49 @@ test('favorite identities are source qualified and reject arbitrary queries, loo
   });
   assert.equal(sc.track?.source, 'soundcloud');
 });
+
+test('an artist that is skipped again and again stays away, also when everybody shares a genre', async () => {
+  const names = ['Alesso', 'Hardwell', 'Kygo', 'Zedd', 'Galantis', 'Kaskade', 'Afrojack', 'Oliver'];
+  for (const genres of [['deep house'], []])
+    for (const size of [3, 4, 5, 8]) {
+      const pool = names.slice(0, size).flatMap((artist, index) =>
+        Array.from({ length: 16 }, (_, tune) =>
+          track(
+            `t${index}${String(tune).padStart(9, '0')}`,
+            artist,
+            `Tune ${'abcdefghijklmnop'[tune]}`,
+            {
+              genres,
+            },
+          ),
+        ),
+      );
+      const recent: Track[] = [],
+        skipped: Track[] = [];
+      for (let pick = 0; pick < 24; pick++) {
+        const { track: next } = await selectRadio({
+          ...input({
+            seed: { ...seed, genres },
+            recent: [...recent],
+            skipped,
+            mix: async (_, eligible) => pool.filter(eligible),
+          }),
+          verifyContent: fixtureRadioContent,
+        });
+        assert(next, `${size} artists, pick ${pick}`);
+        recent.push(next);
+        if (radioArtist(next) === 'Hardwell') skipped.push(next);
+      }
+      assert(skipped.length <= 2, `${skipped.length} of 24 with ${size} artists, ${genres}`);
+    }
+  // The skipped artist can still play when there is nobody else.
+  const only = track('only0000001', 'Hardwell', 'Last');
+  const heard = ['one', 'two', 'three'].map((name) =>
+    track(`${name}00000000`.slice(0, 11), 'Hardwell', name),
+  );
+  const { track: last } = await selectRadio({
+    ...input({ recent: heard, skipped: heard, search: async () => [only] }),
+    verifyContent: fixtureRadioContent,
+  });
+  assert.equal(last?.id, only.id);
+});

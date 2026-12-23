@@ -197,7 +197,12 @@ export function createRecommendationRanking(
       const quality = (item: Candidate) =>
         (item.themeMatch ? 4 : 0) +
         (item.related ? 2 : 0) +
-        (genre && radioGenre(item.track) === genre && !cooldown(radioArtist(item.track)) ? 1 : 0);
+        (genre &&
+        radioGenre(item.track) === genre &&
+        !cooldown(radioArtist(item.track)) &&
+        !disliked(radioArtist(item.track))
+          ? 1
+          : 0);
       const official = (track: Track) =>
         /\b(official audio|official music video|provided to youtube)\b/i.test(track.title) ||
         /Topic$|VEVO$/i.test(track.artist);
