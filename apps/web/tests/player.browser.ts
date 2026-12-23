@@ -1416,7 +1416,7 @@ test('familiar navigation and player workspace fit 4K, QHD, 1080p and mobile wit
       .getByRole('navigation', { name: 'Main navigation' })
       .locator('.nav-link')
       .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().top));
-    assert(rows.length === 5 && new Set(rows).size === 1, 'main navigation stays in one row');
+    assert(rows.length === 6 && new Set(rows).size === 1, 'main navigation stays in one row');
     await page.getByRole('button', { name: /^Queue/ }).click();
     assert.equal(
       await page.getByRole('heading', { name: 'Up next', exact: true }).isVisible(),
