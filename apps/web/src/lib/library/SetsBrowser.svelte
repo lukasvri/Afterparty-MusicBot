@@ -26,6 +26,7 @@
     capacity = 0,
     queuedIds = [],
     onChoose,
+    onTitle,
     onPlay,
   }: {
     choice: SetChoice;
@@ -36,6 +37,8 @@
     queuedIds?: readonly string[];
     /** Typing changes the address in place, and a wider choice goes back to it. */
     onChoose: (choice: SetChoice, how: 'open' | 'close' | 'typing') => void;
+    /** What is shown, for the title of the page. Empty when that is everything. */
+    onTitle: (title: string) => void;
     onPlay: (set: FestivalSet) => Promise<void>;
   } = $props();
 
@@ -82,6 +85,17 @@
         : query
           ? `“${capital(instead || query)}”`
           : scope || 'All sets',
+  );
+  $effect(() =>
+    onTitle(
+      shared
+        ? `${shared.artist} at ${shared.eventName} ${shared.year}`
+        : browsing
+          ? ''
+          : artist && scope
+            ? `${artist} at ${scope}`
+            : title,
+    ),
   );
   const count = $derived(
     `${found.sets.length.toLocaleString('en')} ${found.sets.length === 1 ? 'set' : 'sets'}`,

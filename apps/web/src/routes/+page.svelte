@@ -58,6 +58,8 @@
   let list = $state<'' | 'rooms' | 'sets'>(listIn(opened));
   const directory = $derived(list !== '');
   let sets = $state<SetChoice>(readSetChoice(opened));
+  /** The server names the first list. Later choices change the address without asking it. */
+  let setsTitle = $state<string>();
   let publicRoom = $state(false);
   let importing = $state(false);
   let theater = $state(false);
@@ -72,6 +74,11 @@
   let { data } = $props();
   const startTitle = 'Your music. Your people.';
   const preview = $derived(data.preview);
+  const listTitle = $derived(
+    setsTitle === undefined
+      ? (preview?.title ?? 'Festival sets')
+      : [setsTitle, 'Festival sets'].filter(Boolean).join(' · '),
+  );
   const sharedTitle = $derived(
     preview?.title ?? (openedRoom ? 'You’re invited to listen together' : startTitle),
   );
@@ -283,7 +290,7 @@
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${list === 'sets' ? (preview?.title ?? 'Festival sets') : opening ? sharedTitle : startTitle} · Afterparty`}
+      : `${list === 'sets' ? listTitle : opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -369,6 +376,7 @@
                   )
                 : []}
               onChoose={chooseSets}
+              onTitle={(title) => (setsTitle = title)}
               onPlay={playSet}
             />
           {:catch}<p class="error-message" role="alert">

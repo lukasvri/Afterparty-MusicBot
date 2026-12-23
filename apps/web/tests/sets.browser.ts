@@ -278,6 +278,25 @@ test('the sets fit on small screens, and every press is large enough', async (t)
   }
 });
 
+test('the title of the page names what it shows', async (t) => {
+  const set = concertSets()[0]!;
+  const { page, errors } = await open(t, `/sets?set=${set.videoId}`);
+  const title = (name: string) =>
+    page.waitForFunction((wanted) => document.title === `${wanted} · Afterparty`, name);
+  await title(`${set.artist} at ${set.eventName} ${set.year} · Festival sets`);
+  await page.getByRole('button', { name: 'EDC Las Vegas', exact: true }).click();
+  await title('EDC Las Vegas · Festival sets');
+  await page.getByRole('button', { name: '2025', exact: true }).click();
+  await title('EDC Las Vegas 2025 · Festival sets');
+  await page.getByLabel('Find an artist, festival, stage or year').fill('hardwell');
+  await title('“Hardwell” · Festival sets');
+  await page.goBack();
+  await title('EDC Las Vegas · Festival sets');
+  await page.getByRole('button', { name: 'All festivals', exact: true }).click();
+  await title('Festival sets');
+  assert.deepEqual(errors, []);
+});
+
 test('a card says only what its heading does not, and all text grows with the screen', async (t) => {
   const { page, errors } = await open(t, '/?view=sets', { width: 3840, height: 2160 });
   await cards(page).first().waitFor();
