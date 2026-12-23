@@ -16,6 +16,8 @@ function lounge(t: TestContext) {
     allowed: true,
     /** What the request does before the line changes. */
     put: async () => {},
+    /** What the channel shows after a request. */
+    report: (status: string | null) => tell(status),
   };
   const tell = (status: string | null, id = 'voice') =>
     f.bot.rawEvent({ t: 'VOICE_CHANNEL_STATUS_UPDATE', d: { guild_id: 'guild', id, status } });
@@ -35,7 +37,7 @@ function lounge(t: TestContext) {
         sent.push(body.status);
         order.push('line');
         await discord.put();
-        tell(body.status);
+        discord.report(body.status);
       },
     },
   });
@@ -209,6 +211,20 @@ test('the bot knows its own line after a restart, also when Discord changed its 
   restarted.enter('voice', null);
   await f.later(10_000);
   assert.deepEqual(sent, [null], 'nothing plays, so the old line goes');
+});
+
+test('a line that Discord gives back a little changed is written once', async (t) => {
+  const f = lounge(t);
+  f.discord.report = () => {};
+  await f.engine.startTrack(song(1, { title: 'Song\u200b 1' }));
+  await f.later(3000);
+  // Discord answers the request first, and tells what the channel shows after that.
+  f.tell(line(1));
+  await f.later(600_000);
+  assert.equal(f.sent.length, 1);
+  await f.engine.startTrack(song(2));
+  await f.later(10_000);
+  assert.equal(f.sent.at(-1), line(2), 'the next song is still a new line');
 });
 
 test('leaving takes the line away first, and a slow Discord does not keep the bot there', async (t) => {

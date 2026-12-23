@@ -88,8 +88,10 @@ export class VoiceStatus {
   heard(channelId: string, line: string | null | undefined) {
     if (!this.channel || channelId !== this.channel) return;
     const before = this.foreign;
-    this.foreign = Boolean(line) && !this.own.some((ours) => sameLine(ours, line!));
-    this.shown = line && !this.foreign ? line : null;
+    const ours = line ? this.own.findLast((sent) => sameLine(sent, line)) : undefined;
+    this.foreign = Boolean(line) && ours === undefined;
+    // As it was sent. The changed text would look like another line, and be written again.
+    this.shown = ours ?? null;
     if (before && !this.foreign) this.wait(SONG_SETTLES_MS);
     // A line from before a restart, with nothing playing now.
     else if (this.shown !== null && this.shown !== this.wanted && !this.timer && !this.sending)
