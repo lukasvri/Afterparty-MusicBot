@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { Locator, Page } from 'playwright';
 import { FESTIVALS, concertSets } from '../src/lib/library/set-index.ts';
-import { code, guildId, openRoom, openRoomTab, origin, roomName } from './room-fixture.ts';
+import { code, guildId, openRoom, openRoomTab, origin, roomName, songs } from './room-fixture.ts';
 
 const outside = (url: string) => new URL(url).hostname;
 /** Covers are drawn here. Any other host is noted by the fixture. */
@@ -302,14 +302,63 @@ const inView = (locator: Locator) =>
     const { left, right, top, bottom } = node.getBoundingClientRect();
     return (
       [
-        [left + 4, top + 4],
-        [right - 4, bottom - 4],
+        [left + 8, top + 8],
+        [right - 8, bottom - 8],
       ] as const
     ).every(([x, y]) => {
       const seen = document.elementFromPoint(x, y);
       return seen !== null && (node === seen || node.contains(seen));
     });
   });
+
+test('a set that cannot be added says so where the person stands', async (t) => {
+  const { page, state, errors } = await open(t, `/?room=${code}`, { ...phone, host: true });
+  await openSets(page);
+  await page.getByRole('button', { name: 'Tomorrowland Belgium', exact: true }).click();
+  await browseTo(page, 170);
+  const far = cards(page).nth(150);
+  await far.scrollIntoViewIfNeeded();
+  const add = far.getByRole('button', { name: /^Add / });
+  state.refusal = 'The room is restarting.';
+  await add.click();
+  const alert = page.locator('.sets').getByRole('alert');
+  await alert.getByText('The room is restarting.').waitFor();
+  assert(await inView(alert), 'the reason is on the screen');
+  const player = (await page.locator('.now-playing').boundingBox())!;
+  const box = (await alert.boundingBox())!;
+  assert(box.y + box.height <= player.y, 'the player is free');
+  assert(box.x >= 0 && box.x + box.width <= phone.width);
+  await alert.getByRole('button', { name: 'Close message' }).click();
+  await alert.waitFor({ state: 'detached' });
+  assert.equal(
+    await far.evaluate((node) => node.contains(document.activeElement)),
+    true,
+    'and the keyboard stays at the set',
+  );
+
+  // A full queue explains itself on every set.
+  state.refusal = '';
+  state.queue = Array.from({ length: 50 }, (_, index) => ({
+    ...songs[1]!,
+    id: `full${index}`.padEnd(11, '0'),
+    entryId: `full${index}`,
+  }));
+  state.version++;
+  await page.getByText('Remove a song to make room for a set.').waitFor({ state: 'attached' });
+  await add.click();
+  await alert.getByText('The queue in this room is full.').waitFor();
+  assert(await inView(alert));
+
+  // The link can still be copied by hand when the browser refuses to.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error('Refused'));
+  });
+  await far.getByRole('button', { name: /^Copy a link/ }).click();
+  await alert.getByText('/sets?set=').waitFor();
+  assert(await inView(alert));
+  assert.notEqual(await alert.evaluate((node) => getComputedStyle(node).userSelect), 'none');
+  assert.deepEqual(errors, []);
+});
 
 test('a guest hears that the host has to approve a set first', async (t) => {
   const { page, state, writes, errors } = await open(t, `/?room=${code}`);

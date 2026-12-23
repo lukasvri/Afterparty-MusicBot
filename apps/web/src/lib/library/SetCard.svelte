@@ -54,7 +54,7 @@
   </span>
 {/snippet}
 
-<li class="set-card">
+<li class="set-card" data-place={set.videoId}>
   {#if href}
     <a class="cover" {href} aria-label={label}>{@render cover()}</a>
   {:else}

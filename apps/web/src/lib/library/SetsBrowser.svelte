@@ -55,6 +55,8 @@
   let copied = $state('');
   let message = $state('');
   let failed = $state('');
+  /** The set that `failed` is about, or nothing for a whole list. */
+  let failedAt = '';
   let turn = $state(Math.floor(Date.now() / 86_400_000));
   let limit = $state(CHUNK);
   let width = $state(0);
@@ -184,8 +186,13 @@
   }
   async function play(set: FestivalSet) {
     if (busy || playing) return;
-    playing = set.videoId;
     failed = message = '';
+    failedAt = set.videoId;
+    if (full) {
+      failed = 'The queue in this room is full. Remove a song to make room for a set.';
+      return;
+    }
+    playing = set.videoId;
     try {
       await onPlay(set);
       if (room)
@@ -197,6 +204,17 @@
     } finally {
       playing = '';
     }
+  }
+  /** The first button there that works gets the keyboard, and the page stays where it is. */
+  function focusPlace(id: string) {
+    const item = document.querySelector(`#set-results [data-place="${CSS.escape(id)}"]`);
+    const control = item?.querySelector<HTMLElement>(':is(button, a):not(:disabled)');
+    control?.focus({ preventScroll: true });
+    return control;
+  }
+  function closeFailure() {
+    failed = '';
+    if (!focusPlace(failedAt)) (resultHeading ?? knownHeading)?.focus({ preventScroll: true });
   }
   /** A phone shows part of the row, so a choice from a link is moved into it. */
   const showChosen = (chosen: unknown) => (row: HTMLElement) => {
@@ -219,6 +237,7 @@
       message = `Link to ${name} copied.`;
       forget = setTimeout(() => (copied = message = ''), 4000);
     } catch {
+      failedAt = link.set;
       failed = `This browser did not copy the link. It is ${url}`;
     }
   }
@@ -252,7 +271,7 @@
     where={[...where, weekendOf(set)].filter(Boolean).join(' · ')}
     {action}
     href={place === 'discord' ? discordLink(set) : undefined}
-    disabled={busy || Boolean(playing) || full}
+    disabled={busy || Boolean(playing)}
     active={playing === set.videoId}
     queued={place === 'room' && inQueue.has(set.videoId)}
     pending={place === 'room' && pending.has(set.videoId)}
@@ -303,7 +322,6 @@
               class="button primary"
               disabled={busy ||
                 Boolean(playing) ||
-                full ||
                 inQueue.has(shared.videoId) ||
                 pending.has(shared.videoId)}
               onclick={() => void play(shared)}
@@ -396,7 +414,12 @@
   {#if full && place === 'room'}<p class="note" role="status">
       The queue in this room is full. Remove a song to make room for a set.
     </p>{/if}
-  {#if failed}<p class="error" role="alert">{failed}</p>{/if}
+  {#if failed}<div class="toast failure" role="alert">
+      <p>{failed}</p>
+      <button aria-label="Close message" onclick={closeFailure}>
+        <Icon name="close" size={18} />
+      </button>
+    </div>{/if}
   <p class="toast" role="status">{message}</p>
 
   <div id="set-results">
@@ -728,8 +751,7 @@
     background: var(--surface-hover);
     color: var(--text);
   }
-  .note,
-  .error {
+  .note {
     margin: 16px 0 0;
     padding: 12px 16px;
     border: 1px solid var(--line);
@@ -739,11 +761,6 @@
     font-size: 14px;
     line-height: 1.5;
     overflow-wrap: anywhere;
-  }
-  .error {
-    border-color: #713a4a;
-    background: #2a171f;
-    color: #ff9cab;
   }
   .gone {
     margin: 0 0 16px;
@@ -766,6 +783,36 @@
   }
   .toast:empty {
     visibility: hidden;
+  }
+  .failure {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: max-content;
+    padding: 8px 8px 8px 18px;
+    border-color: #713a4a;
+    border-radius: 14px;
+    background: #2a171f;
+    color: #ff9cab;
+    line-height: 1.5;
+  }
+  .failure p {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .failure button {
+    flex: 0 0 44px;
+    display: grid;
+    place-items: center;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+  }
+  .failure button:hover {
+    background: #ffffff14;
   }
   #set-results {
     margin-top: 30px;
