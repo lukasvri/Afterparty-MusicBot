@@ -128,7 +128,7 @@ Browser APIs and clients live in `lib/api/`, `lib/` and `apps/web/src/lib/`. The
 
 Queue revisions reject stale edits. Clock sampling accounts for transport delay, while each client compensates for its own buffering. The website displays playback state; it does not independently advance Discord audio.
 
-Each Opus packet builds on the ones before it, and Discord hears five silent packets at every break. `OpusStream` in `audio.ts` therefore starts a new encoder after a pause or reconnect. That encoder hears silence first, then everything that was not sent yet, and the first 10 ms fade in. Without this the listener's decoder and the encoder disagree, and music resumes about 17 dB too quiet.
+Each Opus packet builds on the ones before it, and Discord hears five silent packets at every break. `OpusStream` in `audio.ts` therefore starts a new encoder after a pause or reconnect. That encoder hears silence first, then everything that was not sent yet, and the first 10 ms fade in. Without this the listener's decoder and the encoder disagree, and music resumes about 17 dB too quiet. The encoder also expects 2% packet loss at every bitrate, so that a packet lost on the way is heard for a shorter time. That costs up to 2% more data and hardly any quality.
 
 ## Access and secrets
 

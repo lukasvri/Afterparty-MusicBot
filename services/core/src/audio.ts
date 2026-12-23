@@ -939,6 +939,10 @@ function spawnEncoder(bitrate: number) {
       '10',
       '-vbr',
       'on',
+      // Frames then lean less on the ones before them, so a lost packet is heard for about half
+      // as long. At 5 the recovery is quicker still, but the noise rises all the time.
+      '-packet_loss',
+      '2',
       '-frame_duration',
       '20',
       '-page_duration',
