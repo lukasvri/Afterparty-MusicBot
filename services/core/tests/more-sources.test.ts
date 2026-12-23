@@ -244,7 +244,7 @@ test('ListenBrainz gets one request a second from the whole process, and is told
   for (let i = 1; i < starts.length; i++) assert(starts[i].at - starts[i - 1].at >= 1000);
 });
 
-test('the contact page is the own website, or the public repository without one', () => {
+test('the contact page is the own website, or the page of the project without one', () => {
   assert.equal(
     contactAgent('https://party.example/some/path?x=1', '3.0.0-alpha.9'),
     'Afterparty/3.0.0-alpha.9 ( https://party.example/support )',
@@ -252,7 +252,7 @@ test('the contact page is the own website, or the public repository without one'
   for (const site of ['', 'nonsense', 'http://party.example', 'https://localhost:5173'])
     assert.match(
       contactAgent(site, '3.0.0'),
-      /^Afterparty\/3\.0\.0 \( https:\/\/github\.com\/\S+ \)$/,
+      /^Afterparty\/3\.0\.0 \( https:\/\/ap\.openworks\.no\/support \)$/,
     );
   assert(!/https:\/\/user/.test(contactAgent('https://user:pass@party.example', '3.0.0')));
 });
