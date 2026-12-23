@@ -16,7 +16,7 @@ The [configuration reference](docs/CONFIGURATION.md) explains which values belon
 
 The native website uses SvelteKit-generated script/style nonces, blocks framing
 and plugins, and limits browser connections to its own host, the configured HTTPS
-Core origin (plus its WebSocket origin), and the validated optional Sentry
+Core origin, and the validated optional Sentry
 ingestion origin. YouTube scripts/frames and HTTPS media/artwork remain allowed.
 Element style attributes remain enabled for player geometry and transitions.
 Responses add nosniff, a referrer policy, device permission restrictions and

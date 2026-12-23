@@ -1,6 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { WebSocketServer, WebSocket } from 'ws';
 import { Engine } from './engine.ts';
 import { Commands } from './commands.ts';
 import { UserError, publicTrack } from './types.ts';
@@ -124,11 +123,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
   };
   const rate = new Map<string, { until: number; count: number }>();
   const socialUnauthorized = new Map<string, { until: number; count: number }>();
-  let rejectedUpgrades = 0;
-  const upgradeOrigins = new Set<string>();
   const eventClients = new Set<ServerResponse>();
   const eventGuilds = new Map<ServerResponse, string>();
-  const socketGuilds = new Map<WebSocket, string>();
   const limit = (key: string, max: number, window = 60000) => {
     const now = Date.now();
     if (rate.size > 2000) for (const [k, v] of rate) if (v.until < now) rate.delete(k);
@@ -218,6 +214,12 @@ export async function createServers(engine: Engine, commands: Commands, options:
     if (!request.url?.startsWith('/v1/quiz'))
       response.once('finish', () => options.onRequest?.(performance.now() - started));
     try {
+      // No upgrade is offered, so the connection ends with this answer.
+      if (request.headers.upgrade) {
+        response.setHeader('Connection', 'close');
+        throw new UserError('Connection upgrades are not supported.');
+      }
+      if (!URL.canParse(request.url ?? '/', 'http://core')) throw new UserError('Invalid address.');
       const url = new URL(request.url ?? '/', 'http://core');
       if (url.pathname === '/v1/playlists') {
         authenticate(request);
@@ -669,10 +671,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
         authenticate(request);
         if (url.searchParams.get('diagnostics') === '1') {
           json(response, 200, {
-            clients: wss.clients.size,
+            clients: eventClients.size + roomClients.size + socialClients.size,
             httpStreams: eventClients.size,
-            rejectedUpgrades,
-            origins: [...upgradeOrigins],
           });
           return;
         }
@@ -702,87 +702,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
       });
     }
   });
-  const wss = new WebSocketServer({
-    noServer: true,
-    maxPayload: 2048,
-    perMessageDeflate: false,
-  });
-  publicServer.on('upgrade', (request, socket, head) => {
-    const origin = String(request.headers.origin ?? 'missing').slice(0, 200);
-    if (upgradeOrigins.size < 10) upgradeOrigins.add(origin);
-    let url: URL;
-    try {
-      url = new URL(request.url ?? '/', 'http://core');
-    } catch {
-      rejectedUpgrades++;
-      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    if (
-      url.pathname !== '/live' ||
-      request.headers.origin !== options.origin ||
-      wss.clients.size >= 128
-    ) {
-      rejectedUpgrades++;
-      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    try {
-      limit('upgrade:' + request.socket.remoteAddress, 120);
-    } catch {
-      socket.destroy();
-      return;
-    }
-    let target;
-    try {
-      target = select(url.searchParams.get('guildId'));
-    } catch {
-      socket.destroy();
-      return;
-    }
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      socketGuilds.set(ws, target.id);
-      wss.emit('connection', ws, request);
-    });
-  });
-  wss.on('connection', (ws) => {
-    // Without a listener, a socket error is thrown and ends the whole process.
-    ws.on('error', () => ws.terminate());
-    ws.send(
-      JSON.stringify({
-        type: 'state',
-        state: snapshot(select(socketGuilds.get(ws))),
-      }),
-    );
-    ws.on('close', () => socketGuilds.delete(ws));
-    let count = 0,
-      reset = Date.now();
-    ws.on('message', (raw) => {
-      if (Date.now() - reset > 10000) {
-        count = 0;
-        reset = Date.now();
-      }
-      if (++count > 30) {
-        ws.close(1008);
-        return;
-      }
-      try {
-        const value = JSON.parse(raw.toString());
-        if (value.type !== 'ping' || !Number.isFinite(value.sent)) throw new Error();
-        ws.send(
-          JSON.stringify({
-            type: 'pong',
-            sent: value.sent,
-            serverTime: Date.now(),
-          }),
-        );
-      } catch {
-        ws.close(1008);
-      }
-    });
-  });
   const broadcast = (guildId?: string) => {
     const snapshots = new Map<string, string>();
     const payload = (id: string) => {
@@ -805,21 +724,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
           client.write('data: ' + payload(id) + '\n\n');
         } catch {
           client.end();
-        }
-      }
-    }
-    for (const ws of wss.clients) {
-      const id = socketGuilds.get(ws) ?? '';
-      if (guildId && id !== guildId) continue;
-      if (ws.readyState === WebSocket.OPEN) {
-        if (ws.bufferedAmount > 65536) {
-          ws.terminate();
-          continue;
-        }
-        try {
-          ws.send(payload(id));
-        } catch {
-          ws.close(1001);
         }
       }
     }
@@ -885,37 +789,18 @@ export async function createServers(engine: Engine, commands: Commands, options:
           eventGuilds.delete(client);
           eventClients.delete(client);
         }
-      for (const [socket, id] of socketGuilds) if (id === s.id) socket.close(1001);
     };
   if (options.guilds) {
     for (const s of options.guilds.sessions.values()) added(s);
     options.guilds.on('added', added);
     options.guilds.on('removed', removed);
   } else subscribe(engine);
-  const heartbeat = setInterval(() => {
-    for (const ws of wss.clients) {
-      const target = ws as WebSocket & { alive?: boolean };
-      if (target.alive === false) {
-        ws.terminate();
-        continue;
-      }
-      target.alive = false;
-      ws.ping();
-    }
-  }, 20000);
-  wss.on('connection', (ws) => {
-    (ws as WebSocket & { alive?: boolean }).alive = true;
-    ws.on('pong', () => {
-      (ws as WebSocket & { alive?: boolean }).alive = true;
-    });
-  });
   publicServer.requestTimeout = 15000;
   publicServer.headersTimeout = 10000;
   publicServer.on('clientError', (_e, socket) => socket.destroy());
   let closePromise: Promise<void> | undefined;
   const close = (failedStartup = false) =>
     (closePromise ??= (async () => {
-      clearInterval(heartbeat);
       clearInterval(roomClock);
       clearInterval(roomAdvance);
       rooms.dispose();
@@ -933,11 +818,6 @@ export async function createServers(engine: Engine, commands: Commands, options:
       subscriptions.clear();
       options.guilds?.off('added', added);
       options.guilds?.off('removed', removed);
-      for (const ws of wss.clients) {
-        if (failedStartup) ws.terminate();
-        else ws.close(1001);
-      }
-      wss.close();
       for (const client of eventClients) client.end();
       eventClients.clear();
       await new Promise<void>((resolve) => {
@@ -968,5 +848,5 @@ export async function createServers(engine: Engine, commands: Commands, options:
     await close(true);
     throw error;
   }
-  return { publicServer, wss, close: () => close() };
+  return { publicServer, close: () => close() };
 }

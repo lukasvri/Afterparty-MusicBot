@@ -127,7 +127,7 @@ Open the URL printed by the development server, normally `http://localhost:5173`
 
 ### Core endpoint
 
-Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering and WebSocket upgrades if you use WebSockets.
+Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering. WebSocket upgrades are not used.
 
 Check your own endpoint:
 

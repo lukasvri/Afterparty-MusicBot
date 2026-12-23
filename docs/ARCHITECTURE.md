@@ -121,7 +121,7 @@ Each browser plays video through the official YouTube embed and applies the shar
 
 ## Commands and live state
 
-Browser APIs and clients live in `lib/api/`, `lib/` and `apps/web/src/lib/`. The website authorizes commands before forwarding them to Core. Direct live transport uses short-lived tickets. WebSocket and continuous HTTP updates carry live state; polling and queued bridge jobs provide fallback paths.
+Browser APIs and clients live in `lib/api/`, `lib/` and `apps/web/src/lib/`. The website authorizes commands before forwarding them to Core. Direct live transport uses short-lived tickets. A continuous HTTP stream (`/events` in Core) carries live state; polling and queued bridge jobs provide fallback paths.
 
 Queue revisions reject stale edits. Clock sampling accounts for transport delay, while each client compensates for its own buffering. The website displays playback state; it does not independently advance Discord audio.
 
