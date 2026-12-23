@@ -21,6 +21,7 @@ import {
   entersState,
   VoiceConnectionDisconnectReason,
   VoiceConnectionStatus,
+  type DiscordGatewayAdapterCreator,
   type VoiceConnection,
 } from '@discordjs/voice';
 import { readFile } from 'node:fs/promises';
@@ -45,6 +46,7 @@ import { DiscordSink } from './audio.ts';
 import { UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
+import { counters } from './counters.ts';
 import { suggestSets } from './festival-sets.ts';
 import { startTime } from './places.ts';
 function adminLink(site: string, guildId?: string) {
@@ -63,6 +65,39 @@ function adapterUnavailable({ state }: VoiceConnection) {
     state.status === VoiceConnectionStatus.Disconnected &&
     state.reason === VoiceConnectionDisconnectReason.AdapterUnavailable
   );
+}
+/**
+ * Discord sends two messages for a join, in either order. @discordjs/voice 0.19.2 starts the
+ * connection only when the server message comes last, and otherwise waits for ever. Hand it over
+ * once more in that case. Remove this when @discordjs/voice 1.0 is stable (discord.js #11581).
+ */
+function eitherOrder(
+  create: DiscordGatewayAdapterCreator,
+  waiting: () => boolean,
+  onRescue: () => void,
+): DiscordGatewayAdapterCreator {
+  return (methods) => {
+    type Server = Parameters<typeof methods.onVoiceServerUpdate>[0];
+    let early: Server | null = null,
+      used = false;
+    return create({
+      ...methods,
+      onVoiceServerUpdate(message) {
+        methods.onVoiceServerUpdate(message);
+        // Once the library has used it, a later join must not go to the old address.
+        early = waiting() ? message : null;
+      },
+      onVoiceStateUpdate(message) {
+        methods.onVoiceStateUpdate(message);
+        if (!early || used || !message.channel_id || !waiting()) return;
+        const server = early;
+        early = null;
+        used = true;
+        methods.onVoiceServerUpdate(server);
+        onRescue();
+      },
+    });
+  };
 }
 const VOICE_REJOIN_MS = 2000;
 /** Long enough to switch device or come back after a slip, short enough to free the channel. */
@@ -575,18 +610,28 @@ export class DiscordBot {
     const previous = this.connection;
     this.connection = null;
     previous?.destroy();
-    this.connection = joinVoiceChannel({
+    const connection: VoiceConnection = joinVoiceChannel({
       guildId: this.guildId,
       channelId: channel.id,
-      adapterCreator: channel.guild.voiceAdapterCreator,
+      adapterCreator: eitherOrder(
+        channel.guild.voiceAdapterCreator,
+        () => connection.state.status === VoiceConnectionStatus.Signalling,
+        () => {
+          counters.add('voice-join-rescued');
+          this.engine.diagnostics.note('voice-join-rescued');
+        },
+      ),
       selfDeaf: !this.engine.settings.turnDownVolumeWhenPeopleSpeak,
     });
-    const connection = this.connection;
+    this.connection = connection;
     this.watchVoiceErrors(connection);
     try {
       await entersState(connection, VoiceConnectionStatus.Ready, 20000);
-    } catch {
-      if (connection.state.status !== VoiceConnectionStatus.Destroyed) connection.destroy();
+    } catch (error) {
+      if (connection.state.status !== VoiceConnectionStatus.Destroyed) {
+        if (Object(error).name === 'AbortError') counters.add('voice-join-timeout');
+        connection.destroy();
+      }
       if (this.connection === connection) this.connection = null;
       throw new UserError('Could not connect to the voice channel. Try again.');
     }

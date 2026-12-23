@@ -8,6 +8,7 @@ import {
 } from '@discordjs/voice';
 import { DiscordBot } from '../src/discord.ts';
 import { AudioDiagnostics } from '../src/audio-diagnostics.ts';
+import { counters } from '../src/counters.ts';
 
 let fixtureId = 0;
 async function fixture(t: TestContext) {
@@ -351,4 +352,109 @@ test('a superseded real handshake rejection cannot release the newer join reserv
   assert.equal(f.engine.connected, true);
   assert.equal(f.bot.joining, false);
   assert.equal(f.disconnects(), 1);
+});
+
+/** A join that is still waiting for Discord's two messages. */
+async function joiningFixture(t: TestContext) {
+  const f = await fixture(t);
+  let methods!: DiscordGatewayAdapterLibraryMethods;
+  const joining = f.bot.connectVoice({
+    ...f.channel,
+    id: 'synthetic-race-channel',
+    guild: {
+      ...f.channel.guild,
+      voiceAdapterCreator: (given: DiscordGatewayAdapterLibraryMethods) => {
+        methods = given;
+        return { sendPayload: () => true, destroy() {} };
+      },
+    },
+  } as never);
+  const connection = f.bot.connection!,
+    networks = new Set<unknown>();
+  connection.on('stateChange', (_before, after) => {
+    if ('networking' in after) networks.add(after.networking);
+  });
+  const outcome = joining.then(
+    () => 'joined',
+    () => 'failed',
+  );
+  return {
+    ...f,
+    connection,
+    networks,
+    outcome,
+    // Nothing listens on this local port, so no test reaches a voice server.
+    server: (endpoint: string | null = '127.0.0.1:9') =>
+      methods.onVoiceServerUpdate({ guild_id: '1', token: 'synthetic', endpoint } as never),
+    state: (channel_id: string | null = 'synthetic-race-channel') =>
+      methods.onVoiceStateUpdate({
+        guild_id: '1',
+        channel_id,
+        user_id: '3',
+        session_id: 's',
+      } as never),
+  };
+}
+const rescued = (f: { engine: { diagnostics: AudioDiagnostics } }) =>
+  f.engine.diagnostics.snapshot().events.filter((e) => e.reason === 'voice-join-rescued').length;
+
+test("a join goes on whichever of Discord's two messages comes first", async (t) => {
+  for (const order of ['state', 'server'] as const) {
+    const f = await joiningFixture(t),
+      before = counters.snapshot()['voice-join-rescued'] ?? 0;
+    f[order]();
+    assert.equal(f.connection.state.status, VoiceConnectionStatus.Signalling);
+    f[order === 'state' ? 'server' : 'state']();
+    assert.equal(f.connection.state.status, VoiceConnectionStatus.Connecting, order + ' first');
+    assert.equal(f.networks.size, 1);
+    assert.equal(rescued(f), order === 'server' ? 1 : 0);
+    const added = (counters.snapshot()['voice-join-rescued'] ?? 0) - before;
+    assert.equal(added, order === 'server' ? 1 : 0);
+    f.state();
+    f.state();
+    assert.equal(f.networks.size, 1, 'a repeated message does not open a second connection');
+  }
+});
+
+test('a server message is never used again after the join it belonged to', async (t) => {
+  const f = await joiningFixture(t);
+  f.state();
+  f.server();
+  // The library asks to join again. Discord then sends both messages anew.
+  transition(f.connection, VoiceConnectionStatus.Signalling);
+  f.state();
+  assert.equal(f.connection.state.status, VoiceConnectionStatus.Signalling);
+  assert.equal(rescued(f), 0);
+});
+
+test('leaving, a missing endpoint and a closed connection are not mistaken for a join', async (t) => {
+  const left = await joiningFixture(t);
+  left.server();
+  left.state(null);
+  assert.equal(left.connection.state.status, VoiceConnectionStatus.Signalling);
+  const without = await joiningFixture(t);
+  without.server(null);
+  without.state();
+  assert.equal(without.connection.state.status, VoiceConnectionStatus.Disconnected);
+  const closed = await joiningFixture(t);
+  closed.server();
+  closed.bot.disconnect();
+  closed.state();
+  assert.equal(closed.connection.state.status, VoiceConnectionStatus.Destroyed);
+  assert.deepEqual([left, without, closed].map(rescued), [0, 0, 0]);
+});
+
+test('a join that times out is counted, and one that somebody interrupts is not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const count = () => counters.snapshot()['voice-join-timeout'] ?? 0,
+    before = count();
+  const f = await joiningFixture(t);
+  t.mock.timers.tick(20000);
+  assert.equal(await f.outcome, 'failed');
+  assert.equal(count(), before + 1);
+  const interrupted = await joiningFixture(t);
+  interrupted.bot.disconnect();
+  t.mock.timers.tick(20000);
+  assert.equal(await interrupted.outcome, 'failed');
+  assert.equal(count(), before + 1);
 });

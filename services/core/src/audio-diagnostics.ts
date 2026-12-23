@@ -14,6 +14,7 @@ export type AudioReason =
   | 'voice-disconnected'
   | 'voice-error'
   | 'voice-reconnected'
+  | 'voice-join-rescued'
   | 'voice-underrun'
   | 'event-loop-stall';
 /** Timing reasons that may explain audible speed changes in Discord. */
