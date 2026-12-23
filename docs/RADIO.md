@@ -237,8 +237,10 @@ channel, or from our own festival library when the set is in it, and asks the op
 (then Deezer) for related artists. Performers already heard come last. The library answers first:
 the newest unplayed set by each of these artists, then other performers from the same festival and
 year. Without related artists that means the performer's own other sets, but not two of them in a
-row. Core looks up at most four library sets for each pick and spends no search on them. Only when
-none of them can be used does it search YouTube for `<artist> live set`, for at most three artists.
+row. Core looks up at most four library sets for each pick and spends no search on them. A set that is
+gone or fails the content check is tried last from then on. Only when none of the four can be used does
+Core search YouTube for `<artist> live set`, for at most three artists. A pick has four content checks
+in all, so when the library sets used them up, it ends without a set and the next pick tries others.
 A candidate must be a full set by that performer, not played recently, embeddable, not a reaction
 or trailer, and pass the same AI-content check as songs. Discord and rooms run by Core share this;
 the website's own fallback has no concert radio. The pick carries the server's relation token;

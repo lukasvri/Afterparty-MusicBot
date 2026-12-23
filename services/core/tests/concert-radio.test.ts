@@ -285,6 +285,22 @@ test('the library also answers when related artists are unknown or have no set i
   assert(!asked.includes(own!.id));
 });
 
+test('library sets that fail the content check are tried last on the next pick', async () => {
+  const barren = new Set<string>(),
+    refused = new Set<string>();
+  const pick = () =>
+    followAlesso(null, {
+      barren,
+      verifyContent: async (track) => {
+        if (refused.size < 4) refused.add(track.id);
+        return refused.has(track.id) ? 'unknown' : 'not-observed';
+      },
+    });
+  assert.equal(await pick(), null, 'four checks are all there are for one pick');
+  const next = await pick();
+  assert(next && !refused.has(next.id));
+});
+
 test('YouTube is searched only when the library gives nothing', async () => {
   for (const load of [async () => [], async () => Promise.reject(new Error('synthetic outage'))]) {
     const searches: string[] = [];
