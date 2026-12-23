@@ -435,20 +435,27 @@ export class DiscordBot {
     const { store } = this.engine,
       author = interaction.user.id,
       [, id, seconds] = playerAction(interaction.customId).split(':'),
-      link = 'https://www.youtube.com/watch?v=' + id,
-      moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
-    if (moment) {
-      store.removeFavorite(author, moment.name);
-      store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
-    }
-    await interaction
-      .update({
+      link = 'https://www.youtube.com/watch?v=' + id;
+    try {
+      const moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
+      if (moment)
+        store.transaction(() => {
+          store.removeFavorite(author, moment.name);
+          store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
+        });
+      await interaction.update({
         content: moment
           ? '⭐ Saved the whole set to your favorites.'
           : 'That moment is no longer saved.',
         components: [],
-      })
-      .catch((error) => logFailure('save-whole', error));
+      });
+    } catch (error) {
+      logFailure('save-whole', error);
+      // An own answer leaves the button there for another try.
+      await interaction
+        .reply({ content: refusal(error), flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+    }
   }
   /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
   async playMessage(interaction: MessageContextMenuCommandInteraction) {

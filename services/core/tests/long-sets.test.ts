@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ComponentType, ModalSubmitFields } from 'discord.js';
+import { ComponentType, MessageFlags, ModalSubmitFields } from 'discord.js';
 import { jumpForm } from '../src/player-forms.ts';
 import { formatTime } from '../src/player-message.ts';
 import {
@@ -102,6 +102,41 @@ test('the saved moment can become the whole set, in the same private message', a
   await settle();
   assert.match(twice.at(-1)!.text, /no longer saved/);
   assert.deepEqual(favorites(f), [[set.title, link]]);
+});
+
+test('a disk that takes nothing keeps the saved moment and the bot', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  for (const [why, refuse, allow] of [
+    ['no write at all', 'PRAGMA query_only=ON', 'PRAGMA query_only=OFF'],
+    [
+      'only the new favorite',
+      "CREATE TRIGGER full BEFORE INSERT ON favorites BEGIN SELECT RAISE(ABORT, 'full'); END",
+      'DROP TRIGGER full',
+    ],
+  ])
+    await t.test(why, async (each) => {
+      const f = discordFixture(each);
+      await play(f, set, 2540);
+      const said = f.press('krutt:favorite');
+      await settle();
+      const [button] = buttons(said.at(-1)!),
+        moment = [['42:10 · Live at the Main Stage', link + '&t=2530s']];
+      f.store.db.exec(refuse);
+      const refused = f.press(button.custom_id!);
+      await settle();
+      // An own answer, so that the button is still there for another try.
+      assert.deepEqual(
+        refused.map(({ how }) => how),
+        ['reply'],
+      );
+      assert.match(refused[0].text, /could not be completed/);
+      assert.equal((refused[0].reply as { flags: number }).flags, MessageFlags.Ephemeral);
+      assert.deepEqual(favorites(f), moment);
+      f.store.db.exec(allow);
+      f.press(button.custom_id!);
+      await settle();
+      assert.deepEqual(favorites(f), [[set.title, link]]);
+    });
 });
 
 test('the Jump form offers moments and even times that Discord accepts', () => {
