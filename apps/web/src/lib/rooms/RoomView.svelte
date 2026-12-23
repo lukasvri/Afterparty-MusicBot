@@ -55,7 +55,8 @@
   } = $props();
   const tvLayout = $derived(tv && !docked);
   const PHONE = '(max-width: 900px), (max-width: 960px) and (max-height: 500px)';
-  let invitationExpanded = $state(false);
+  let inviting = $state(false);
+  let inviteButton = $state<HTMLButtonElement>();
   let invitation = $state({ link: '', error: '' });
   let player = $state<RoomAudio>();
   let tick = $state(0);
@@ -80,12 +81,19 @@
     await afterRender();
     root.focus({ preventScroll: true });
   }
+  function closeInvitation() {
+    inviting = false;
+    inviteButton?.focus({ preventScroll: true });
+  }
   async function openSearch() {
     panel = 'discover';
     roomTab = false;
     await afterRender();
     document.getElementById('search')?.focus();
   }
+  $effect(() => {
+    if (tv || docked) inviting = false;
+  });
   // On a phone the room itself scrolls beneath the video, and every tab keeps its own place.
   const scrolled: Record<string, number> = {};
   const tab = $derived(roomTab ? 'room' : panel);
@@ -154,9 +162,10 @@
       <span>Leave <span class="phone-hidden">room</span></span>
     </button>{#if !tv}<button
         class="button primary invite"
-        aria-expanded={invitationExpanded}
+        bind:this={inviteButton}
+        aria-expanded={inviting}
         aria-controls="room-invitation"
-        onclick={() => (invitationExpanded = !invitationExpanded)}
+        onclick={() => (inviting = !inviting)}
       >
         <Icon name="link" /><span>
           Invite <span class="phone-hidden">friends</span>
@@ -188,18 +197,12 @@
   <div class="room-heading" id="room-details" tabindex="-1">
     <PageToolbar title={room.name} actions={roomPageActions} compact={tv} />
   </div>
-  <div class={['room-share', { 'tv-side': tvLayout }]}>
-    {#if tvLayout}<p class="tv-name">{room.name}</p>{/if}
-    <RoomSharing
-      code={room.code}
-      {tv}
-      bind:expanded={invitationExpanded}
-      showToggle={false}
-      id="room-invitation"
-    />
-    {#if tvLayout}<TvUpNext queue={room.queue} />{/if}
-    {#if tvLayout}<ReactionBar {room} subscribe={client?.onReaction} tv />{/if}
-  </div>
+  {#if tvLayout}<div class="tv-side">
+      <p class="tv-name">{room.name}</p>
+      <RoomSharing code={room.code} tv />
+      <TvUpNext queue={room.queue} />
+      <ReactionBar {room} subscribe={client?.onReaction} tv />
+    </div>{/if}
   {#snippet roomControls()}
     <RoomSettings {room} {view} {client} bind:invitation />
   {/snippet}
@@ -295,6 +298,9 @@
       </div>
     </section>
     <div class="room-side" id="room-workspace">
+      {#if inviting && !tvLayout && !docked}<div class="invite-panel">
+          <RoomSharing code={room.code} id="room-invitation" onClose={closeInvitation} />
+        </div>{/if}
       <MusicWorkspace
         bind:active={panel}
         searchInputId="search"
@@ -497,6 +503,9 @@
     scrollbar-gutter: stable;
     position: sticky;
     top: 24px;
+  }
+  .invite-panel {
+    margin-bottom: 16px;
   }
   /* While Open rooms is shown the player keeps playing in a corner. It is moved by style
      alone, because an iframe that moves in the document loads again. */
@@ -701,7 +710,7 @@
     .regular:not(.room-tab, .starting) :global(.page-actions),
     .regular:not(.room-tab) :global(:is(.reaction-bar, .local-sync)),
     .regular:not(.room-tab) :global(.player-status.well),
-    .regular:not(.room-tab) :is(.player-extras, .room-share, .room-settings-empty),
+    .regular:not(.room-tab) :is(.player-extras, .room-settings-empty),
     .regular.room-tab :global(.workspace-panel),
     .regular:not(.starting) .empty-stage {
       display: none;
@@ -777,6 +786,27 @@
       border-top: 1px solid var(--line);
       border-bottom: 0;
     }
+    /* The invitation covers the tabs, and stops where the video begins. */
+    .regular .invite-panel {
+      position: fixed;
+      right: 0;
+      bottom: calc(100vh - var(--view-height, 100vh) - var(--view-top, 0px));
+      left: 0;
+      z-index: 7;
+      max-height: calc(var(--view-height, 100vh) - var(--stage-height) - 12px);
+      overflow: auto;
+      overscroll-behavior: contain;
+      margin: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 18px 18px 0 0;
+      background: #121214;
+      box-shadow: 0 -18px 60px #000b;
+    }
+    .regular .invite-panel :global(.invitation) {
+      padding-bottom: calc(20px + env(safe-area-inset-bottom));
+      border: 0;
+      border-radius: 0;
+    }
     .regular.typing {
       scroll-padding-block: calc(var(--stage-height) + 8px) 8px;
     }
@@ -841,6 +871,11 @@
     .regular .playback-footer {
       top: calc(var(--view-top, 0px) + var(--stage-height));
       border: 0;
+    }
+    .regular .invite-panel {
+      left: calc(var(--stage-left, 0px) + var(--stage-width, 0px));
+      max-height: var(--view-height, 100vh);
+      border-radius: 0;
     }
   }
 </style>

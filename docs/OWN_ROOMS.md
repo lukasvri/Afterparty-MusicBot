@@ -74,6 +74,10 @@ takes space from that part. **Room** holds the name, the invitation, reactions,
 moments, settings and the links to the rest of the website. Turned sideways, the
 video stands beside the tabs.
 
+**Invite friends** opens beside the video, over the tabs on a phone, and the video
+stays where it is. **Share** opens the device's own share sheet where the browser
+has one, and **Copy link** is always there. Only the public link is shared.
+
 Search stays available while the library, playlist preview or room settings are
 open. On wide screens these tools sit beside search. Saved evenings stay on this
 device and can be edited or imported/exported; they are not account-synchronized.

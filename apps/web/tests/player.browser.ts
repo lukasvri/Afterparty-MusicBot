@@ -1453,9 +1453,10 @@ test('one invitation panel copies only the public link and offers selection afte
     const invite = page.getByRole('button', { name: /^Invite friends/ });
     await invite.click();
     const link = page.getByRole('textbox', { name: 'Public room invitation link' });
+    assert.equal(await link.count(), 0, 'the address itself is only there when copying fails');
+    await page.getByRole('button', { name: 'Copy link', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: 'The link is selected above.' }).waitFor();
     assert.equal(await link.inputValue(), `${origin}/?room=${code}`);
-    await page.getByRole('button', { name: 'Copy room link', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: 'Copy the selected link above.' }).waitFor();
     assert.equal(
       await link.evaluate(
         (node) =>
@@ -1474,7 +1475,7 @@ test('one invitation panel copies only the public link and offers selection afte
         },
       }),
     );
-    await page.getByRole('button', { name: 'Copy room link', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy link', exact: true }).click();
     await page.getByRole('status').filter({ hasText: 'Room link copied.' }).waitFor();
     assert.equal(
       await page.evaluate(
@@ -1482,8 +1483,8 @@ test('one invitation panel copies only the public link and offers selection afte
       ),
       `${origin}/?room=${code}`,
     );
-    await invite.click();
-    assert.equal(await link.isVisible(), false);
+    await page.getByRole('button', { name: 'Close invitation', exact: true }).click();
+    assert.equal(await link.count(), 0);
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.errors, []);
   } finally {
@@ -2198,10 +2199,8 @@ for (const [width, height] of [
         await openRoomTab(f.page);
         await f.page.getByRole('button', { name: /^Invite friends/ }).click();
         await f.page.getByAltText('QR code to join this listening room').waitFor();
-        assert.equal(
-          await f.page.getByRole('textbox', { name: 'Public room invitation link' }).inputValue(),
-          `${origin}/?room=${code}`,
-        );
+        // The invitation lies over the buttons of a phone.
+        await f.page.keyboard.press('Escape');
         await f.page.getByRole('button', { name: 'TV mode', exact: true }).click();
         await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).waitFor();
         await f.page.evaluate(() => document.fonts.ready);

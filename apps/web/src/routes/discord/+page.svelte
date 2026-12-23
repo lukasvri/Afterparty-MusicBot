@@ -48,7 +48,8 @@
     resultPage = $state(0);
   const shownResults = $derived(view.results.slice(resultPage * 10, (resultPage + 1) * 10));
   const resultPages = $derived(Math.max(1, Math.ceil(view.results.length / 10)));
-  let invitationExpanded = $state(false);
+  let inviting = $state(false);
+  let inviteButton = $state<HTMLButtonElement>();
   let theater = $state(false);
   let tick = $state(0);
   let tv = $state(false);
@@ -56,6 +57,7 @@
   let playerFailed = $state(false);
   function toggleTV() {
     tv = !tv;
+    inviting = false;
     const url = new URL(location.href);
     if (tv) url.searchParams.set('tv', '1');
     else url.searchParams.delete('tv');
@@ -102,7 +104,7 @@
     tv = new URL(location.href).searchParams.get('tv') === '1';
     client = createDiscordClient();
     const unsubscribe = client.subscribe((value) => {
-      if (value.guildId !== view.guildId) invitationExpanded = false;
+      if (value.guildId !== view.guildId) inviting = false;
       if (value.loading || value.guildId !== view.guildId) {
         playerFailed = false;
         panel = 'queue';
@@ -131,6 +133,10 @@
       client?.destroy();
     };
   });
+  function closeInvitation() {
+    inviting = false;
+    inviteButton?.focus();
+  }
   async function selectServer() {
     // The form stays until a choice succeeds, whatever the page shows meanwhile.
     choosing = true;
@@ -212,8 +218,10 @@
         </button>{/if}
       {#if concert?.current && !tv}<button
           class="button primary"
-          aria-expanded={invitationExpanded}
-          onclick={() => (invitationExpanded = !invitationExpanded)}
+          bind:this={inviteButton}
+          aria-expanded={inviting}
+          aria-controls="concert-invitation"
+          onclick={() => (inviting = !inviting)}
         >
           <span>Invite <span class="phone-hidden">friends</span></span>
         </button>{/if}
@@ -385,23 +393,22 @@
           {/if}
           {#if view.notice}<p class="search-summary" role="status">{view.notice}</p>{/if}
         </div>
-        {#if view.guildId && (invitationExpanded || tv)}<div
-            class={['concert-share', { 'tv-side': tvLayout }]}
-          >
-            {#if tvLayout}<p class="tv-name">{concert?.guildName ?? 'Discord concert'}</p>{/if}
-            {#key view.guildId}<RoomSharing
-                code={concert?.roomCode ?? 'DISCORD1'}
-                guildId={view.guildId}
-                {tv}
-                bind:expanded={invitationExpanded}
-                showToggle={false}
-              />{/key}
-            {#if tvLayout}<TvUpNext {queue} />{/if}
-            {#if tv && view.audioRoom?.current && view.audioLive}
+        {#if view.guildId && tvLayout}<div class="concert-share tv-side">
+            <p class="tv-name">{concert?.guildName ?? 'Discord concert'}</p>
+            <RoomSharing guildId={view.guildId} tv />
+            <TvUpNext {queue} />
+            {#if view.audioRoom?.current && view.audioLive}
               <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
             {/if}
           </div>{/if}
         <section class="concert-workspace" aria-label="Concert music tools">
+          {#if inviting && view.guildId && !tvLayout}<div class="invite-panel">
+              <RoomSharing
+                guildId={view.guildId}
+                id="concert-invitation"
+                onClose={closeInvitation}
+              />
+            </div>{/if}
           {#if view.adding}<button
               class="button secondary"
               onclick={() => client?.cancelAdditions()}
@@ -665,9 +672,8 @@
   .concert-recovery .button {
     margin: 4px 8px 4px 0;
   }
-  .concert-share {
-    grid-column: 1 / -1;
-    grid-row: 2;
+  .invite-panel {
+    margin-bottom: 16px;
   }
   .tv-mode .server-picker,
   .tv-mode .concert-queue {

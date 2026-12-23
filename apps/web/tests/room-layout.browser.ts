@@ -8,6 +8,7 @@ import {
   guildId,
   openRoom,
   openRoomTab,
+  origin,
   playerBox,
   playerCalls,
   roomName,
@@ -388,3 +389,82 @@ for (const [width, height] of [
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
     });
+
+for (const [width, height, view] of [
+  [1920, 1080, 'room'],
+  [1440, 900, 'room'],
+  [390, 844, 'room'],
+  [320, 568, 'room'],
+  [844, 390, 'room'],
+  [1440, 900, 'concert'],
+  [390, 844, 'concert'],
+] as const)
+  test(`inviting leaves the ${view}'s video where it is at ${width}x${height}`, async (t) => {
+    const phone = width < 900;
+    const { page, errors, external } = await openRoom(t, {
+      width,
+      height,
+      host: true,
+      touch: phone,
+      path: view === 'concert' ? `/discord?guildId=${guildId}` : `/?room=${code}`,
+    });
+    await page.evaluate(() => {
+      const shared: unknown[] = [];
+      Object.assign(window, { __shared: shared });
+      Object.defineProperty(navigator, 'share', {
+        configurable: true,
+        value: async (data: unknown) => void shared.push(data),
+      });
+    });
+    if (view === 'room') await openRoomTab(page);
+    const stage = page.locator('.audio-stage');
+    await stage.waitFor();
+    // Counted from the top of the page, because a concert on a phone scrolls as a page.
+    const place = () =>
+      stage.evaluate((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return [x, y + scrollY, width, height].map(Math.round);
+      });
+    const before = await place();
+    const invite = page.getByRole('button', { name: /^Invite/ });
+    await invite.click();
+    const panel = page.getByRole('region', { name: 'Room invitation' });
+    await panel.getByAltText('QR code to join this listening room').waitFor();
+    assert.deepEqual(await place(), before, 'the video does not move');
+    const overlap = await panel.evaluate((node) => {
+      const a = node.getBoundingClientRect();
+      const b = document.querySelector('.audio-stage')!.getBoundingClientRect();
+      return (
+        a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+      );
+    });
+    assert.equal(overlap, false, 'the panel stands beside or below the video');
+    const share = panel.getByRole('button', { name: 'Share', exact: true });
+    assert(await share.evaluate((node) => node === document.activeElement), 'Share has the focus');
+    const box = (await share.boundingBox())!;
+    assert(box.y >= 0 && box.y + box.height <= height, 'Share is on the screen');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await share.click();
+    assert.deepEqual(
+      await page.evaluate(() => (window as unknown as { __shared: unknown[] }).__shared),
+      [
+        {
+          url:
+            view === 'concert' ? `${origin}/discord?guildId=${guildId}` : `${origin}/?room=${code}`,
+        },
+      ],
+      'only the public link is shared',
+    );
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert(
+      await invite.evaluate((node) => node === document.activeElement),
+      'Invite has the focus',
+    );
+    assert.deepEqual(await place(), before);
+    await invite.click();
+    await panel.getByRole('button', { name: 'Close invitation' }).click();
+    await panel.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  });

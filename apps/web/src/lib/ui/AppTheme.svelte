@@ -1423,10 +1423,8 @@
       padding: calc(1.6 * var(--u));
       border-radius: calc(1.6 * var(--u));
     }
-    .tv-mode .invitation.invitation img {
+    .tv-mode .invitation.invitation .qr {
       width: calc(22 * var(--u));
-      max-width: 100%;
-      margin: 0;
       border-radius: calc(0.8 * var(--u));
     }
     .tv-mode .invitation.invitation strong {

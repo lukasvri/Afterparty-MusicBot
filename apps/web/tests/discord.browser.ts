@@ -156,6 +156,13 @@ for (const [width, height] of [
       const invite = page.getByRole('button', { name: 'Invite friends', exact: true });
       await invite.click();
       await page.getByAltText('QR code to join this listening room').waitFor();
+      await page.evaluate(() =>
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: () => Promise.reject(new Error('Synthetic clipboard failure')) },
+        }),
+      );
+      await page.getByRole('button', { name: 'Copy link', exact: true }).click();
       assert.equal(
         await page.getByRole('textbox', { name: 'Public room invitation link' }).inputValue(),
         `${origin}/discord?guildId=${guildId}`,
