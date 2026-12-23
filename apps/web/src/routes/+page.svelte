@@ -27,7 +27,8 @@
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
-  const opened = page.url.searchParams;
+  // After Back from another page, the router keeps the address of a view beside its own.
+  const opened = (page.shallow?.url ?? page.url).searchParams;
   const openedRoom = opened.get('room')?.toUpperCase() ?? '';
 
   let client = $state<ReturnType<typeof createRoomClient>>();

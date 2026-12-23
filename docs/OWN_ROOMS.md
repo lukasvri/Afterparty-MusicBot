@@ -111,7 +111,9 @@ code or music.
 
 ### Back, and the way into a room again
 
-The Back button closes Open rooms and TV mode and the music goes on. Back from a room
+The Back button closes Open rooms and TV mode and the music goes on. It also closes
+**Video only** where the browser has no full screen of its own, and Back from another
+page such as Games opens the view its address names. Back from a room
 that was entered on the start page leads there, and Forward opens the room again.
 Theater mode is not part of the history. The start page lists up to five rooms this
 browser was in, each with a button that removes it. The list stays on the

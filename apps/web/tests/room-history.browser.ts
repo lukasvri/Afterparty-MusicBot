@@ -262,3 +262,30 @@ test('Back closes a video that fills the page where the browser has no full scre
   await untouched(page, calls);
   assert.deepEqual(errors, []);
 });
+
+for (const path of ['/', `/?room=${code}`])
+  test(`Back from another page opens Open rooms again, as the address says, from ${path}`, async (t) => {
+    const { page, errors } = await openRoom(t, { width: 1440, height: 900, path });
+    const inRoom = path !== '/';
+    if (inRoom) await videoReady(page);
+    else await startPage(page).waitFor();
+    await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+    await heading(page).waitFor();
+    await page.waitForURL((url) => url.searchParams.get('view') === 'rooms');
+    const listed = at(page);
+    await page.getByRole('link', { name: 'Games', exact: true }).click();
+    await page.waitForURL((url) => url.pathname === '/games');
+    await heading(page).waitFor({ state: 'detached' });
+    await page.goBack();
+    await page.waitForURL(origin + listed);
+    await heading(page).waitFor();
+    if (inRoom) await page.getByRole('button', { name: `Back to ${roomName}` }).waitFor();
+    assert.equal(await startPage(page).count(), 0);
+    // The next Back closes the list.
+    await page.goBack();
+    await page.waitForURL(origin + path);
+    await heading(page).waitFor({ state: 'detached' });
+    if (inRoom) await page.locator('.audio-stage iframe').waitFor();
+    else await startPage(page).waitFor();
+    assert.deepEqual(errors, []);
+  });
