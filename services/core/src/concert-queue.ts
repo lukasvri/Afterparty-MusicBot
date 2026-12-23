@@ -195,7 +195,9 @@ export class ConcertQueue {
         s.skipVoters = [];
         delete s.undo;
         this.save(s);
-        await e.skip();
+        // The next song is current at once, but its source can take half a minute. Nobody waits
+        // for that, and the shared state shows whether it starts.
+        void e.skip().catch(() => {});
         return this.snapshot();
       }
     } else throw new UserError('Unknown queue action.');
