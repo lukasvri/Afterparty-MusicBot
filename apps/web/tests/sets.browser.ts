@@ -277,3 +277,32 @@ test('the sets fit on small screens, and every press is large enough', async (t)
     await browser.close();
   }
 });
+
+test('a card says only what its heading does not, and all text grows with the screen', async (t) => {
+  const { page, errors } = await open(t, '/?view=sets', { width: 3840, height: 2160 });
+  await cards(page).first().waitFor();
+  const row = (name: string) =>
+    page.locator('.row', { has: page.getByRole('heading', { level: 2, name }) });
+  for (const { name, years } of FESTIVALS)
+    for (const line of await row(name).locator('.set-card p').allTextContents())
+      assert(!line.includes(name) && !line.includes(String(years[0])), `${name}: ${line}`);
+  // A row that is filled with older sets says so on them.
+  const older = await row('Red Rocks Amphitheatre').locator('.set-card p').allTextContents();
+  assert(older.some((line) => line.includes('2025')));
+  const size = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+  assert((await size('.places legend')) >= 17);
+  assert((await size('.fine-print')) >= 16);
+  await page.getByRole('button', { name: 'Artists A to Z' }).click();
+  await page.locator('.letters a').first().waitFor();
+  assert((await size('.letters a')) >= 17);
+  assert((await page.locator('.letters a').first().boundingBox())!.height >= 70);
+  await page.goto(`${origin}/?view=sets&festival=amsterdam-rai`);
+  await cards(page).first().waitFor();
+  for (const line of await cards(page).locator('p').allTextContents())
+    assert(!line.includes('Amsterdam RAI'), line);
+  assert.deepEqual(errors, []);
+});

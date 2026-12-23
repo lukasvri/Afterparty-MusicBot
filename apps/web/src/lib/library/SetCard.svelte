@@ -69,7 +69,7 @@
       <Icon name={copied ? 'check' : 'link'} size={17} />
     </button>
   </div>
-  <p>{active ? 'One moment…' : where}</p>
+  {#if active || where}<p>{active ? 'One moment…' : where}</p>{/if}
 </li>
 
 <style>

@@ -228,7 +228,7 @@
 {#snippet card(set: FestivalSet, where: (string | number | undefined)[])}
   <SetCard
     {set}
-    where={[...where, weekendOf(set)].filter(Boolean).join(' · ') || `${set.eventName} ${set.year}`}
+    where={[...where, weekendOf(set)].filter(Boolean).join(' · ')}
     {action}
     href={place === 'discord' ? discordLink(set) : undefined}
     disabled={busy || Boolean(playing) || full}
@@ -400,7 +400,7 @@
           </div>
           <ul class="covers" style:--columns={columns}>
             {#each highlights(concertSets(id), columns) as set (set.videoId)}
-              {@render card(set, [set.stage])}
+              {@render card(set, [set.stage, set.year === newest ? '' : set.year])}
             {/each}
           </ul>
         </section>
@@ -524,7 +524,7 @@
     float: left;
     padding: 0 8px 0 12px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: clamp(13px, 0.65vw, 18px);
   }
   .places label {
     position: relative;
@@ -732,7 +732,7 @@
     border-radius: 24px;
     background: #1b1e24f5;
     box-shadow: 0 12px 40px #0009;
-    font-size: 14px;
+    font-size: clamp(14px, 0.65vw, 18px);
     font-weight: 600;
     transform: translateX(-50%);
   }
@@ -823,7 +823,7 @@
     gap: 10px;
     margin-top: 34px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: clamp(13px, 0.65vw, 18px);
   }
   .nothing {
     display: grid;
@@ -847,12 +847,12 @@
   .letters a {
     display: grid;
     place-items: center;
-    min-width: 44px;
-    height: 44px;
+    min-width: clamp(44px, 2vw, 72px);
+    height: clamp(44px, 2vw, 72px);
     border: 1px solid var(--line);
     border-radius: 10px;
     background: var(--surface);
-    font-size: 14px;
+    font-size: clamp(14px, 0.65vw, 18px);
     font-weight: 650;
   }
   .letters a:hover {
@@ -912,7 +912,7 @@
   .fine-print {
     margin-top: 44px;
     color: #8e909d;
-    font-size: 12px;
+    font-size: clamp(12px, 0.55vw, 16px);
     line-height: 1.6;
   }
   @media (max-width: 760px) {
