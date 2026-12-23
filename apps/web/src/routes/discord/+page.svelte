@@ -210,6 +210,7 @@
         />{/if}
       {#if view.guildId && (concert?.current || tv)}<TvModeActions
           active={tv}
+          resting={!(concert?.current && concert.playing)}
           onToggle={toggleTV}
           onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
         />{/if}
