@@ -180,16 +180,22 @@ test('rooms that have ended leave the database, playing or not', async (t) => {
   assert.equal(rooms.snapshot('TESTROOM').code, 'TESTROOM');
 });
 
-test('a full disk does not stop the next song, and the room is saved when there is space', async (t) => {
-  const { f, rooms, store, open } = waiting(t, {
-    queue: [song('chosen00001'), song('chosen00002')],
-  });
+/** Every write is refused until the returned function is called. */
+function fillDisk(t: TestContext, store: Store) {
   t.mock.method(console, 'warn', () => {});
   const prepare = store.prepare.bind(store);
   const full = t.mock.method(store, 'prepare', (sql: string) => {
     if (!/^\s*(INSERT|DELETE|UPDATE)/.test(sql)) return prepare(sql);
     throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
   });
+  return () => full.mock.restore();
+}
+
+test('a full disk does not stop the next song, and the room is saved when there is space', async (t) => {
+  const { f, rooms, store, open } = waiting(t, {
+    queue: [song('chosen00001'), song('chosen00002')],
+  });
+  const makeSpace = fillDisk(t, store);
   f.now += 201000;
   await rooms.tick();
   assert.equal(rooms.snapshot('TESTROOM').current?.id, 'chosen00001');
@@ -203,7 +209,7 @@ test('a full disk does not stop the next song, and the room is saved when there 
   f.now += 202000;
   await rooms.tick();
   assert.equal(rooms.snapshot('TESTROOM').current?.id, 'chosen00002');
-  full.mock.restore();
+  makeSpace();
   const later = rooms.snapshot('TESTROOM').version;
   rooms.mutate('TESTROOM', { ...pause, version: later });
   const again = open();
@@ -212,6 +218,34 @@ test('a full disk does not stop the next song, and the room is saved when there 
   assert.equal(again.snapshot('TESTROOM').playing, false);
   rooms.close('TESTROOM');
   assert.throws(() => rooms.snapshot('TESTROOM'), /Room not found/);
+});
+
+test('a room that moved on while the disk was full is saved without another change', async (t) => {
+  for (const when of ['while it plays on', 'when Core stops'] as const)
+    await t.test(when, async (each) => {
+      const { f, rooms, store, open, pass } = waiting(each, {
+        radio: false,
+        queue: [song('chosen00001'), { ...song('longset0001'), duration: 7200 }],
+      });
+      const makeSpace = fillDisk(each, store);
+      await pass(8 * MINUTE);
+      const { version, current, position } = rooms.snapshot('TESTROOM');
+      assert.equal(current?.id, 'longset0001');
+      makeSpace();
+      if (when === 'while it plays on') await pass(HOUR);
+      else rooms.dispose();
+      const again = open();
+      each.after(() => again.dispose());
+      const saved = again.snapshot('TESTROOM');
+      assert.equal(saved.current?.id, 'longset0001');
+      assert.equal(saved.version, version);
+      assert.equal(saved.position, position + (when === 'while it plays on' ? 3600 : 0));
+      // The disk is not written for a room that is already saved.
+      const writes = each.mock.method(rooms, 'save');
+      await pass(MINUTE);
+      assert.equal(writes.mock.callCount(), 0);
+      assert.equal(f.lookups, 0);
+    });
 });
 
 async function core(t: TestContext) {
