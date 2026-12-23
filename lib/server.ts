@@ -491,6 +491,8 @@ export async function publicRoom(
         operation: "import",
         ...value,
         owner_hash: state.engineOwnerHash ?? value.owner_hash,
+        // The admin list looks at every room without being in any of them.
+        watching: heartbeat,
       // Shorter than the browser waits, so that it hears why it gets no answer.
       }, {}, AbortSignal.timeout(8000)).catch((error: Error & { code?: string }) => {
         if (error.code === CORE_OFFLINE)
@@ -798,7 +800,7 @@ export async function mutate(
       async (query) => (await searchVideos(request, query, true)).videos,
     );
   const skipping = action === "next" || (action === "skip-vote" && needsRecommendation(state, command));
-  let emptyEarlyNext = false;
+  let emptyEarlyNext: boolean;
   for (let attempt = 1; ; attempt++) {
     const now = Date.now(),
       position = roomPlaybackPosition(state, value.updated_at, now);

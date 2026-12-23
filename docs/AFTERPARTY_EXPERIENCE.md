@@ -4,9 +4,9 @@ This update keeps Discord audio in its existing per-guild engine and gives brows
 
 ## Room playback
 
-`services/core/src/room-state.ts` contains the shared queue rules. Core and the Worker fallback use the same validation, moderation, voting, queue undo and history logic. `Rooms` owns persistence and compare-and-swap revisions. A Core timer advances finished videos even when the host or every browser disconnects. Live streams require an explicit skip. Radio lookups recheck revisions after awaiting results; a newer pause, queue edit or room closure wins. Failed automatic radio ends the completed track cleanly.
+`services/core/src/room-state.ts` contains the shared queue rules. Core and the Worker fallback use the same validation, moderation, voting, queue undo and history logic. `Rooms` owns persistence and compare-and-swap revisions. A Core timer advances finished videos when the host disconnects, and plays the songs people chose when every browser does. Radio stops choosing songs ten minutes after the last person left and goes on when somebody returns. Live streams require an explicit skip. Radio lookups recheck revisions after awaiting results; a newer pause, queue edit or room closure wins. Failed automatic radio ends the completed track cleanly.
 
-The Worker fallback advances expired tracks when a room is read. Unattended progression without any connected clients requires Core. Core and the website must be updated together for the new commands. Existing room records and database tables are reused; missing fields get backward-compatible defaults.
+The Worker fallback advances expired tracks when a room is read. Playing a queue on without any connected clients requires Core. Core and the website must be updated together for the new commands. Existing room records and database tables are reused; missing fields get backward-compatible defaults.
 
 ## Authority and privacy
 

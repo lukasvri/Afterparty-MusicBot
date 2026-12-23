@@ -16,7 +16,11 @@ Host credentials and preferences are saved locally. When browser storage is bloc
 
 ## Playback and radio
 
-Core owns room progression when connected. It can advance finished videos even if every browser disconnects. Without Core, the website fallback advances expired tracks when a room is read; it does not provide unattended progression without requests. Live streams require an explicit skip.
+Core owns room progression when connected. Songs people chose play to the end of the queue even if every browser disconnects. Radio waits for people: when nobody has been in the room for ten minutes and only radio is left, the room holds at the end of its song and Core looks nothing up. It goes on by itself within a second or so of somebody returning, or as soon as radio has found a song. An open live stream, a read of the room and a command all count as being there, so a device that only polls keeps the radio going. The administrator's room list does not. Nobody loses the ten minutes to a restart of Core. A room that has ended is deleted from Core's database within an hour.
+
+When the disk is full, a room still moves on to its next song. Core holds that change in memory until it can be saved, and a command from a person is refused because it cannot be kept.
+
+Without Core, the website fallback advances expired tracks when a room is read; it does not provide unattended progression without requests. Live streams require an explicit skip.
 
 Manually queued tracks take priority over radio. Radio is enabled by default, can be switched off by a host, and prepares an embeddable recommendation while the current track plays. Rooms use the same related-song catalogs as Discord radio, so radio can move to other artists that suit the original song. Explicit genre metadata also helps selection; when neither applies, selection falls back to the original artist. Recent room history helps avoid repeats. Provider availability can leave the room without a suitable recommendation.
 

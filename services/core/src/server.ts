@@ -348,6 +348,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
             for (const [room, at] of lostStreams)
               if (Date.now() - at >= LOST_STREAM_MS) lostStreams.delete(room);
             lostStreams.set(code, Date.now());
+            rooms.touch(code);
           }
           roomClients.delete(response);
           roomLeads.delete(response);
@@ -682,6 +683,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
         if (request.method !== 'POST') throw new UserError('Method not allowed.', 405);
         const input = await body(request, 1048576),
           code = String(input.code ?? '');
+        // Every request comes from somebody with the room open, except the admin list.
+        if (input.operation !== 'close' && input.watching !== false) rooms.touch(code);
         if (input.operation === 'import') {
           json(response, 200, { room: rooms.import(input) });
           return;

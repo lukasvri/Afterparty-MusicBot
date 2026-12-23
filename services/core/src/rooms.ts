@@ -29,6 +29,9 @@ import {
 } from './room-state.ts';
 
 export const ROOM_CHECK_MS = 500;
+/** Radio stops choosing songs when nobody has been in the room for this long. */
+export const ROOM_WAIT_MS = 600000;
+const SWEEP_MS = 3600000;
 type Saved = {
   code: string;
   name: string;
@@ -39,7 +42,10 @@ type Saved = {
   expiresAt: number;
 };
 
-/** Owns room clocks and transitions even when no browsers are connected. */
+/**
+ * Owns room clocks and transitions. Songs people chose play on when no browsers are connected,
+ * while radio waits for somebody to come back.
+ */
 export class Rooms extends EventEmitter {
   verifyRadioContent = verifyRadioContent;
   readonly epoch = randomUUID();
@@ -49,6 +55,12 @@ export class Rooms extends EventEmitter {
   startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
   /** How many devices have this room's live stream open, when somebody counts them. */
   devices: (code: string) => number | undefined = () => undefined;
+  /** When somebody was last known to be here. Without an entry: when Core started. */
+  private seen = new Map<string, number>();
+  private readonly started: number;
+  private sweptAt = -Infinity;
+  /** Rooms that moved on by themselves while the disk was full. Newer than their rows. */
+  private unsaved = new Map<string, Saved>();
   private endings = new Map<string, ReturnType<typeof setTimeout>>();
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
@@ -60,6 +72,7 @@ export class Rooms extends EventEmitter {
     super();
     this.store = store;
     this.now = now;
+    this.started = now();
     store.db.exec(
       `CREATE TABLE IF NOT EXISTS video_rooms(code TEXT PRIMARY KEY,data TEXT NOT NULL);
        CREATE INDEX IF NOT EXISTS video_rooms_playing_expiry
@@ -67,14 +80,27 @@ export class Rooms extends EventEmitter {
        WHERE json_extract(data,'$.state.playing')=1`,
     );
   }
+  /** Somebody is here, or was until now. */
+  touch(code: string) {
+    this.seen.set(code, this.now());
+  }
+  private present(code: string) {
+    const devices = this.devices(code);
+    if (devices === undefined || devices > 0) return true;
+    return this.now() - (this.seen.get(code) ?? this.started) < ROOM_WAIT_MS;
+  }
   load(code: string): Saved {
     if (!/^[A-Z0-9]{8}$/.test(code) || code === 'DISCORD1')
       throw new UserError('Room not found.', 404);
     const value = this.store.prepare('SELECT data FROM video_rooms WHERE code=?').get(code);
     if (!value) throw new UserError('Room not found.', 404);
-    const room = JSON.parse(String(value.data)) as Saved;
+    const room = this.newest(JSON.parse(String(value.data)) as Saved);
     if (room.expiresAt <= this.now()) throw new UserError('The room has ended.', 404);
     return room;
+  }
+  private newest(row: Saved) {
+    const kept = this.unsaved.get(row.code);
+    return kept ? structuredClone(kept) : row;
   }
   save(room: Saved) {
     this.store
@@ -82,6 +108,7 @@ export class Rooms extends EventEmitter {
         'INSERT INTO video_rooms VALUES(?,?) ON CONFLICT(code) DO UPDATE SET data=excluded.data',
       )
       .run(room.code, JSON.stringify(room));
+    this.unsaved.delete(room.code);
   }
   import(input: Record<string, unknown>) {
     const code = String(input.code ?? '');
@@ -153,10 +180,11 @@ export class Rooms extends EventEmitter {
   private position(room: Saved, now: number) {
     return roomPlaybackPosition(room.state, room.updatedAt, now);
   }
-  async control(code: string, input: Record<string, unknown>) {
+  /** `automatic` is Core's own change, which a full disk must not stop. */
+  async control(code: string, input: Record<string, unknown>, automatic = false) {
     const room = this.load(code);
     if (!needsRecommendation(room.state, input, this.devices(code)) || !this.search)
-      return this.mutate(code, input);
+      return this.mutate(code, input, null, automatic);
     if (!guestActions.has(String(input.action)) && input.actorHash !== room.ownerHash)
       throw new UserError('Only the host can control playback.', 403);
     if (input.version !== room.version)
@@ -210,16 +238,22 @@ export class Rooms extends EventEmitter {
       // The joined prefetch yields to next. Persist its normal cooldown before
       // rejecting the skip, or tick() would immediately repeat the empty lookup.
       // mutate keeps revision protection if another command won during lookup.
-      this.mutate(code, {
-        action: 'radio-prefetch',
-        version: input.version,
-        actorHash: room.ownerHash,
-      });
+      this.mutate(
+        code,
+        { action: 'radio-prefetch', version: input.version, actorHash: room.ownerHash },
+        null,
+        automatic,
+      );
       throw new UserError('Radio could not find the next song. Try again or add a song.', 422);
     }
-    return this.mutate(code, input, recommended);
+    return this.mutate(code, input, recommended, automatic);
   }
-  mutate(code: string, input: Record<string, unknown>, recommended: RoomVideo | null = null) {
+  mutate(
+    code: string,
+    input: Record<string, unknown>,
+    recommended: RoomVideo | null = null,
+    automatic = false,
+  ) {
     const room = this.load(code);
     if (!guestActions.has(String(input.action)) && input.actorHash !== room.ownerHash)
       throw new UserError('Only the host can control playback.', 403);
@@ -239,12 +273,29 @@ export class Rooms extends EventEmitter {
     room.state = state;
     room.updatedAt = now;
     room.version++;
-    this.save(room);
+    if (automatic) {
+      this.unsaved.set(code, room);
+      this.store.trySave(() => this.save(room));
+    } else this.save(room);
     this.emit('change', code);
     return this.snapshot(code);
   }
+  /** Rooms last 48 hours. Their rows are of no use to anybody after that. */
+  private sweep() {
+    const now = this.now();
+    if (now - this.sweptAt < SWEEP_MS) return;
+    this.sweptAt = now;
+    for (const [code, at] of this.seen) if (now - at >= ROOM_WAIT_MS) this.seen.delete(code);
+    for (const [code, room] of this.unsaved) if (room.expiresAt <= now) this.unsaved.delete(code);
+    this.store.trySave(() => {
+      this.store
+        .prepare("DELETE FROM video_rooms WHERE json_extract(data,'$.expiresAt')<=?")
+        .run(now);
+    });
+  }
   async tick() {
     if (this.stopped) return;
+    this.sweep();
     const rows = this.store
       .prepare(
         "SELECT data FROM video_rooms WHERE json_extract(data,'$.expiresAt')>? AND json_extract(data,'$.state.playing')=1",
@@ -252,7 +303,7 @@ export class Rooms extends EventEmitter {
       .all(this.now());
     await Promise.all(
       rows.map((value) => {
-        const room = JSON.parse(String(value.data)) as Saved;
+        const room = this.newest(JSON.parse(String(value.data)) as Saved);
         this.expectEnding(room);
         return this.advance(room);
       }),
@@ -267,6 +318,13 @@ export class Rooms extends EventEmitter {
       )
     )
       return;
+    // It holds at the end of the song, and the next check after somebody returns goes on.
+    if (
+      room.state.radio !== false &&
+      !this.present(room.code) &&
+      playableRoomQueue(room.state).every((track) => track.radio)
+    )
+      return;
     this.advancing.add(room.code);
     const input = {
       action: finished(room.state, room.updatedAt, this.now()) ? 'next' : 'radio-prefetch',
@@ -274,12 +332,12 @@ export class Rooms extends EventEmitter {
       version: room.version,
     };
     try {
-      await this.control(room.code, input);
+      await this.control(room.code, input, true);
     } catch {
       // Failed radio lookup must not leave a finished track looping. CAS preserves newer commands.
       if (!this.stopped)
         try {
-          this.mutate(room.code, input);
+          this.mutate(room.code, input, null, true);
         } catch {
           /* a newer command or closure won */
         }
@@ -315,6 +373,8 @@ export class Rooms extends EventEmitter {
   close(code: string) {
     this.load(code);
     this.store.prepare('DELETE FROM video_rooms WHERE code=?').run(code);
+    this.unsaved.delete(code);
+    this.seen.delete(code);
     this.emit('change', code);
   }
 }

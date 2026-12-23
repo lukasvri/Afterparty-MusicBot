@@ -1435,6 +1435,26 @@ test('D1 asks for three skip votes, because it does not know the devices', async
     assert.equal((await vote('c')).room.current?.id, next.id);
   } finally { f.close(); }
 });
+test('Core hears whether a read comes from somebody in the room', async (t) => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [], playing: true, position: 0, radio: false });
+    syntheticEnv.GUTTA_CORE_PUBLIC_URL = 'https://synthetic-core.invalid';
+    syntheticEnv.ADMIN_BRIDGE_KEY = 'synthetic-key';
+    const watching: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+      watching.push((JSON.parse(String(init.body)) as { watching?: boolean }).watching);
+      return Response.json({ room: {} });
+    });
+    await publicRoom(f.request, f.roomRow());
+    await publicRoom(f.request, f.roomRow(), false);
+    assert.deepEqual(watching, [true, false]);
+  } finally {
+    delete syntheticEnv.GUTTA_CORE_PUBLIC_URL;
+    delete syntheticEnv.ADMIN_BRIDGE_KEY;
+    f.close();
+  }
+});
 test('only a Core that nobody reached lets a room play on by itself', async (t) => {
   const f = fixture();
   try {
