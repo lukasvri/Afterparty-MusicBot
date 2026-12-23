@@ -88,7 +88,7 @@
   /** A phone has no light around its video, and a video in the whole window covers the page. */
   const seen = () =>
     canvas.getClientRects().length > 0 &&
-    !document.fullscreenElement?.matches('.audio-stage') &&
+    !document.fullscreenElement?.closest('.audio-stage') &&
     !document.querySelector(
       halo ? '.audio-stage.fullscreen' : '.theater-mode, .audio-stage.fullscreen',
     );

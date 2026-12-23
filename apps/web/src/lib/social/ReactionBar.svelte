@@ -143,14 +143,15 @@
       clip-path: inset(50%);
     }
   }
-  /* In theater mode one button stands beside the way out, and the row opens under them. */
+  /* In theater mode one button stands beside the way out or under it, and the row opens below. */
   :global(.theater-mode) .reaction-bar.reaction-bar {
     display: block;
     position: fixed;
     z-index: 102;
-    top: var(--exit-top);
-    left: calc(var(--exit-left) - var(--exit-size) - 8px);
+    top: calc(var(--exit-top) + var(--under));
+    left: calc(var(--exit-left) - var(--exit-size) - 8px + var(--under));
   }
+  :global(.theater-mode) .reaction-bar:not(.open) > p,
   :global(.theater-mode) .reaction-bar:not(.open) > .buttons.buttons {
     display: none;
   }
@@ -159,7 +160,7 @@
     position: absolute;
     top: calc(100% + 6px);
     /* Under the two buttons, but never past the left edge of a narrow window. */
-    right: min(-1 * var(--exit-size) - 8px, var(--exit-left) - 290px);
+    right: calc(min(-1 * var(--exit-size) - 8px, var(--exit-left) - 290px) + var(--under));
     border-radius: 14px;
     background: #101114d9;
   }

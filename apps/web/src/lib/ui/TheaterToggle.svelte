@@ -20,11 +20,18 @@
       document.getElementById(controls)?.querySelector('.audio-stage, .concert-art');
     const keepFocus = (event: FocusEvent) => {
       const target = event.target as Element;
-      if (target !== button && !surface()?.contains(target) && !target.closest?.('.reaction-bar'))
-        button?.focus({ preventScroll: true });
+      if (target === button || surface()?.contains(target) || target.closest?.('.reaction-bar'))
+        return;
+      // The rest of the page is hidden, so the keyboard goes round between our buttons.
+      const reactions =
+        event.relatedTarget === button &&
+        document.querySelector<HTMLButtonElement>('.reaction-bar > .toggle');
+      (reactions || button)?.focus({ preventScroll: true });
     };
     const escape = (event: KeyboardEvent) => {
+      // Full screen ends first, and the theater after it.
       if (event.key !== 'Escape' || document.fullscreenElement) return;
+      if (document.querySelector('.fullscreen-fallback')) return;
       event.preventDefault();
       browserStorage.set(key, 'off');
     };

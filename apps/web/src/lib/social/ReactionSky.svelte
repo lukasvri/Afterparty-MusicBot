@@ -32,16 +32,14 @@
       return path ? [{ id, emoji, path }] : [];
     }),
   );
-  // The class of the stage follows full screen a moment later, so the browser is asked first.
-  const alone = () => Boolean(document.fullscreenElement?.matches('.audio-stage'));
-  const filled = () =>
-    alone()
-      ? document.fullscreenElement
-      : document.querySelector('.audio-stage.fullscreen-fallback, .theater-mode .audio-stage');
+  /** The stage fills the screen, or the player in it, which has a full-screen button of its own. */
+  const alone = () => Boolean(document.fullscreenElement?.closest('.audio-stage'));
+  const covered = () =>
+    document.querySelector(':is(.fullscreen-fallback, .theater-mode .audio-stage) > .player-mount');
   /** Only the browser's top layer lies above an element that fills the screen. */
   function place() {
-    over = Boolean(filled());
     const layer = alone();
+    over = layer || Boolean(covered());
     if (typeof sky.showPopover !== 'function' || sky.matches(':popover-open') === layer) return;
     if (layer) {
       sky.popover = 'manual';
@@ -56,9 +54,9 @@
       lane = (parseInt(id.slice(4, 8), 16) || 0) % 5;
     const size = parseFloat(getComputedStyle(sky).fontSize) * 1.3;
     if (over) {
-      const { left, right, top, bottom } = filled()!
-        .querySelector('.player-mount')!
-        .getBoundingClientRect();
+      const { left, right, top, bottom } =
+        (!alone() && covered()?.getBoundingClientRect()) ||
+        new DOMRect(0, 0, innerWidth, innerHeight);
       const from = bottom - 2.4 * size;
       return {
         left: left + size / 2 + across * Math.max(0, right - left - 2 * size),

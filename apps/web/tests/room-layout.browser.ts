@@ -937,6 +937,10 @@ for (const [width, height, touch] of [
   [400, 700, false],
   [390, 844, true],
   [320, 568, true],
+  [667, 331, true],
+  [844, 390, true],
+  [1024, 768, true],
+  [1366, 768, true],
 ] as const)
   test(`theater mode has the reactions on the video at ${width}x${height}${touch ? ' by touch' : ''}`, async (t) => {
     const { page, errors } = await openRoom(t, { width, height, host: true, touch });
@@ -951,7 +955,25 @@ for (const [width, height, touch] of [
       (await open.boundingBox())!,
       (await page.getByRole('button', { name: 'Exit theater mode' }).boundingBox())!,
     ];
-    assert(toggle.x + toggle.width <= exit.x && toggle.y === exit.y, 'the two stand side by side');
+    const beside = toggle.x + toggle.width <= exit.x && toggle.y === exit.y;
+    assert(
+      beside || (toggle.y >= exit.y + exit.height && toggle.x === exit.x),
+      'they stand together',
+    );
+    if (touch)
+      assert(
+        toggle.y + toggle.height <= video.y || toggle.x >= video.x + video.width,
+        'a finger still reaches every button of YouTube',
+      );
+    // The keyboard goes round between the two.
+    const focused = () =>
+      page.evaluate(() => {
+        const node = document.activeElement!;
+        return node.getAttribute('aria-label') ?? node.textContent!.trim();
+      });
+    assert.equal(await focused(), 'Exit theater mode');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(), 'Reactions');
     await open.click();
     const names = ['Fire', 'Love', 'Applause', 'Rock on', 'Sparkle', 'Celebrate'];
     for (const name of names) {
@@ -976,27 +998,29 @@ for (const [width, height, touch] of [
     assert.deepEqual(errors, []);
   });
 
-test('a reaction is seen over a video that fills the screen, and in the background again after', async (t) => {
-  const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
-  await videoReady(page);
-  await page.keyboard.press('f');
-  await page.waitForFunction(() => document.fullscreenElement?.matches('.audio-stage'));
-  const sky = page.locator('.reaction-sky');
-  const inFront = () => sky.evaluate((node) => node.matches(':popover-open'));
-  const fire = page.getByRole('button', { name: 'Fire', exact: true, includeHidden: true });
-  await fire.evaluate((node: HTMLElement) => node.click());
-  const sent = page.locator('.reaction-sky span');
-  await sent.waitFor();
-  assert.equal(await inFront(), true);
-  const box = (await sent.boundingBox())!;
-  assert(box.x >= 0 && box.x + box.width <= 1440 && box.y >= 0 && box.y + box.height <= 900);
-  await page.evaluate(() => document.exitFullscreen());
-  // Sooner than the timer that also looks once a second.
-  await page.waitForFunction(
-    () => !document.querySelector('.reaction-sky')!.matches(':popover-open'),
-    undefined,
-    { timeout: 500 },
-  );
-  assert.equal(await sky.evaluate((node) => getComputedStyle(node).zIndex), '-1');
-  assert.deepEqual(errors, []);
-});
+for (const own of [true, false])
+  test(`a reaction is seen over a video in full screen from ${own ? 'our' : "YouTube's"} button, and in the background again after`, async (t) => {
+    const { page, errors } = await openRoom(t, { width: 1440, height: 900, host: true });
+    await videoReady(page);
+    if (own) await page.keyboard.press('f');
+    else await page.locator('.audio-stage iframe').evaluate((node) => node.requestFullscreen());
+    await page.waitForFunction(() => document.fullscreenElement?.closest('.audio-stage'));
+    const sky = page.locator('.reaction-sky');
+    const inFront = () => sky.evaluate((node) => node.matches(':popover-open'));
+    const fire = page.getByRole('button', { name: 'Fire', exact: true, includeHidden: true });
+    await fire.evaluate((node: HTMLElement) => node.click());
+    const sent = page.locator('.reaction-sky span');
+    await sent.waitFor();
+    assert.equal(await inFront(), true);
+    const box = (await sent.boundingBox())!;
+    assert(box.x >= 0 && box.x + box.width <= 1440 && box.y >= 0 && box.y + box.height <= 900);
+    await page.evaluate(() => document.exitFullscreen());
+    // Sooner than the timer that also looks once a second.
+    await page.waitForFunction(
+      () => !document.querySelector('.reaction-sky')!.matches(':popover-open'),
+      undefined,
+      { timeout: 500 },
+    );
+    assert.equal(await sky.evaluate((node) => getComputedStyle(node).zIndex), '-1');
+    assert.deepEqual(errors, []);
+  });

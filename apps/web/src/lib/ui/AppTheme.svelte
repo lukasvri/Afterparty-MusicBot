@@ -323,6 +323,7 @@
       --window-high: 100vh;
       --side: 0px;
       --above: 0px;
+      --under: 0px;
       --video-wide: max(
         min(100vw - var(--side), var(--window-high) * 16 / 9),
         min(100vw, (var(--window-high) - var(--above)) * 16 / 9)
@@ -351,6 +352,12 @@
         --above: calc(var(--exit-size) + 8px + env(safe-area-inset-top));
         --exit-left: calc(100vw - var(--exit-size) - 4px - env(safe-area-inset-right));
         --exit-top: calc(4px + env(safe-area-inset-top));
+        /* Beside the video there is room for one button, so the second goes under the first. */
+        --under: clamp(
+          0px,
+          (100vw - var(--side) - var(--video-left) - var(--video-wide) + 1px) * 1000,
+          var(--exit-size) + 8px
+        );
       }
     }
     /* Our buttons on the video look like YouTube's own. Those leave after a while. Ours stay, but
