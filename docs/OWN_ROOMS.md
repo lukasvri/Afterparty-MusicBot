@@ -66,7 +66,8 @@ choose **Enable audio**. Saved local volume and mute preferences still apply.
 The player's own controls handle playback, volume, quality, captions and fullscreen.
 **Next track** remains a queue action. Browsing Open rooms keeps the
 video playing in a corner, or across the bottom of a phone, at no less than 200
-by 200 pixels, with a button back to the room. The rest of the room cannot be
+by 200 pixels, with a button back to the room. On a narrow screen that is also low, such
+as a phone with its keyboard open, it stands after the list instead of over it. The rest of the room cannot be
 pressed until then, and a local pause is kept. Reconnect replaces a failed live stream and rereads
 room access without replaying playback commands or discarding saved ownership.
 

@@ -546,6 +546,13 @@
     scroll-margin-block: 24px var(--dock-space);
   }
 
+  /* Here the player stands after the list instead of over it. */
+  @media (max-width: 519px) and (max-height: 500px) {
+    .workspace.with-dock {
+      --dock-space: 24px;
+    }
+  }
+
   .list-space {
     min-height: 90vh;
   }

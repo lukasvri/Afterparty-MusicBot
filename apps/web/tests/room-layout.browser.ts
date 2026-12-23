@@ -76,6 +76,48 @@ for (const [width, height] of [
     assert.deepEqual(errors, []);
   });
 
+for (const [width, height, keyboard] of [
+  [360, 740, 360],
+  [320, 480, 0],
+] as const)
+  test(`the rooms that were found are not under the player at ${width}x${height - keyboard}`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height, touch: true });
+    await videoReady(page);
+    await page.locator('.audio-stage iframe').evaluate((frame) => (frame.dataset.kept = 'yes'));
+    const calls = await playerCalls(page);
+    await openRoomTab(page);
+    await page.getByRole('button', { name: 'Open rooms', exact: true }).click();
+    const field = page.getByRole('searchbox', { name: 'Find an open room' });
+    await field.fill('r');
+    // An Android keyboard makes the window itself smaller.
+    if (keyboard) {
+      await assertPlayerShown(page, 'before the keyboard');
+      await page.setViewportSize({ width, height: height - keyboard });
+    }
+    const dock = await page.locator('.now-playing').boundingBox();
+    assert(dock && dock.x >= 0 && dock.x + dock.width <= width, JSON.stringify(dock));
+    await field.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    const covered = (name: RegExp) =>
+      page.getByRole('button', { name }).evaluate((node) => {
+        node.scrollIntoView({ block: 'nearest' });
+        const { left, top, width, height } = node.getBoundingClientRect();
+        return !node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      });
+    assert.equal(await covered(/^Join Rooftop after dark/), false, 'the first room can be pressed');
+    // The video waits after the list, whole, with the way back beneath it.
+    await page.locator('.audio-stage').evaluate((node) => node.scrollIntoView({ block: 'start' }));
+    await assertPlayerShown(page, 'after the list');
+    assert.equal(await covered(/^Back to /), false);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (keyboard) {
+      await page.setViewportSize({ width, height });
+      await assertPlayerShown(page, 'after the keyboard');
+    }
+    assert.equal(await page.locator('.audio-stage iframe').getAttribute('data-kept'), 'yes');
+    assert.deepEqual(await playerCalls(page), calls);
+    assert.deepEqual(errors, []);
+  });
+
 test('a room without music shows only the way back while Open rooms is shown', async (t) => {
   const { page, errors } = await openRoom(t, { width: 390, height: 844, empty: true });
   await page.getByRole('heading', { name: roomName, exact: true }).waitFor();

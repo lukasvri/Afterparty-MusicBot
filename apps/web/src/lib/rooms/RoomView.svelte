@@ -589,11 +589,20 @@
     margin-left: auto;
     padding-block: 9px;
   }
-  @media (max-width: 900px) and (max-height: 500px) {
+  @media (max-width: 900px) and (min-width: 520px) and (max-height: 500px) {
     .docked .now-playing {
       right: max(12px, env(safe-area-inset-right));
       bottom: max(12px, env(safe-area-inset-bottom));
       width: 360px;
+    }
+  }
+  /* An open keyboard leaves no corner that is free, so the player waits after the list. */
+  @media (max-width: 519px) and (max-height: 500px) {
+    .docked .now-playing {
+      position: static;
+      width: 100%;
+      margin-top: 16px;
+      box-shadow: none;
     }
   }
   @media (max-width: 700px) and (min-height: 501px) {
