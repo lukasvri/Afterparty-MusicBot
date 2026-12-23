@@ -78,7 +78,9 @@ Search stays available while the library, playlist preview or room settings are
 open. On wide screens these tools sit beside search. Saved evenings stay on this
 device and can be edited or imported/exported; they are not account-synchronized.
 TV mode fills the whole screen with the video, a guest QR code and the next
-songs, sized for 1080p, QHD and 4K. **Video only** fills the screen with just the
+songs. Everything on it is a share of the screen's height, so it reads the same
+from the sofa at 720p, 1080p, QHD and 4K, and nothing lies on the video.
+Concerts use the same layout. **Video only** fills the screen with just the
 video, and leaving it returns to TV mode. After Escape, or when opening a link
 with `tv=1`, choose **Full screen**: browsers only allow it after a click. A
 browser that refuses full screen still shows the TV layout.

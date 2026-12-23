@@ -17,6 +17,7 @@
   import Ambience from '#lib/ui/Ambience.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import RoomAudio from '#lib/rooms/RoomAudio.svelte';
+  import TvUpNext from '#lib/rooms/TvUpNext.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomSharing from '#lib/rooms/RoomSharing.svelte';
@@ -73,6 +74,7 @@
   let changeServer = $state<HTMLButtonElement>();
   let guilds = $state<Array<{ id: string; name: string; installed: boolean }>>([]);
   const concert = $derived(view.state);
+  const tvLayout = $derived(tv && Boolean(concert?.current));
   const canChange = $derived(chosen && (view.loading || Boolean(concert)));
   const queue = $derived(view.queue?.state.queue ?? concert?.queue ?? []);
   const queueTotal = $derived(queueTime(queue));
@@ -165,15 +167,28 @@
   class={[
     'concert-shell app-page',
     {
-      'tv-mode': tv && Boolean(concert?.current),
-      'theater-mode': theater && !tv && Boolean(concert?.current),
+      'tv-mode': tvLayout,
+      'theater-mode': theater && !tvLayout,
     },
   ]}
 >
   {#if concert?.current}<Ambience image={concert.current.image} />{/if}
-  <AppHeader active="concerts" guildId={view.guildId} hidden={tv && Boolean(concert?.current)} />
+  <AppHeader active="concerts" guildId={view.guildId} hidden={tvLayout} />
   <main class="app-main" id="concert">
+    {#snippet nextTrack()}
+      <button
+        class="button secondary next-track"
+        aria-label="Next track"
+        disabled={controlsDisabled}
+        onclick={() => {
+          void client?.control('skip');
+        }}
+      >
+        <Icon name="next" /><span>Next track</span>
+      </button>
+    {/snippet}
     {#snippet concertPageActions()}
+      {#if tvLayout}{@render nextTrack()}{/if}
       {#if concert?.current && !tv}<TheaterToggle
           bind:active={theater}
           controls="concert-player"
@@ -209,7 +224,7 @@
         ? undefined
         : 'One shared queue. Listen in Discord or enable synchronized video here.'}
       actions={concertPageActions}
-      compact={tv && Boolean(concert?.current)}
+      compact={tvLayout}
     />
     {#if choosing || !canChange}<section
         class="server-picker context-bar"
@@ -254,7 +269,7 @@
 
     {#if view.loading}<p class="empty-stage" role="status">Connecting to the stage…</p>
     {:else}
-      <section class="concert-content" aria-label="Concert state">
+      <section class={['concert-content', { 'tv-grid': tvLayout }]} aria-label="Concert state">
         <div class="current-track" id="concert-player">
           <div class="section-heading">
             <h2>{concert?.guildName ?? 'Discord concert'}</h2>
@@ -298,7 +313,7 @@
                   }}
                 />{/key}
             {:else}
-              <div class="concert-art">
+              <div class="concert-art tv-picture">
                 <img
                   src={concert.current.image}
                   alt=""
@@ -312,20 +327,12 @@
                 ? ''
                 : ' Video and sound start here when it is back.'}
             </p>
-            <div class="concert-playback">
+            <div class={['concert-playback', { 'tv-song': tvLayout }]}>
               <div class="track-meta">
                 <h2>{concert.current.title}</h2>
                 <p>{concert.current.artist}</p>
               </div>
-              <button
-                class="button secondary"
-                disabled={controlsDisabled}
-                onclick={() => {
-                  void client?.control('skip');
-                }}
-              >
-                <Icon name="next" />Next track
-              </button>
+              {#if !tvLayout}{@render nextTrack()}{/if}
               <div class="concert-progress">
                 <SongProgress
                   song={concert.current}
@@ -336,7 +343,7 @@
             {#if !tv && view.audioRoom?.current && view.audioLive}
               <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} />
             {/if}
-            {#if !browserPlayerAvailable || playerFailed}
+            {#if !tvLayout && (!browserPlayerAvailable || playerFailed)}
               <details class="concert-recovery">
                 <summary>Discord playback controls</summary>
                 <p>
@@ -378,7 +385,10 @@
           {/if}
           {#if view.notice}<p class="search-summary" role="status">{view.notice}</p>{/if}
         </div>
-        {#if view.guildId && (invitationExpanded || tv)}<div class="concert-share">
+        {#if view.guildId && (invitationExpanded || tv)}<div
+            class={['concert-share', { 'tv-side': tvLayout }]}
+          >
+            {#if tvLayout}<p class="tv-name">{concert?.guildName ?? 'Discord concert'}</p>{/if}
             {#key view.guildId}<RoomSharing
                 code={concert?.roomCode ?? 'DISCORD1'}
                 guildId={view.guildId}
@@ -386,6 +396,7 @@
                 bind:expanded={invitationExpanded}
                 showToggle={false}
               />{/key}
+            {#if tvLayout}<TvUpNext {queue} />{/if}
             {#if tv && view.audioRoom?.current && view.audioLive}
               <ReactionBar room={view.audioRoom} subscribe={client?.onReaction} tv />
             {/if}
@@ -633,7 +644,7 @@
         </button>
       </div>{/if}
   </main>
-  <AppFooter hidden={tv && Boolean(concert?.current)} />
+  <AppFooter hidden={tvLayout} />
 </div>
 
 <style>
@@ -694,56 +705,21 @@
     font-size: 12px;
     margin-top: 18px;
   }
-  .tv-mode :global(.playback-diagnostics),
-  .tv-mode .permission-note {
-    display: none;
-  }
   .concert-shell.tv-mode {
     max-width: none;
   }
-  .tv-mode main {
-    padding: var(--tv-gap) var(--tv-space);
+  .tv-mode .section-heading,
+  .tv-mode .search-summary {
+    display: none;
   }
-  .tv-mode .concert-content {
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-    gap: var(--tv-space);
+  .tv-mode .concert-playback {
+    display: block;
+    margin: 0;
   }
-  .tv-mode .concert-share {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .tv-mode .current-track:has(.concert-recovery) {
-    --concert-recovery-space: 80px;
-  }
-  .tv-mode .current-track:has(.concert-recovery[open]) {
-    --concert-recovery-space: 200px;
-  }
-  .tv-mode .concert-art,
-  .tv-mode :global(.audio-stage:not(.fullscreen)) {
-    width: min(
-      100%,
-      calc((100dvh - var(--tv-control-space) - 90px - var(--concert-recovery-space, 0px)) * 16 / 9)
-    );
-    margin-inline: auto;
-  }
-  .tv-mode .track-meta {
-    padding-block: 8px;
-  }
-  .tv-mode .track-meta h2 {
-    font-size: var(--tv-track);
-  }
-  @media (max-width: 700px) {
-    .tv-mode .concert-content {
-      grid-template-columns: 1fr;
-    }
-    .tv-mode .concert-share {
-      grid-column: 1;
-      grid-row: auto;
-    }
-    .tv-mode .concert-art,
-    .tv-mode :global(.audio-stage:not(.fullscreen)) {
-      width: 100%;
-    }
+  .tv-mode .clock-phase:not(:global(.sr-only)) {
+    margin: calc(0.8 * var(--u)) 0 0;
+    font-size: var(--tv-small);
+    line-height: 1.2;
   }
 
   .clock-phase {
@@ -941,9 +917,6 @@
     border-radius: 0;
     background: transparent;
   }
-  .tv-mode .concert-content {
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-  }
   @media (max-width: 900px) {
     .concert-content {
       grid-template-columns: minmax(0, 1fr);
@@ -955,11 +928,6 @@
     }
     .current-track {
       position: static;
-    }
-  }
-  @media (max-width: 700px) {
-    .tv-mode .concert-content {
-      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

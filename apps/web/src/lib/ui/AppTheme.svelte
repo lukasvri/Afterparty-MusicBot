@@ -1156,25 +1156,47 @@
       }
     }
 
-    /* Shared fluid TV sizing for listening rooms and public concerts. */
+    /* One picture for a TV, for listening rooms and public concerts. Everything is a share of
+       the screen's height (or the width of a narrow one), so it reads the same from the sofa
+       at every resolution. --u is one hundredth of a 16:9 picture's height. */
     .tv-mode {
-      --tv-space: clamp(24px, 1.25vw, 48px);
-      --tv-gap: clamp(20px, 1.042vw, 40px);
-      --tv-sidebar: clamp(270px, 14.063vw, 540px);
-      --tv-title: clamp(30px, 1.563vw, 60px);
-      --tv-track: clamp(22px, 1.146vw, 44px);
-      --tv-body: clamp(13px, 0.677vw, 26px);
-      --tv-control-space: clamp(310px, 16.146vw, 620px);
+      --u: min(1vh, 0.5625vw);
+      --tv-screen: 100vh;
+      --tv-space: calc(3 * var(--u));
+      --tv-gap: calc(3 * var(--u));
+      --tv-sidebar: calc(37 * var(--u));
+      --tv-track: calc(4.8 * var(--u));
+      --tv-body: calc(2.8 * var(--u));
+      --tv-small: calc(2.25 * var(--u));
+      /* The video takes the width beside the sidebar, or the height the song's name leaves. */
+      --tv-video: min(
+        100vw - 2 * var(--tv-space) - var(--tv-gap) - var(--tv-sidebar),
+        (var(--tv-screen) - 23 * var(--u)) * 16 / 9
+      );
     }
-    .tv-mode main {
-      align-content: start;
+    @supports (height: 1dvh) {
+      .tv-mode {
+        --u: min(1dvh, 0.5625vw);
+        --tv-screen: 100dvh;
+      }
+    }
+    .app-page.tv-mode main.app-main {
       width: 100%;
       max-width: none;
       margin: 0;
+      padding: var(--tv-space);
     }
     .tv-mode .button {
-      font-size: var(--tv-body);
-      padding: clamp(10px, 0.521vw, 20px) clamp(16px, 0.833vw, 32px);
+      min-height: calc(5.6 * var(--u));
+      padding: calc(0.8 * var(--u)) calc(2 * var(--u));
+      border-radius: calc(1.2 * var(--u));
+      font-size: var(--tv-small);
+    }
+    /* Somebody can hold a TV view in their hands too. */
+    @media (min-width: 701px) and (pointer: coarse) {
+      .tv-mode.tv-mode .page-actions.page-actions .button {
+        min-height: max(40px, calc(5.6 * var(--u)));
+      }
     }
     [data-tv-idle] .tv-mode {
       cursor: none;
@@ -1188,58 +1210,235 @@
       /* The tap that wakes the buttons must not press one nobody could see. */
       pointer-events: none;
     }
-    .tv-mode .local-sync,
-    .tv-mode .clock-phase {
-      font-size: var(--tv-body);
-    }
-    .tv-mode .room-sharing .invitation {
-      max-width: none;
-      padding: clamp(18px, 0.938vw, 36px);
-    }
-    .tv-mode .room-sharing img {
-      max-width: clamp(240px, 12.5vw, 480px);
-    }
-    .tv-mode .room-sharing strong {
-      font-size: clamp(24px, 1.25vw, 48px);
-    }
-    .tv-mode .room-sharing p {
-      font-size: var(--tv-body);
-    }
-    .tv-mode .room-sharing input {
-      font-size: clamp(11px, 0.573vw, 22px);
-      padding: clamp(10px, 0.521vw, 20px);
+    @supports not selector(:has(a)) {
+      [data-tv-idle] .tv-mode .page-actions:not(:focus-within) {
+        opacity: 0;
+        pointer-events: none;
+      }
     }
 
-    /* Nobody scrolls on a TV. A player problem is shown over the bottom of the picture,
-       where it covers no controls, and a lost connection at the bottom of the screen. */
+    /* Nobody scrolls on a TV, and nothing lies on the video. */
     @media (min-width: 701px) {
-      .tv-mode .player-area .audio-message,
-      .tv-mode .error-message {
+      .tv-mode .tv-grid.tv-grid {
+        display: grid;
+        /* On a screen wider than 16:9 the column beside the video grows. */
+        grid-template-columns: var(--tv-video) minmax(var(--tv-sidebar), 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        gap: 0 var(--tv-gap);
+        align-items: stretch;
+        height: calc(var(--tv-screen) - 2 * var(--tv-space));
+      }
+      .tv-mode .tv-grid .tv-picture.tv-picture,
+      .tv-mode.tv-mode .tv-grid .audio-stage:not(.fullscreen) {
+        width: var(--tv-video);
         margin: 0;
+        border: 0;
+        border-radius: calc(1 * var(--u));
+      }
+      .tv-mode .tv-grid > :is(.listening-grid, .current-track) {
+        position: relative;
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+      }
+      .tv-mode .tv-side.tv-side.tv-side {
+        grid-column: 2;
+        grid-row: 1;
+        margin: 0;
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: calc(2.2 * var(--u));
+      }
+      .tv-mode .tv-side > .tv-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+        font-size: calc(2.9 * var(--u));
+        font-weight: 650;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+      .tv-mode .page-toolbar.page-toolbar {
+        position: absolute;
+        width: 0;
+        margin: 0;
+      }
+      .tv-mode .page-heading.page-heading {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      /* The buttons share the line of the song's name, which gets it back when they leave. */
+      .tv-mode .page-actions,
+      .tv-mode .page-actions .room-actions {
+        flex-wrap: nowrap;
+        gap: calc(1.2 * var(--u));
+      }
+      .tv-mode .page-actions.page-actions {
+        position: fixed;
+        z-index: 4;
+        top: calc(var(--tv-space) + var(--tv-video) * 9 / 16 + 2.4 * var(--u));
+        right: calc(100vw - var(--tv-space) - var(--tv-video));
+        width: auto;
+        max-width: none;
+        font-size: var(--tv-small);
+      }
+      .tv-mode .tv-song.tv-song {
+        width: var(--tv-video);
+        padding-top: calc(2 * var(--u));
+      }
+      .tv-mode .tv-song.tv-song .track-meta {
+        margin: 0;
+        padding: 0;
+      }
+      :root:not([data-tv-idle]) .tv-mode .tv-song.tv-song .track-meta {
+        padding-right: calc(80 * var(--u));
+      }
+      .tv-mode .tv-song.tv-song .track-meta :is(h2, p) {
+        margin: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .tv-mode .tv-song.tv-song .track-meta h2 {
+        font-size: var(--tv-track);
+        line-height: 1.2;
+        letter-spacing: -0.035em;
+      }
+      .tv-mode .tv-song.tv-song .track-meta p {
         font-size: var(--tv-body);
+        line-height: 1.35;
+      }
+      .tv-mode .tv-song .song-progress {
+        margin-top: calc(1.2 * var(--u));
+      }
+      .tv-mode .page-actions.page-actions .button {
+        flex: none;
+        min-height: calc(5.6 * var(--u));
+        border-radius: calc(1.2 * var(--u));
+        font-size: var(--tv-small);
+        white-space: nowrap;
+      }
+      .tv-mode .page-actions .next-track {
+        width: calc(5.6 * var(--u));
+        padding: 0;
+      }
+      .tv-mode .page-actions .next-track span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      /* In its own line at the foot, so the song never moves for it. */
+      .tv-mode.tv-mode.tv-mode .player-status {
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        font-size: var(--tv-small);
+        line-height: 1.2;
+      }
+      /* Something is wrong: said beside the video or below it, never on it. */
+      .tv-mode.tv-mode .player-area .audio-message,
+      .tv-mode.tv-mode .error-message {
+        position: fixed;
+        bottom: var(--tv-space);
+        margin: 0;
+        padding: calc(2 * var(--u));
+        border-radius: calc(1.4 * var(--u));
+        font-size: var(--tv-small);
+        line-height: 1.5;
         box-shadow: 0 12px 40px #000c;
       }
-      .tv-mode .player-area .audio-message {
-        position: absolute;
-        z-index: 2;
-        inset: auto 16px 16px;
+      .tv-mode.tv-mode .player-area .audio-message {
+        z-index: 5;
+        right: var(--tv-space);
+        width: var(--tv-sidebar);
       }
-      .tv-mode .error-message {
-        position: fixed;
-        z-index: 40;
+      .tv-mode.tv-mode .error-message {
+        z-index: 6;
+        /* Low enough to cover only the progress line. */
+        padding: calc(1.2 * var(--u)) calc(2 * var(--u));
         left: var(--tv-space);
-        right: calc(var(--tv-space) + var(--tv-sidebar) + var(--tv-gap));
-        bottom: var(--tv-space);
+        width: var(--tv-video);
+      }
+    }
+    /* A phone in TV mode stacks the same parts, in sizes for the hand. */
+    @media (max-width: 700px) {
+      .tv-mode {
+        --u: 6.5px;
+      }
+      .tv-mode .tv-grid.tv-grid {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .tv-mode .page-toolbar.page-toolbar {
+        margin-bottom: 16px;
+      }
+      .tv-mode .song-progress {
+        margin-top: 12px;
+      }
+      .tv-mode .concert-playback {
+        margin-top: 16px;
+      }
+      .tv-mode .tv-side.tv-side {
+        order: 1;
+        margin-top: 24px;
+        display: grid;
+        gap: 24px;
+      }
+      .tv-mode .tv-side > .tv-name {
+        display: none;
       }
     }
 
-    .tv-mode .icon-button {
-      width: clamp(44px, 2.292vw, 88px);
-      height: clamp(44px, 2.292vw, 88px);
+    .tv-mode.tv-mode.tv-mode.tv-mode .player-status.well,
+    .tv-mode .local-sync,
+    .tv-mode .control-scope,
+    .tv-mode .permission-note {
+      display: none;
     }
-    .tv-mode .transport svg {
-      width: clamp(24px, 1.25vw, 48px);
-      height: clamp(24px, 1.25vw, 48px);
+    .tv-mode .audio-prompt.audio-prompt p {
+      font-size: var(--tv-small);
+    }
+    .tv-mode .room-sharing.room-sharing.room-sharing {
+      margin: 0;
+    }
+    .tv-mode .invitation.invitation {
+      max-width: none;
+      display: grid;
+      justify-items: center;
+      gap: calc(0.9 * var(--u));
+      padding: calc(1.6 * var(--u));
+      border-radius: calc(1.6 * var(--u));
+    }
+    .tv-mode .invitation.invitation img {
+      width: calc(22 * var(--u));
+      max-width: 100%;
+      margin: 0;
+      border-radius: calc(0.8 * var(--u));
+    }
+    .tv-mode .invitation.invitation strong {
+      font-size: calc(3.6 * var(--u));
+      line-height: 1.1;
+      letter-spacing: 0.1em;
+      /* The space after the last letter would push the code off its centre. */
+      margin-right: -0.1em;
+    }
+    .tv-mode .invitation.invitation p {
+      font-size: var(--tv-small);
+      line-height: 1.3;
     }
   }
 </style>

@@ -170,9 +170,10 @@ for (const [width, height] of [
       await page.getByRole('button', { name: 'TV mode', exact: true }).click();
       await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
       await page.getByAltText('QR code to join this listening room').waitFor();
+      // A link nobody can type from the sofa is not on a TV. The code is.
       assert.equal(
-        await page.getByRole('textbox', { name: 'Public room invitation link' }).inputValue(),
-        `${origin}/discord?guildId=${guildId}`,
+        await page.getByRole('textbox', { name: 'Public room invitation link' }).count(),
+        0,
       );
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.screenshot({

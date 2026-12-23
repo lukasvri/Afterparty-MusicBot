@@ -47,6 +47,7 @@ async function open(t: TestContext, width: number, path = `/?room=${code}`) {
     name: 'Friday, after hours',
     current: state.current,
     queue: [song(2, 'Second', 302), song(3, long, 5400), song(4, 'No cover', 214, { image: '' })],
+    playbackKey: 'synthetic-instance',
     playing: state.playing,
     // A real server's clock moves on between reads.
     position: state.position + (Date.now() - openedAt) / 1000,
@@ -440,6 +441,14 @@ for (const [width, height] of [
     await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
+    const video = (await page.locator('.audio-stage').boundingBox())!;
+    for (const problem of ['.audio-message', '.error-message']) {
+      const box = (await page.locator(problem).boundingBox())!;
+      assert(
+        box.x >= video.x + video.width || box.y >= video.y + video.height,
+        `${problem} stands beside the player, not on it`,
+      );
+    }
     await enable.click({ trial: true });
     assert.deepEqual(errors, []);
   });

@@ -7,6 +7,7 @@
   import Icon from '#lib/ui/Icon.svelte';
   import LazyScenery from '#lib/ui/LazyScenery.svelte';
   import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
+  import TvUpNext from './TvUpNext.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
   import RoomAudio from './RoomAudio.svelte';
@@ -125,12 +126,25 @@
   });
 </script>
 
+{#snippet nextTrack()}
+  <button
+    class="button secondary next-track"
+    aria-label="Next track"
+    disabled={!room.isHost || view.busy || view.connection !== 'connected'}
+    onclick={() => {
+      void client?.control('next');
+    }}
+  >
+    <Icon name="next" /><span>Next track</span>
+  </button>
+{/snippet}
 {#snippet roomPageActions()}
   <div class="room-actions">
     {#if room.current && !tv && !docked}<TheaterToggle
         bind:active={theater}
         controls="room-player"
       />{/if}
+    {#if tvLayout && room.current && room.isHost}{@render nextTrack()}{/if}
     <TvModeActions
       active={tv}
       onToggle={onToggleTV}
@@ -158,6 +172,7 @@
     {
       docked,
       tv: tvLayout,
+      'tv-grid': tvLayout,
       regular: !docked && !tv && !(theater && room.current),
       silent: !room.current,
       starting: !room.current && tab === 'queue',
@@ -173,7 +188,8 @@
   <div class="room-heading" id="room-details" tabindex="-1">
     <PageToolbar title={room.name} actions={roomPageActions} compact={tv} />
   </div>
-  <div class="room-share">
+  <div class={['room-share', { 'tv-side': tvLayout }]}>
+    {#if tvLayout}<p class="tv-name">{room.name}</p>{/if}
     <RoomSharing
       code={room.code}
       {tv}
@@ -181,21 +197,7 @@
       showToggle={false}
       id="room-invitation"
     />
-    {#if tvLayout && room.queue.length}
-      <section class="tv-next" aria-labelledby="tv-next-title">
-        <h2 id="tv-next-title">Up next</h2>
-        <ol>
-          {#each room.queue.slice(0, 5) as video, index (`${video.entryId ?? video.id}:${index}`)}
-            <li>
-              <TrackThumbnail image={video.image} />
-              <div>
-                <strong>{video.title}</strong><span>{video.artist}</span>
-              </div>
-            </li>
-          {/each}
-        </ol>
-      </section>
-    {/if}
+    {#if tvLayout}<TvUpNext queue={room.queue} />{/if}
     {#if tvLayout}<ReactionBar {room} subscribe={client?.onReaction} tv />{/if}
   </div>
   {#snippet roomControls()}
@@ -223,7 +225,7 @@
       </div>
       {#if room.current}
         {#snippet transportFooter()}
-          {#if room.current}<div class="playback-footer">
+          {#if room.current}<div class={['playback-footer', { 'tv-song': tvLayout }]}>
               <div class="track-meta">
                 <h2>{room.current.title}</h2>
                 <p>{room.current.artist}</p>
@@ -231,18 +233,7 @@
               <div class="playback-progress">
                 <SongProgress song={room.current} position={target.position} />
               </div>
-              <div class="transport">
-                <button
-                  class="button secondary next-track"
-                  aria-label="Next track"
-                  disabled={!room.isHost || view.busy || view.connection !== 'connected'}
-                  onclick={() => {
-                    void client?.control('next');
-                  }}
-                >
-                  <Icon name="next" /><span>Next track</span>
-                </button>
-              </div>
+              {#if !tvLayout}<div class="transport">{@render nextTrack()}</div>{/if}
             </div>
             {#if !room.isHost}<p class="permission-note host-note">
                 The host controls playback. Everyone can add to the queue.
@@ -588,30 +579,33 @@
     z-index: 1000;
   }
   /* A TV shows the music. The settings are one press away, outside TV mode. */
-  :global(.tv-mode) {
-    --tv-control-space: clamp(262px, 13.65vw, 524px);
-  }
-  :global(.tv-mode) :global(.player-status) {
-    background: transparent;
-    padding-inline: 0;
-  }
-  :global(.tv-mode) :global(.local-sync),
-  :global(.tv-mode) :global(.control-scope),
-  :global(.tv-mode) .room-side,
-  :global(.tv-mode) .player-extras,
-  :global(.tv-mode) .room-settings-empty {
+  .tv .room-side,
+  .tv .player-extras,
+  .tv .player-bar,
+  .tv .host-note,
+  .tv .room-settings-empty {
     display: none;
   }
-  :global(.tv-mode) .now-playing {
+  .tv .now-playing {
     position: static;
     overflow: visible;
     border: 0;
     background: transparent;
   }
-  :global(.tv-mode) .playback-footer {
-    padding: 8px 0;
-    /* The progress line must fit in the height the video leaves. */
-    row-gap: 4px;
+  @media (min-width: 701px) {
+    .tv .room-heading {
+      position: absolute;
+      margin: 0;
+    }
+  }
+  .tv .playback-footer {
+    display: block;
+    padding-inline: 0;
+    padding-bottom: 0;
+  }
+  .tv .listening-grid {
+    display: block;
+    min-width: 0;
   }
   .elsewhere {
     display: none;
@@ -847,121 +841,6 @@
     .regular .playback-footer {
       top: calc(var(--view-top, 0px) + var(--stage-height));
       border: 0;
-    }
-  }
-  :global(.tv-mode) .room-heading {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-  :global(.tv-mode) .room-share {
-    grid-column: 2;
-    grid-row: 2;
-    display: flex;
-    flex-direction: column;
-    gap: var(--tv-gap);
-  }
-  /* Takes only the space the video leaves. Songs that do not fit wrap into a
-     hidden second column, so a row is never cut in half. */
-  .tv-next {
-    flex: 1;
-    min-height: 0;
-    contain: size;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-  .tv-next h2 {
-    margin: 0;
-    font-size: var(--tv-body);
-    color: var(--muted);
-  }
-  .tv-next ol {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    display: flex;
-    flex-flow: column wrap;
-    gap: 14px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .tv-next li {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: var(--tv-body);
-  }
-  .tv-next li > div {
-    min-width: 0;
-  }
-  .tv-next strong,
-  .tv-next li > div > span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    line-height: 1.45;
-  }
-  .tv-next li > div > span {
-    color: var(--muted);
-  }
-  :global(.tv-mode) .listening-grid {
-    grid-column: 1;
-    grid-row: 2;
-    display: block;
-  }
-  :global(.tv-mode) :global(.playback-diagnostics) {
-    display: none;
-  }
-  :global(.tv-mode) .section-heading,
-  :global(.tv-mode) .host-note {
-    display: none;
-  }
-  :global(.tv-mode) .track-meta p {
-    margin: 0;
-    font-size: var(--tv-body);
-    line-height: 1.45;
-  }
-  :global(.tv-mode) .track-meta {
-    margin: 0;
-    padding: 0;
-  }
-  :global(.tv-mode) .track-meta h2 {
-    font-size: var(--tv-track);
-    margin: 0;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  :global(.tv-mode) :global(.audio-stage:not(.fullscreen)) {
-    width: min(100%, calc((100dvh - var(--tv-control-space)) * 16 / 9));
-    margin-inline: auto;
-  }
-  .tv {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--tv-sidebar);
-    gap: var(--tv-gap);
-  }
-  @media (max-width: 700px) {
-    .tv {
-      display: block;
-    }
-    :global(.tv-mode) .room-share {
-      margin-block: 16px;
-    }
-    .tv-next {
-      display: none;
-    }
-    :global(.tv-mode) .listening-grid {
-      margin-bottom: 20px;
-    }
-    :global(.tv-mode) :global(.audio-stage:not(.fullscreen)) {
-      width: 100%;
     }
   }
 </style>

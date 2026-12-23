@@ -1335,7 +1335,7 @@
     gap: 9px;
     margin-top: 14px;
     color: var(--muted);
-    font-size: var(--tv-body, 13px);
+    font-size: 13px;
   }
   .control-scope {
     margin-left: auto;

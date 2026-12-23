@@ -64,7 +64,8 @@
     void import('qrcode')
       .then(({ default: qrcode }) =>
         qrcode.toDataURL(link, {
-          width: 240,
+          // Drawn large enough to stay sharp on a 4K TV.
+          width: 720,
           margin: 2,
           errorCorrectionLevel: 'M',
         }),
@@ -88,21 +89,23 @@
     </button>{/if}
   {#if expanded || tv}
     <div class="invitation">
-      <p class="eyebrow">JOIN THE ROOM</p>
+      {#if !tv}<p class="eyebrow">JOIN THE ROOM</p>{/if}
       {#if qr}<img src={qr} alt="QR code to join this listening room" width="240" height="240" />
       {:else}<p role="status">
           {failed ? 'Use the room link below.' : 'Preparing QR invitation…'}
         </p>{/if}
-      <strong>{code}</strong>
-      <p>Scan with your phone to join, search and add your songs.</p>
-      <input
-        bind:this={linkInput}
-        aria-label="Public room invitation link"
-        readonly
-        value={link}
-        onclick={(event) => event.currentTarget.select()}
-      />
-      {#if !tv}
+      <!-- A concert is found by its link, so it has no code to type. -->
+      {#if !guildId}<strong>{code}</strong>{/if}
+      <p>
+        {tv ? 'Scan to add your songs' : 'Scan with your phone to join, search and add your songs.'}
+      </p>
+      {#if !tv}<input
+          bind:this={linkInput}
+          aria-label="Public room invitation link"
+          readonly
+          value={link}
+          onclick={(event) => event.currentTarget.select()}
+        />
         <button
           class="button secondary copy-link"
           disabled={!link || copying}

@@ -566,15 +566,4 @@
       display: none;
     }
   }
-  .tv-mode {
-    grid-template-columns: 1fr;
-  }
-  .tv-mode main {
-    padding: var(--tv-space);
-  }
-  @media (max-width: 700px) {
-    .tv-mode main {
-      padding: 16px;
-    }
-  }
 </style>

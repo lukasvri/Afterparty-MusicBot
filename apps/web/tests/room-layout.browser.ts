@@ -284,3 +284,107 @@ for (const [width, height, safari] of [
     assert.equal((await playerBox(page))?.covered, 0);
     assert.deepEqual(errors, []);
   });
+
+for (const [width, height] of [
+  [3840, 2160],
+  [2560, 1440],
+  [1920, 1080],
+  [1536, 864],
+  [1280, 720],
+  [960, 540],
+] as const)
+  for (const view of ['guest', 'host', 'concert'] as const)
+    test(`the TV is readable from the sofa at ${width}x${height} for a ${view}`, async (t) => {
+      const concert = view === 'concert';
+      const { page, errors, external } = await openRoom(t, {
+        width,
+        height,
+        host: view === 'host',
+        path: concert ? `/discord?guildId=${guildId}` : `/?room=${code}&tv=1`,
+      });
+      if (concert) {
+        await page.getByRole('button', { name: 'Enable room audio' }).click();
+        await page.getByRole('button', { name: 'TV mode', exact: true }).click();
+      }
+      await page.getByRole('region', { name: 'Up next' }).waitFor();
+      await page.getByAltText('QR code to join this listening room').waitFor();
+      await page.locator('.audio-stage iframe').waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const seen = await page.evaluate(() => {
+        const rect = (selector: string) => {
+          const { x, y, width, height, right, bottom } = document
+            .querySelector(selector)!
+            .getBoundingClientRect();
+          return { x, y, width, height, right, bottom };
+        };
+        const area = document.querySelector('.tv-next ol')!.getBoundingClientRect();
+        const rows = [...document.querySelectorAll('.tv-next li')].map((row) => {
+          const box = row.getBoundingClientRect();
+          return { shown: box.left < area.right, whole: box.bottom <= area.bottom + 1 };
+        });
+        // Every piece of text somebody can see, with its size.
+        const texts: { text: string; size: number }[] = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const owner = node.parentElement!;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const box = range.getBoundingClientRect();
+          if (!node.textContent!.trim() || box.width < 2 || box.height < 2) continue;
+          if (owner.closest('.sr-only, .skip-link, script, style')) continue;
+          if (owner.closest('.tv-next') && box.left >= area.right) continue;
+          if (!owner.checkVisibility({ visibilityProperty: true })) continue;
+          const outer = owner.getBoundingClientRect();
+          if (outer.width < 2 || outer.right < 0 || outer.top >= innerHeight) continue;
+          texts.push({
+            text: node.textContent!.trim(),
+            size: parseFloat(getComputedStyle(owner).fontSize),
+          });
+        }
+        const stage = document.querySelector('.audio-stage')!;
+        const video = stage.getBoundingClientRect();
+        const covered: string[] = [];
+        for (let column = 0; column <= 10; column++)
+          for (let row = 0; row <= 10; row++) {
+            const top = document.elementFromPoint(
+              // Clear of the rounded corners.
+              video.left + video.width * (0.02 + 0.096 * column),
+              video.top + video.height * (0.02 + 0.096 * row),
+            );
+            if (!top || !stage.contains(top)) covered.push(top?.className ?? 'nothing');
+          }
+        return {
+          rows,
+          texts,
+          covered,
+          video: rect('.audio-stage'),
+          qr: rect('.invitation img'),
+          progress: rect('.song-progress'),
+          actions: rect('.page-actions'),
+          scrollWidth: document.documentElement.scrollWidth,
+          scrollHeight: document.documentElement.scrollHeight,
+        };
+      });
+      assert(seen.scrollWidth <= width && seen.scrollHeight <= height, 'nobody scrolls on a TV');
+      const shown = seen.rows.filter((row) => row.shown);
+      assert(shown.length >= 3, `three next songs, not ${shown.length}`);
+      assert(
+        shown.every((row) => row.whole),
+        'no song is cut in half',
+      );
+      const small = seen.texts.filter(({ size }) => size < height * 0.022);
+      assert.deepEqual(small, [], 'text is at least 2.2% of the height');
+      assert(seen.video.width >= width * 0.7, `the video is ${seen.video.width} wide`);
+      assert(seen.video.width >= 200 && seen.video.height >= 200);
+      assert.deepEqual(seen.covered, [], 'nothing lies over the player');
+      assert(seen.qr.height >= height * 0.2, 'the code can be scanned from the sofa');
+      assert(seen.progress.bottom <= height);
+      assert(
+        seen.actions.y >= seen.video.bottom && seen.actions.right <= seen.qr.x,
+        'the buttons stand below the video',
+      );
+      assert.equal(await page.getByText('DISCORD1').count(), 0);
+      assert.equal(await page.getByText('Following the shared clock').isVisible(), false);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+    });
