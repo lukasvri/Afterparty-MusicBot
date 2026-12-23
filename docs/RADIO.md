@@ -224,10 +224,15 @@ a later retry. This does not cache permissions or broaden music relationships.
 
 A whole set (20 minutes to 6 hours, not a live stream) is followed by another
 set, never by a single song. Core reads the performer from the set title or
-channel, asks the open catalogs (then Deezer) for related artists, and searches YouTube for
-`<artist> live set`. Performers already heard come last. A candidate must be a
-full set by that performer, embeddable, not a reaction or trailer, and pass the
-same AI-content check as songs. The pick carries the server's relation token;
+channel, or from our own festival library when the set is in it, and asks the open catalogs
+(then Deezer) for related artists. Performers already heard come last. The library answers first:
+the newest unplayed set by each of these artists, then other performers from the same festival and
+year. Without related artists that means the performer's own other sets, but not two of them in a
+row. Core looks up at most four library sets for each pick and spends no search on them. Only when
+none of them can be used does it search YouTube for `<artist> live set`, for at most three artists.
+A candidate must be a full set by that performer, not played recently, embeddable, not a reaction
+or trailer, and pass the same AI-content check as songs. Discord and rooms run by Core share this;
+the website's own fallback has no concert radio. The pick carries the server's relation token;
 rooms and the engine accept a set only with it.
 
 Live tests found three catalog problems that are fixed: an upload credits every

@@ -1,4 +1,5 @@
 import { selectConcertRadio } from './concert-radio.ts';
+import { festivalLibrary } from './festival-sets.ts';
 import type { YouTubeResponses, ExtractedMedia } from './external-types.ts';
 import {
   metadataGenres,
@@ -1427,6 +1428,11 @@ export class Providers {
           recent,
           excluded,
           search: (query) => this.search(query, 10, false),
+          library: {
+            ...festivalLibrary,
+            load: (ids) =>
+              this.video(ids, true, AbortSignal.timeout(RADIO_MIX_DETAILS_DEADLINE_MS), true),
+          },
           relatedPerformers: (names) => this.recommendations.relatedPerformers(names),
           verifyContent: this.verifyRadioContent,
           barren: this.barrenPerformers,
