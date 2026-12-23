@@ -199,6 +199,8 @@
     playing,
     clock = () => ({ position, playing, startsIn: 0 }),
     autoStart = false,
+    remote = false,
+    onStart,
     canControl = false,
     canSeek = canControl,
     controlBusy = false,
@@ -214,6 +216,10 @@
     /** The shared clock at this very moment. The two values above are from the last update. */
     clock?: () => { position: number; playing: boolean; startsIn: number };
     autoStart?: boolean;
+    /** The video plays on another screen, and this device only controls the room. */
+    remote?: boolean;
+    /** Just before this device starts a player of its own. */
+    onStart?: () => void;
     canControl?: boolean;
     canSeek?: boolean;
     controlBusy?: boolean;
@@ -903,6 +909,7 @@
       return;
     }
     if (loading) return;
+    if (!enabled) onStart?.();
     loading = true;
     const current = ++generation;
     startupTimer = setTimeout(() => {
@@ -1154,9 +1161,17 @@
           <div class="record" aria-hidden="true"><span>ap<span class="red">.</span></span></div>
         {/if}
         <button class="button primary" onclick={activate} disabled={loading}>
-          <Icon name="headphones" />{loading ? 'Connecting audio…' : 'Enable room audio'}
+          <Icon name="headphones" />{loading
+            ? 'Connecting audio…'
+            : remote
+              ? 'Watch here too'
+              : 'Enable room audio'}
         </button>
-        <p>Listen together. Audio starts when you choose.</p>
+        <p>
+          {remote
+            ? 'This is a remote. The video plays on the other screen.'
+            : 'Listen together. Audio starts when you choose.'}
+        </p>
       </div>
     {/if}
   </div>

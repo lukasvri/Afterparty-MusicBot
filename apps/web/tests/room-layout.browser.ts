@@ -468,3 +468,79 @@ for (const [width, height, view] of [
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
   });
+
+for (const [width, height, host] of [
+  [390, 844, false],
+  [390, 844, true],
+  [320, 568, true],
+  [844, 390, false],
+  [1440, 900, true],
+] as const)
+  test(`the code on a TV opens a remote without a video at ${width}x${height} for a ${host ? 'host' : 'guest'}`, async (t) => {
+    const { page, errors, external, writes } = await openRoom(t, {
+      width,
+      height,
+      host,
+      live: true,
+      touch: width < 900,
+      path: `/?room=${code}&remote=1`,
+    });
+    const stream = (lead = '') => `stream?room=${code}${lead}`;
+    await page.waitForFunction(() =>
+      (window as unknown as { __player: string[] }).__player.some((call) => /^stream/.test(call)),
+    );
+    // The queue comes first, and the row about the video is small.
+    await page.getByRole('heading', { name: 'Up next' }).waitFor();
+    const watch = page.getByRole('button', { name: 'Watch here too', exact: true });
+    const row = (await watch.boundingBox())!;
+    assert(row.y >= 0 && row.y + row.height <= height && row.height >= 44, 'the button is in view');
+    if (width < 900) {
+      const first = (await page.locator('.queue-list li').first().boundingBox())!;
+      assert(first.y + first.height <= height - 60, 'the next song is on the first screen');
+    }
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.getByRole('button', { name: /^Search/ }).click();
+    await page.locator('#search').fill('late hours');
+    await page.locator('#search').press('Enter');
+    await page
+      .getByRole('button', { name: /^Add .* to queue$/ })
+      .first()
+      .click();
+    for (let tries = 0; !writes.length && tries < 50; tries++) await page.waitForTimeout(50);
+    assert.equal(writes[0].action, 'add');
+    assert.equal(await page.locator('iframe').count(), 0);
+    assert.deepEqual(await playerCalls(page), [stream('&lead=0')], 'nothing of the player starts');
+    assert.deepEqual(external, [], 'nothing is asked of YouTube');
+    const pause = page.getByRole('button', { name: 'Pause for everyone', exact: true });
+    assert.equal(await pause.count(), host ? 1 : 0);
+    if (host) {
+      await pause.click();
+      await page.getByRole('button', { name: 'Play for everyone', exact: true }).click();
+      await pause.waitFor();
+      assert.deepEqual(
+        writes.slice(1).map(({ action }) => action),
+        ['pause', 'play'],
+      );
+    }
+    await watch.click();
+    await assertPlayerShown(page, 'after the press');
+    await videoReady(page);
+    const calls = await playerCalls(page);
+    assert.deepEqual(calls.slice(0, 3), [stream('&lead=0'), stream(), 'construct']);
+    assert.equal(calls.filter((call) => call === 'construct').length, 1);
+    assert.equal(new URL(page.url()).search, `?room=${code}`, 'a reload plays as usual');
+    assert.equal(await watch.count(), 0);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  });
+
+test('the TV shows the code of the remote, and Invite friends the ordinary one', async (t) => {
+  const { page } = await openRoom(t, { width: 1280, height: 720, path: `/?room=${code}&tv=1` });
+  await page.getByAltText('QR code to join this listening room').waitFor();
+  const scanned = () => page.locator('.qr').getAttribute('data-link');
+  assert.equal(await scanned(), `${origin}/?room=${code}&remote=1`);
+  await page.getByRole('button', { name: 'Exit TV mode' }).click();
+  await page.getByRole('button', { name: /^Invite/ }).click();
+  await page.getByAltText('QR code to join this listening room').waitFor();
+  assert.equal(await scanned(), `${origin}/?room=${code}`);
+});

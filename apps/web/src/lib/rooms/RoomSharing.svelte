@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import Icon from '#lib/ui/Icon.svelte';
-  import { publicRoomLink } from './room-links.ts';
+  import { publicRoomLink, remoteRoomLink } from './room-links.ts';
   import { concertLink } from '../../../../../services/core/src/concert-links.ts';
   let {
     code,
@@ -29,7 +29,12 @@
     failed = $state(false);
   let generation = 0;
   const link = $derived(
-    origin ? (guildId ? concertLink(origin, guildId) : publicRoomLink(origin, code ?? '')) : '',
+    !origin
+      ? ''
+      : guildId
+        ? concertLink(origin, guildId)
+        : // People in front of a TV already see and hear the video.
+          (tv ? remoteRoomLink : publicRoomLink)(origin, code ?? ''),
   );
   async function copy() {
     if (!link || copying) return;
@@ -112,7 +117,7 @@
 
 {#snippet scan()}
   <!-- Takes its place at once, so nothing moves when the code is ready. -->
-  <div class="qr">
+  <div class="qr" data-link={link}>
     {#if qr}<img src={qr} alt="QR code to join this listening room" width="720" height="720" />
     {:else}<p role="status">
         {failed ? 'The QR code could not be drawn.' : 'Preparing QR invitation…'}

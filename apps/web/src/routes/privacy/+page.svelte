@@ -79,10 +79,10 @@
     of the songs you choose are sent to us to find them. Embedded YouTube players and thumbnails
     make requests from your browser, including the festival pictures on the front page. Music rooms
     load the YouTube player automatically when a video is available, including when you join using a
-    room link or add the first song. Guess the Year on the Games page loads it when a round starts,
-    unless you chose to listen on another screen. Your browser may require a further tap to allow
-    sound. Display fonts are served by the website. Media providers may process connection data
-    under their own policies.
+    room link or add the first song. The code on a TV opens the room without the player. Guess the
+    Year on the Games page loads it when a round starts, unless you chose to listen on another
+    screen. Your browser may require a further tap to allow sound. Display fonts are served by the
+    website. Media providers may process connection data under their own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data

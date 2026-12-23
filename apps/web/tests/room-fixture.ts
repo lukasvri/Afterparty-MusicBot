@@ -51,6 +51,8 @@ export async function openRoom(
     empty?: boolean;
     /** The live stream never answers, so a concert has no player of its own. */
     broken?: boolean;
+    /** The room has a live stream. Opening it is noted between the player's calls. */
+    live?: boolean;
     /** Runs in the page before anything else. */
     before?: (page: Page) => Promise<void>;
   },
@@ -74,7 +76,7 @@ export async function openRoom(
     writes: Record<string, unknown>[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ code, host, broken, concert }) => {
+    ({ code, host, broken, live, concert }) => {
       if (window !== window.top) return;
       if (host) localStorage.setItem(`afterparty-host:${code}`, 'b'.repeat(64));
       const calls: string[] = [];
@@ -93,6 +95,7 @@ export async function openRoom(
         constructor(path: string) {
           const emit = (value: unknown) => this.onmessage?.({ data: JSON.stringify(value) });
           streams.push({ path, emit });
+          if (live) calls.push(`stream${new URL(path, location.origin).search}`);
           const tick = () =>
             emit({
               type: 'state',
@@ -105,6 +108,10 @@ export async function openRoom(
             });
           setTimeout(() => {
             if (this.readyState === 2) return;
+            if (live) {
+              this.readyState = 1;
+              return this.onopen?.();
+            }
             if (broken || !path.includes('guildId=')) {
               this.readyState = 2;
               this.onerror?.();
@@ -197,6 +204,7 @@ export async function openRoom(
       code,
       host,
       broken: Boolean(options.broken),
+      live: Boolean(options.live),
       concert: {
         engine: 'gutta-krutt-core',
         epoch: 'synthetic-epoch',
@@ -240,6 +248,11 @@ export async function openRoom(
     isOwner: host,
     isPublic: false,
     playbackKey: 'synthetic-instance',
+    ...(options.live && {
+      syncSource: 'live' as const,
+      syncEpoch: 'synthetic-room',
+      syncValidForMs: 5000,
+    }),
     voteOrder: true,
     voteCounts: { [songs[2].id]: 2 },
     history: [],

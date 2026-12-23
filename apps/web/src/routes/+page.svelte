@@ -43,6 +43,8 @@
   let importing = $state(false);
   let theater = $state(false);
   let tv = $state(opened.get('tv') === '1');
+  // The code on a TV leads here. The choice is only in the address, never stored.
+  let remote = $state(opened.get('remote') === '1' && opened.get('tv') !== '1');
   let welcomeScene = $state(false);
   const room = $derived(view.room);
   // Decided from the address already, so a TV never flashes the menu while opening.
@@ -65,6 +67,7 @@
       welcomeScene ||= !view.room;
     };
     client = createRoomClient();
+    client.setSilent(remote);
     const unsubscribe = client.subscribe((value) => {
       const changedRoom = value.room && value.room.code !== view.room?.code;
       view = value;
@@ -100,9 +103,11 @@
     };
   });
   async function join() {
+    setRemote(false);
     if (await client?.join(roomCode)) rememberRoom();
   }
   async function create() {
+    setRemote(false);
     if (await client?.create(roomName.trim() || 'The listening room', publicRoom)) {
       panel = 'discover';
       rememberRoom();
@@ -112,6 +117,7 @@
   let waiting = $state<{ set: ConcertRecording; code: string }>();
   const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
   async function startSet(set: ConcertRecording) {
+    setRemote(false);
     if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
     panel = 'queue';
     rememberRoom();
@@ -132,6 +138,7 @@
     const url = new URL(location.href);
     url.searchParams.delete('view');
     url.searchParams.set('room', view.room.code);
+    if (!remote) url.searchParams.delete('remote');
     history.replaceState(history.state, '', url);
   }
   async function addTracks(ids: readonly string[]) {
@@ -149,8 +156,19 @@
     welcomeScene = true;
     tv = false;
     client?.leave();
+    setRemote(false);
     panel = 'queue';
     history.replaceState(history.state, '', '/');
+  }
+  function setRemote(value: boolean) {
+    remote = value;
+    client?.setSilent(value);
+  }
+  function watchHere() {
+    if (!remote) return;
+    // First the others learn when this device can start, and then its player begins.
+    setRemote(false);
+    rememberRoom();
   }
   function toggleTV() {
     tv = !tv;
@@ -367,6 +385,7 @@
             {view}
             {client}
             {tv}
+            {remote}
             {importing}
             docked={directory}
             bind:panel
@@ -374,6 +393,7 @@
             onAdd={addTracks}
             onToggleTV={toggleTV}
             onLeave={leave}
+            onWatch={watchHere}
             onBack={showRoom}
             {problems}
           >

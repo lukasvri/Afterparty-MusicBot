@@ -37,7 +37,8 @@ short-lived pass. They float beside the video and never on it.
 ## Start video and sound
 
 The website starts the official YouTube player automatically when you join a music
-room with a video, including through a room link or reload. Adding or approving
+room with a video, including through a room link or reload. The [code on a
+TV](#the-code-on-a-tv) is the exception. Adding or approving
 the first song starts an empty room on its shared clock. Later additions queue
 behind the current song and preserve its playing or paused state. Pending guest
 requests still require host approval. If your browser blocks automatic sound,
@@ -81,6 +82,29 @@ has one, and **Copy link** is always there. Only the public link is shared.
 Search stays available while the library, playlist preview or room settings are
 open. On wide screens these tools sit beside search. Saved evenings stay on this
 device and can be edited or imported/exported; they are not account-synchronized.
+
+The queue shows covers and its total time. A `+` after the total means that a
+live stream or unknown length is not counted. Shared links show a general
+invitation when pasted in chat apps. The preview never contains the room's name,
+code or music.
+
+### The code on a TV
+
+The QR code in TV mode is its own kind of link: `?room=CODE&remote=1`. It opens the
+same public room as a remote control, with the queue, search, votes and reactions,
+and a host can also pause, play and skip. No YouTube player is loaded, because the
+guest already sees the video on the TV. **Watch here too** starts it on that device
+and removes the flag from the address, so a reload or a copied address is an
+ordinary room link. The flag is never stored. **Invite friends**, also on a remote,
+always gives the ordinary link, which starts the player as described above.
+
+A song waits a moment for the slowest device that says how late it starts. A remote
+plays nothing, so it says zero and never delays a start. When the guest presses
+**Watch here too**, the room stream is opened again with the device's own value, or
+none, before the player starts.
+
+### TV mode
+
 TV mode fills the whole screen with the video, a guest QR code and the next
 songs. Everything on it is a share of the screen's height, so it reads the same
 from the sofa at 720p, 1080p, QHD and 4K, and nothing lies on the video.
@@ -88,11 +112,6 @@ Concerts use the same layout. **Video only** fills the screen with just the
 video, and leaving it returns to TV mode. After Escape, or when opening a link
 with `tv=1`, choose **Full screen**: browsers only allow it after a click. A
 browser that refuses full screen still shows the TV layout.
-
-The queue shows covers and its total time. A `+` after the total means that a
-live stream or unknown length is not counted. Shared links show a general
-invitation when pasted in chat apps. The preview never contains the room's name,
-code or music.
 
 ## Persistence and updates
 

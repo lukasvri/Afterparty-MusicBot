@@ -26,11 +26,13 @@
     panel = $bindable(),
     theater = $bindable(),
     tv,
+    remote,
     docked,
     importing,
     onAdd,
     onToggleTV,
     onLeave,
+    onWatch,
     onBack,
     elsewhere,
     problems,
@@ -41,12 +43,15 @@
     panel: 'queue' | 'discover' | 'library';
     theater: boolean;
     tv: boolean;
+    /** Opened from the code on a TV: everything but the video, until it is asked for. */
+    remote: boolean;
     /** Open rooms is shown, and the room waits behind it. */
     docked: boolean;
     importing: boolean;
     onAdd: (ids: readonly string[]) => Promise<void>;
     onToggleTV: () => void;
     onLeave: () => void;
+    onWatch: () => void;
     onBack: () => void;
     /** The rest of the website. A phone shows it on the Room tab, in place of the page's header. */
     elsewhere: Snippet;
@@ -148,16 +153,16 @@
 {/snippet}
 {#snippet roomPageActions()}
   <div class="room-actions">
-    {#if room.current && !tv && !docked}<TheaterToggle
+    {#if room.current && !tv && !docked && !remote}<TheaterToggle
         bind:active={theater}
         controls="room-player"
       />{/if}
     {#if tvLayout && room.current && room.isHost}{@render nextTrack()}{/if}
-    <TvModeActions
-      active={tv}
-      onToggle={onToggleTV}
-      onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
-    />
+    {#if !remote}<TvModeActions
+        active={tv}
+        onToggle={onToggleTV}
+        onVideoOnly={player ? () => void player?.toggleFullscreen() : undefined}
+      />{/if}
     <button class="button secondary" onclick={onLeave}>
       <span>Leave <span class="phone-hidden">room</span></span>
     </button>{#if !tv}<button
@@ -180,6 +185,7 @@
     'room-view',
     {
       docked,
+      remote,
       tv: tvLayout,
       'tv-grid': tvLayout,
       regular: !docked && !tv && !(theater && room.current),
@@ -236,7 +242,19 @@
               <div class="playback-progress">
                 <SongProgress song={room.current} position={target.position} />
               </div>
-              {#if !tvLayout}<div class="transport">{@render nextTrack()}</div>{/if}
+              {#if !tvLayout}<div class="transport">
+                  {#if remote && room.isHost}<button
+                      class="button secondary next-track"
+                      aria-label={room.playing ? 'Pause for everyone' : 'Play for everyone'}
+                      disabled={view.busy || view.connection !== 'connected'}
+                      onclick={() => {
+                        void client?.control(room.playing ? 'pause' : 'play');
+                      }}
+                    >
+                      <Icon name={room.playing ? 'pause' : 'play'} />
+                    </button>{/if}
+                  {@render nextTrack()}
+                </div>{/if}
             </div>
             {#if !room.isHost}<p class="permission-note host-note">
                 The host controls playback. Everyone can add to the queue.
@@ -246,7 +264,9 @@
         <RoomAudio
           bind:this={player}
           {room}
-          autoStart
+          autoStart={!remote}
+          {remote}
+          onStart={onWatch}
           settings={roomControls}
           settingsLabel="Room settings"
           footer={transportFooter}
@@ -616,6 +636,50 @@
     display: block;
     min-width: 0;
   }
+  /* A remote has no player, so its place is one row that says how to get one. */
+  .remote :global(.audio-stage) {
+    min-height: 0;
+    aspect-ratio: auto;
+    border-bottom: 1px solid var(--line);
+    background: none;
+  }
+  .remote :global(.audio-stage .audio-prompt) {
+    position: static;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 12px 16px;
+    text-align: left;
+    background: none;
+  }
+  .remote :global(.audio-stage .audio-prompt :is(.cover, .record, .backdrop)),
+  .remote :global(.player-status) {
+    display: none;
+  }
+  .remote :global(.audio-stage .audio-prompt p) {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .remote :global(.audio-stage .audio-prompt .button) {
+    order: 1;
+    flex: none;
+    min-height: 44px;
+    padding: 10px 16px;
+    font-size: 14px;
+  }
+  .remote .transport {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .docked.remote :global(.audio-stage) {
+    display: none;
+  }
   .elsewhere {
     display: none;
   }
@@ -849,9 +913,21 @@
       clip-path: inset(50%);
     }
   }
+  @media (max-width: 900px), (max-width: 960px) and (max-height: 500px) {
+    .regular.remote {
+      --stage-height: 0px;
+    }
+    .regular.remote :global(.audio-stage) {
+      order: 2;
+      position: relative;
+      top: auto;
+      height: auto;
+      min-height: 0;
+    }
+  }
   /* Turned sideways the video stands beside the tabs. */
   @media (max-width: 960px) and (min-width: 520px) and (max-height: 500px) {
-    .regular:not(.silent) {
+    .regular:not(.silent, .remote) {
       --stage-width: max(356px, min(54vw, calc((100vh - 84px) * 16 / 9)));
       --stage-height: max(200px, calc(var(--stage-width) * 9 / 16));
       --stage-left: env(safe-area-inset-left);
@@ -859,16 +935,16 @@
       padding-right: env(safe-area-inset-right);
       scroll-padding-block: 12px 80px;
     }
-    .regular :global(.audio-stage:not(.fullscreen)),
-    .regular .playback-footer {
+    .regular:not(.remote) :global(.audio-stage:not(.fullscreen)),
+    .regular:not(.remote) .playback-footer {
       position: fixed;
       left: var(--stage-left);
       width: var(--stage-width);
     }
-    .regular :global(.audio-stage:not(.fullscreen)) {
+    .regular:not(.remote) :global(.audio-stage:not(.fullscreen)) {
       top: var(--view-top, 0);
     }
-    .regular .playback-footer {
+    .regular:not(.remote) .playback-footer {
       top: calc(var(--view-top, 0px) + var(--stage-height));
       border: 0;
     }
