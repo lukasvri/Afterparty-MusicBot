@@ -34,12 +34,12 @@ test('new devices use precise sync and retain an explicit stable preference', as
   const f = await fixture(t, 1920, { initial: true });
   try {
     const { page } = f;
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     const mode = page.getByRole('combobox', { name: 'Synchronization mode', exact: true });
     assert.equal(await mode.inputValue(), 'precise');
     await mode.selectOption('stable');
     await page.reload();
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     assert.equal(await mode.inputValue(), 'stable');
     assert.deepEqual(f.writes, [], 'device preferences never change the shared room');
     assert.deepEqual(f.external, [], 'opening settings does not load provider media');
@@ -850,7 +850,6 @@ for (const paused of [false, true]) {
       const { page } = f;
       await page.locator('.audio-stage iframe').waitFor();
       await openRoomTab(page);
-      await page.getByText('Room settings', { exact: true }).click();
       const retry = page.getByRole('button', { name: 'Reload video', exact: true });
       assert.equal(await retry.isEnabled(), false);
       await page.evaluate(() =>
@@ -1323,7 +1322,7 @@ test('music tabs preserve searches and unfinished library inputs beside the play
   const f = await fixture(t, 1920, { initial: true });
   try {
     const { page } = f;
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     await page.getByLabel('Your display name', { exact: true }).fill('Night host');
     await find(page, 'night');
     await page.getByRole('status').filter({ hasText: '3 results' }).waitFor();
@@ -2147,7 +2146,7 @@ test('a newer media-key pause retires Play queued behind a delayed seek receipt'
     await page.locator('.player-status').filter({ hasText: 'Updating shared playback' }).waitFor();
     await native.getByRole('button', { name: 'Pause video', exact: true }).click();
     await native.getByRole('button', { name: 'Play video', exact: true }).click();
-    await page.getByText('Room settings', { exact: true }).click();
+    await openRoomTab(page);
     await page.evaluate(() =>
       (window as unknown as { __nativeVideo: (action: string) => void }).__nativeVideo('pause'),
     );
@@ -2254,7 +2253,7 @@ for (const [width, height] of [
         await f.page.locator('.fullscreen-fallback').waitFor();
         await f.page.keyboard.press('Escape');
         await f.page.locator('.fullscreen-fallback').waitFor({ state: 'hidden' });
-        const settings = f.page.getByText('Room settings', { exact: true });
+        const settings = f.page.getByRole('button', { name: 'Room', exact: true });
         assert.equal(await settings.isVisible(), false, 'a TV shows the music, not its settings');
         await f.page.getByRole('button', { name: 'Exit TV mode', exact: true }).click();
         await settings.focus();

@@ -6,10 +6,13 @@
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
   import Icon from '#lib/ui/Icon.svelte';
   import LazyScenery from '#lib/ui/LazyScenery.svelte';
-  import MusicWorkspace from '#lib/ui/MusicWorkspace.svelte';
+  import MusicWorkspace, { type WorkspaceTab } from '#lib/ui/MusicWorkspace.svelte';
+  import Ambience from '#lib/ui/Ambience.svelte';
   import TvUpNext from './TvUpNext.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
+  import ReactionSky from '#lib/social/ReactionSky.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
+  import DeviceSettings from './DeviceSettings.svelte';
   import RoomAudio from './RoomAudio.svelte';
   import RoomQueue from './RoomQueue.svelte';
   import RoomSearch from './RoomSearch.svelte';
@@ -40,7 +43,7 @@
     room: Room;
     view: RoomClientState;
     client?: ReturnType<typeof createRoomClient>;
-    panel: 'queue' | 'discover' | 'library';
+    panel: WorkspaceTab;
     theater: boolean;
     tv: boolean;
     /** Opened from the code on a TV: everything but the video, until it is asked for. */
@@ -62,11 +65,12 @@
   const PHONE = '(max-width: 900px), (max-width: 960px) and (max-height: 500px)';
   let inviting = $state(false);
   let inviteButton = $state<HTMLButtonElement>();
-  let invitation = $state({ link: '', error: '' });
+  let sky = $state<ReactionSky>();
   let player = $state<RoomAudio>();
   let tick = $state(0);
   let root: HTMLElement;
-  let roomTab = $state(false);
+  /** On a phone the room's name and buttons stand on its tab too. */
+  let phone = $state(false);
   let typing = $state(false);
   const target = $derived.by(() => {
     void tick;
@@ -92,7 +96,6 @@
   }
   async function openSearch() {
     panel = 'discover';
-    roomTab = false;
     await afterRender();
     document.getElementById('search')?.focus();
   }
@@ -101,9 +104,8 @@
   });
   // On a phone the room itself scrolls beneath the video, and every tab keeps its own place.
   const scrolled: Record<string, number> = {};
-  const tab = $derived(roomTab ? 'room' : panel);
   $effect(() => {
-    root.scrollTop = scrolled[tab] ?? 0;
+    root.scrollTop = scrolled[panel] ?? 0;
   });
   // Only what the on-screen keyboard leaves free is used. Safari moves the page behind its
   // keyboard and says so here; other browsers make the window itself smaller.
@@ -124,8 +126,7 @@
         Boolean(document.activeElement?.matches('input, textarea, [contenteditable]'));
       root.style.setProperty('--view-height', `${height}px`);
       root.style.setProperty('--view-top', `${visible?.offsetTop ?? 0}px`);
-      // Beside the music on a wider screen, the room needs no tab of its own.
-      if (!matchMedia(PHONE).matches) roomTab = false;
+      phone = matchMedia(PHONE).matches;
     };
     fit();
     const targets = [window, ...(visible ? [visible] : [])];
@@ -181,6 +182,25 @@
       </button>{/if}
   </div>
 {/snippet}
+{#snippet roomLine()}
+  <span>
+    {room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
+      ? "You're the host"
+      : 'Listening together'}
+  </span>
+  <span>
+    <span class={['status-dot', { online: view.connection === 'connected' }]}
+    ></span>{view.connection === 'connected'
+      ? 'Connected'
+      : view.coasting
+        ? 'Room service restarting…'
+        : view.connection === 'reconnecting'
+          ? 'Reconnecting…'
+          : view.connection === 'connecting'
+            ? 'Connecting…'
+            : 'Make yourself at home'}
+  </span>
+{/snippet}
 <div
   class={[
     'room-view',
@@ -191,60 +211,42 @@
       'tv-grid': tvLayout,
       regular: !docked && !tv && !(theater && room.current),
       silent: !room.current,
-      starting: !room.current && tab === 'queue',
+      starting: !room.current && panel === 'queue',
       typing,
-      'room-tab': roomTab,
+      'room-tab': panel === 'room',
     },
   ]}
   id="room"
   tabindex="-1"
   bind:this={root}
-  onscroll={() => (scrolled[tab] = root.scrollTop)}
+  onscroll={() => (scrolled[panel] = root.scrollTop)}
 >
+  {#if room.current && !docked}
+    <Ambience video={room.current} position={target.position} playing={target.playing} />
+    <ReactionSky bind:this={sky} subscribe={client?.onReaction} />
+  {/if}
   <div class="room-heading" id="room-details" tabindex="-1">
-    <PageToolbar title={room.name} actions={roomPageActions} compact={tv} />
+    <PageToolbar title={room.name} note={roomLine} actions={roomPageActions} compact={tv} />
   </div>
   {#if tvLayout}<div class="tv-side">
       <p class="tv-name">{room.name}</p>
       <RoomSharing code={room.code} tv />
       <TvUpNext queue={room.queue} />
-      <ReactionBar {room} subscribe={client?.onReaction} tv />
     </div>{/if}
-  {#snippet roomControls()}
-    <RoomSettings {room} {view} {client} bind:invitation />
-  {/snippet}
   <div class="listening-grid">
     <section class="now-playing" aria-labelledby="now-title" id="room-player" tabindex="-1">
-      <div class="player-bar section-heading">
-        <h2 id="now-title" class="sr-only">Now playing</h2>
-        <span>
-          <Icon name="music" size={15} />{room.isPublic ? 'Public room' : 'Private room'} · {room.isHost
-            ? "You're the host"
-            : 'Listening together'}
-        </span>
-        <div class="top-status">
-          <span class={['status-dot', { online: view.connection === 'connected' }]}
-          ></span>{view.connection === 'connected'
-            ? 'Connected'
-            : view.coasting
-              ? 'Room service restarting…'
-              : view.connection === 'reconnecting'
-                ? 'Reconnecting…'
-                : view.connection === 'connecting'
-                  ? 'Connecting…'
-                  : 'Make yourself at home'}
-        </div>
-      </div>
+      <h2 id="now-title" class="sr-only">Now playing</h2>
       {#if room.current}
         {#snippet transportFooter()}
-          {#if room.current}<div class={['playback-footer', { 'tv-song': tvLayout }]}>
+          {#if room.current}<div class={['playback-footer', tvLayout ? 'tv-song' : 'song-line']}>
               <div class="track-meta">
                 <h2>{room.current.title}</h2>
                 <p>{room.current.artist}</p>
               </div>
-              <div class="playback-progress">
-                <SongProgress song={room.current} position={target.position} />
-              </div>
+              {#if !tvLayout}<ReactionBar
+                  {room}
+                  onReaction={(reaction) => sky?.show(reaction)}
+                />{/if}
               {#if !tvLayout}<div class="transport">
                   {#if remote && room.isHost}<button
                       class="button secondary next-track"
@@ -258,11 +260,10 @@
                     </button>{/if}
                   {@render nextTrack()}
                 </div>{/if}
-            </div>
-            {#if !room.isHost}<p class="permission-note host-note">
-                The host controls playback. Everyone can add to the queue.
-              </p>{/if}
-            {#if !tvLayout}<ReactionBar {room} subscribe={client?.onReaction} />{/if}{/if}
+              <div class="progress">
+                <SongProgress song={room.current} position={target.position} />
+              </div>
+            </div>{/if}
         {/snippet}
         <RoomAudio
           bind:this={player}
@@ -271,8 +272,6 @@
           {remote}
           onStart={onWatch}
           onPlaybackError={(failed) => client?.setUnplayable(failed)}
-          settings={roomControls}
-          settingsLabel="Room settings"
           footer={transportFooter}
           position={target.position}
           playing={target.playing}
@@ -303,9 +302,6 @@
             <LazyScenery composition="room" action={firstSongAction} />
           </div>
         </div>
-        <details class="room-settings-empty">
-          <summary>Room settings</summary>{@render roomControls()}
-        </details>
       {/if}
       {#if docked}
         <div class="dock-bar">
@@ -317,11 +313,8 @@
           </button>
         </div>
       {/if}
-      <div class="player-extras">
-        <RoomSocial {room} />
-      </div>
     </section>
-    <div class="room-side" id="room-workspace">
+    <div class="room-side side-panel" id="room-workspace">
       {#if inviting && !tvLayout && !docked}<div class="invite-panel">
           <RoomSharing code={room.code} id="room-invitation" onClose={closeInvitation} />
         </div>{/if}
@@ -329,9 +322,14 @@
         bind:active={panel}
         searchInputId="search"
         queueCount={room.queue.length}
-        extra={{ label: 'Room', controls: 'room-details' }}
-        bind:extraActive={roomTab}
+        settingsLabel="Room"
+        settingsTop={phone ? 'room-details' : undefined}
       >
+        {#snippet settings()}
+          <RoomSettings {room} {view} {client} />
+          <RoomSocial {room} />
+          {#if player}<DeviceSettings {player} />{/if}
+        {/snippet}
         {#snippet search()}<RoomSearch {view} {client} />{/snippet}
         {#snippet upNext(starters)}
           <RoomQueue
@@ -365,7 +363,7 @@
       </MusicWorkspace>
     </div>
   </div>
-  {#if roomTab && !docked}<div class="elsewhere">{@render elsewhere()}</div>{/if}
+  {#if panel === 'room' && !docked}<div class="elsewhere">{@render elsewhere()}</div>{/if}
   {@render problems()}
 </div>
 
@@ -375,8 +373,8 @@
     margin: 0;
   }
   .listening-grid {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, 28vw, 520px);
-    gap: 24px;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 27vw, 520px);
+    gap: clamp(24px, 3.4vw, 72px);
   }
   .empty-stage {
     --empty-stage-height: clamp(240px, calc(100svh - 300px), 1440px);
@@ -386,8 +384,7 @@
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
     padding: 0;
-    border: 0;
-    border-radius: 0;
+    border-radius: var(--panel-radius);
     overflow: hidden;
   }
   .empty-stage-scene {
@@ -405,131 +402,24 @@
     }
   }
   .now-playing {
+    position: relative;
     min-width: 0;
-    overflow: clip;
-    border: 1px solid var(--line);
-    border-radius: var(--panel-radius);
-    background: #111113;
-  }
-  .player-bar {
-    min-height: 44px;
-    margin: 0;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--line);
-    color: var(--muted);
-    font-size: 12px;
-  }
-  .player-bar > span {
-    display: flex;
-    gap: 8px;
-    align-items: center;
   }
   .now-playing :global(.audio-stage:not(.fullscreen)) {
     border: 0;
-    border-radius: 0;
-  }
-  .now-playing :global(.player-status) {
-    margin: 0;
-    padding: 10px 20px;
-    border-bottom: 1px solid var(--line);
-    background: #0e0e11;
-  }
-  .now-playing :global(.local-sync) {
-    margin: 0;
-    padding: 18px 20px;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
+    border-radius: 14px;
   }
   .now-playing :global(.audio-message) {
-    margin: 16px;
-  }
-  .playback-footer {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 18px 20px;
-    flex-wrap: wrap;
-  }
-  .playback-footer .track-meta {
-    padding: 0;
-    flex: 1;
-    min-width: 120px;
-  }
-  .playback-footer .track-meta h2 {
-    margin: 0;
-    font-size: 18px;
-    letter-spacing: -0.4px;
-  }
-  .playback-footer .track-meta p {
-    margin-top: 4px;
-    font-size: 13px;
-  }
-  .playback-progress {
-    order: 1;
-    flex: 1 0 100%;
-  }
-  .host-note {
-    margin: 0;
-    padding: 0 20px 18px;
-  }
-  .transport {
-    flex-wrap: wrap;
-  }
-  .next-track {
-    padding: 10px;
-    min-width: 44px;
-  }
-  .next-track span {
-    display: none;
-  }
-  .room-settings-empty {
-    padding: 18px 20px;
-    border-top: 1px solid var(--line);
-  }
-  .room-settings-empty > summary {
-    cursor: pointer;
-    color: var(--muted);
-    font-weight: 650;
-  }
-  .player-extras :global(.room-social) {
-    margin: 0;
-    padding: 14px 20px;
-    border: 0;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    background: transparent;
-  }
-  .player-extras :global(.social-heading) {
-    padding: 0;
-  }
-  .player-extras :global(.social-heading p) {
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  .player-extras :global(.social-body) {
-    padding: 18px 0 6px;
-  }
-  .player-extras :global(.social-heading h2) {
-    margin: 0 0 2px;
-    font-size: 14px;
-    letter-spacing: normal;
-  }
-  .player-extras :global(.social-heading .eyebrow) {
-    display: none;
+    margin: 16px 0 0;
   }
   .room-side {
     min-width: 0;
     max-height: calc(100dvh - 48px);
     overflow: auto;
     scrollbar-width: thin;
-    scrollbar-gutter: stable;
+    scrollbar-color: #525662 transparent;
     position: sticky;
     top: 24px;
-  }
-  .invite-panel {
-    margin-bottom: 16px;
   }
   /* While Open rooms is shown the player keeps playing in a corner. It is moved by style
      alone, because an iframe that moves in the document loads again. */
@@ -542,12 +432,20 @@
     right: max(24px, env(safe-area-inset-right));
     bottom: max(24px, env(safe-area-inset-bottom));
     width: 420px;
+    overflow: clip;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: #111113;
     box-shadow: 0 18px 60px #000b;
   }
   .docked > :not(.listening-grid),
   .docked .room-side,
+  .docked :global(.ambience.halo),
   .docked .now-playing > :global(:not(.dock-bar, .player-area)) {
     display: none;
+  }
+  .docked :global(.audio-stage:not(.fullscreen)) {
+    border-radius: 0;
   }
   .docked :global(.audio-message) {
     margin: 0;
@@ -621,18 +519,11 @@
     z-index: 1000;
   }
   /* A TV shows the music. The settings are one press away, outside TV mode. */
-  .tv .room-side,
-  .tv .player-extras,
-  .tv .player-bar,
-  .tv .host-note,
-  .tv .room-settings-empty {
+  .tv .room-side {
     display: none;
   }
   .tv .now-playing {
     position: static;
-    overflow: visible;
-    border: 0;
-    background: transparent;
   }
   @media (min-width: 701px) {
     .tv .room-heading {
@@ -685,11 +576,6 @@
     padding: 10px 16px;
     font-size: 14px;
   }
-  .remote .transport {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 8px;
-  }
   .docked.remote :global(.audio-stage) {
     display: none;
   }
@@ -741,6 +627,7 @@
       position: sticky;
       top: 0;
       z-index: 5;
+      border-radius: 0;
       height: var(--stage-height);
       min-height: 200px;
       aspect-ratio: auto;
@@ -750,9 +637,7 @@
       position: sticky;
       top: var(--stage-height);
       z-index: 5;
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 6px 12px;
+      gap: 6px 8px;
       padding: 10px 16px;
       border-bottom: 1px solid var(--line);
       background: #111113;
@@ -766,9 +651,6 @@
     }
     .regular .track-meta h2 {
       font-size: 15px;
-    }
-    .regular .playback-progress {
-      grid-column: 1 / -1;
     }
     .regular :global(.audio-message) {
       order: 2;
@@ -785,15 +667,12 @@
     /* What belongs to the room waits on its own tab. Its name and the connection stay
        readable for a screen reader on every tab. */
     .regular:not(.room-tab, .starting) :global(.page-actions),
-    .regular:not(.room-tab) :global(:is(.reaction-bar, .local-sync)),
-    .regular:not(.room-tab) :global(.player-status.well),
-    .regular:not(.room-tab) :is(.player-extras, .room-settings-empty),
-    .regular.room-tab :global(.workspace-panel),
+    .regular :global(.player-status.well),
+    .regular :global(.ambience.halo),
     .regular:not(.starting) .empty-stage {
       display: none;
     }
-    .regular:not(.room-tab, .starting) .room-heading,
-    .regular:not(.room-tab) :is(.player-bar, .host-note) {
+    .regular:not(.room-tab, .starting) .room-heading {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -807,39 +686,17 @@
       order: 3;
       padding: 18px 16px 16px;
     }
-    .regular.room-tab :global(.player-status.well) {
-      order: 4;
-      border: 0;
-      background: transparent;
-      padding-top: 0;
-    }
-    .regular.room-tab .player-extras {
-      order: 5;
-    }
-    .regular.room-tab :global(.local-sync) {
-      order: 6;
-    }
     .regular.room-tab .elsewhere {
       order: 7;
       display: block;
       padding-top: 12px;
       border-top: 1px solid var(--line);
     }
-    .regular :global(:is(.room-social, .local-sync, .room-settings-empty)) {
-      padding-inline: 16px;
-    }
     .elsewhere > :global(nav) {
       padding-inline: 11px;
     }
-    .regular .player-bar,
-    .regular .host-note {
-      padding-inline: 16px;
-    }
-    .regular .player-bar {
-      border: 0;
-      padding-top: 0;
-    }
-    .regular :global(.page-toolbar) {
+    .regular :global(.page-toolbar.page-toolbar) {
+      align-items: stretch;
       margin: 0;
       gap: 12px;
     }
@@ -858,7 +715,6 @@
       top: auto;
       bottom: 0;
       z-index: 6;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
       margin-top: auto;
       padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
       border-top: 1px solid var(--line);
@@ -895,38 +751,7 @@
       display: none;
     }
     .regular :global(.workspace-nav button) {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-height: 54px;
-      padding: 6px 4px;
-      border: 0;
       font-size: 11px;
-    }
-    .regular :global(.workspace-nav button.chosen) {
-      box-shadow: inset 0 2px var(--red);
-    }
-    .regular :global(.workspace-nav button > svg) {
-      display: block;
-    }
-    .regular :global(.workspace-nav .count) {
-      position: absolute;
-      top: 4px;
-      left: calc(50% + 9px);
-      min-width: 18px;
-      padding: 1px 5px;
-      border-radius: 9px;
-      background: #3a3e49;
-      color: var(--text);
-      line-height: 1.5;
-    }
-    .regular :global(.workspace-nav .long-name) {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
     }
   }
   @media (max-width: 900px), (max-width: 960px) and (max-height: 500px) {

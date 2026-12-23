@@ -1,26 +1,33 @@
+<script lang="ts" module>
+  export type WorkspaceTab = 'queue' | 'discover' | 'library' | 'room';
+</script>
+
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
   let {
-    active = $bindable<'queue' | 'discover' | 'library'>('queue'),
+    active = $bindable<WorkspaceTab>('queue'),
     search,
     library,
     upNext,
     queueCount = 0,
     searchInputId,
-    extra,
-    extraActive = $bindable(false),
+    settings,
+    settingsLabel,
+    settingsTop,
   }: {
-    active?: 'queue' | 'discover' | 'library';
+    active?: WorkspaceTab;
     search: Snippet;
     library: Snippet;
     /** Receives the ways to find music, to place where the queue is empty. */
     upNext: Snippet<[Snippet]>;
     queueCount?: number;
     searchInputId: string;
-    /** A phone tab for what stands beside the music on a wide screen. The page shows it. */
-    extra?: { label: string; controls: string };
-    extraActive?: boolean;
+    /** The room or the concert itself: its rules, its moments and this device. */
+    settings: Snippet;
+    settingsLabel: string;
+    /** What a press on that tab moves to, where the page shows more there than the panel. */
+    settingsTop?: string | undefined;
   } = $props();
   const id = $props.id();
   let libraryOpened = $state(false);
@@ -28,24 +35,26 @@
   $effect(() => {
     if (active === 'library') libraryOpened = true;
   });
-  const scrollPositions: Record<typeof active, number> = { queue: 0, discover: 0, library: 0 };
+  const scrollPositions: Record<typeof active, number> = {
+    queue: 0,
+    discover: 0,
+    library: 0,
+    room: 0,
+  };
   async function select(value: typeof active) {
     const scroller = workspace.parentElement;
     if (scroller) scrollPositions[active] = scroller.scrollTop;
     active = value;
-    extraActive = false;
     await tick();
     if (scroller) scroller.scrollTop = scrollPositions[value];
     if (value === 'discover') document.getElementById(searchInputId)?.focus();
-    else
-      workspace
-        .querySelector<HTMLElement>(`[data-panel="${value}"]`)
-        ?.focus({ preventScroll: true });
-  }
-  async function selectExtra() {
-    extraActive = true;
-    await tick();
-    if (extra) document.getElementById(extra.controls)?.focus({ preventScroll: true });
+    else {
+      const top = value === 'room' && settingsTop ? `#${settingsTop}` : '';
+      (top
+        ? document.querySelector<HTMLElement>(top)
+        : workspace.querySelector<HTMLElement>(`[data-panel="${value}"]`)
+      )?.focus({ preventScroll: true });
+    }
   }
   async function browseFestivals() {
     await select('library');
@@ -87,44 +96,43 @@
 <div class="music-workspace" bind:this={workspace}>
   <nav class="workspace-nav" aria-label="Music workspace">
     <button
-      class={{ chosen: active === 'queue' && !extraActive }}
+      class={{ chosen: active === 'queue' }}
       id={`${id}-queue-button`}
-      aria-pressed={active === 'queue' && !extraActive}
+      aria-pressed={active === 'queue'}
       aria-controls={`${id}-queue`}
       onclick={() => void select('queue')}
     >
-      {#if extra}<Icon name="music" />{/if}Queue <span class="count">{queueCount}</span>
+      <Icon name="music" />Queue <span class="count">{queueCount}</span>
     </button>
     <button
-      class={{ chosen: active === 'discover' && !extraActive }}
+      class={{ chosen: active === 'discover' }}
       id={`${id}-search-button`}
-      aria-pressed={active === 'discover' && !extraActive}
+      aria-pressed={active === 'discover'}
       aria-controls={`${id}-search`}
       onclick={() => void select('discover')}
     >
-      {#if extra}<Icon name="search" />{/if}Search
+      <Icon name="search" />Search
     </button>
     <button
-      class={{ chosen: active === 'library' && !extraActive }}
+      class={{ chosen: active === 'library' }}
       id={`${id}-library-button`}
-      aria-pressed={active === 'library' && !extraActive}
+      aria-pressed={active === 'library'}
       aria-controls={`${id}-library`}
       onclick={() => void select('library')}
     >
-      {#if extra}<Icon name="headphones" />{/if}<span>
+      <Icon name="headphones" /><span>
         Library <span class="long-name">& playlists</span>
       </span>
     </button>
-    {#if extra}
-      <button
-        class={['extra', { chosen: extraActive }]}
-        aria-pressed={extraActive}
-        aria-controls={extra.controls}
-        onclick={() => void selectExtra()}
-      >
-        <Icon name="users" />{extra.label}
-      </button>
-    {/if}
+    <button
+      class={{ chosen: active === 'room' }}
+      id={`${id}-room-button`}
+      aria-pressed={active === 'room'}
+      aria-controls={`${id}-room`}
+      onclick={() => void select('room')}
+    >
+      <Icon name="sliders" />{settingsLabel}
+    </button>
   </nav>
   <section
     id={`${id}-queue`}
@@ -160,42 +168,51 @@
   >
     {#if libraryOpened}{@render library()}{/if}
   </section>
+  <section
+    id={`${id}-room`}
+    class="workspace-panel workspace-settings"
+    data-panel="room"
+    tabindex="-1"
+    aria-labelledby={`${id}-room-button`}
+    hidden={active !== 'room'}
+    inert={active !== 'room'}
+  >
+    {@render settings()}
+  </section>
 </div>
 
 <style>
   .music-workspace {
     min-width: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--panel-radius);
-    background: #111113;
-    overflow: clip;
   }
   .workspace-nav {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: stretch;
     position: sticky;
     top: 0;
     z-index: 4;
     padding: 6px;
-    gap: 4px;
+    gap: 2px;
+    border-radius: var(--panel-radius) var(--panel-radius) 0 0;
     background: #111113;
     border-bottom: 1px solid var(--line);
   }
   .workspace-nav button {
-    min-height: 48px;
-    padding: 10px 8px;
+    position: relative;
+    min-height: 58px;
+    padding: 8px 4px;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 7px;
+    gap: 4px;
     border: 0;
-    border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 650;
-    border-radius: 8px;
+    border-radius: 12px;
   }
   .workspace-nav button:hover {
     background: #1b1b20;
@@ -204,19 +221,37 @@
   .workspace-nav button.chosen {
     background: #222227;
     color: var(--text);
-    border-bottom-color: var(--red);
   }
-  /* Only the phone layout of the page that asked for the extra tab shows these. */
-  .workspace-nav button > :global(svg),
-  .workspace-nav .extra {
-    display: none;
+  .workspace-nav button.chosen > :global(svg) {
+    color: var(--red);
   }
   .count {
-    padding: 2px 6px;
-    border-radius: 4px;
-    background: #08080a;
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 9px);
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 9px;
+    background: #3a3e49;
+    color: var(--text);
     font-size: 11px;
+    line-height: 1.5;
     font-variant-numeric: tabular-nums;
+  }
+  .long-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .workspace-settings {
+    padding: 18px;
+  }
+  .workspace-settings:not([hidden]) {
+    display: grid;
+    align-content: start;
+    gap: 26px;
   }
   .workspace-panel {
     min-width: 0;
@@ -303,10 +338,5 @@
   }
   .workspace-panel[data-panel='library'] {
     padding: 0;
-  }
-  @media (max-width: 600px) {
-    .workspace-nav button {
-      font-size: 12px;
-    }
   }
 </style>

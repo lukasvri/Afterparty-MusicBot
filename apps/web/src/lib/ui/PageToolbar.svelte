@@ -4,6 +4,7 @@
     title,
     description,
     eyebrow,
+    note,
     actions,
     id,
     compact = false,
@@ -11,17 +12,20 @@
     title: string;
     description?: string;
     eyebrow?: string;
+    /** A line under the title that changes while the page is open. */
+    note?: Snippet;
     actions?: Snippet;
     id?: string;
     compact?: boolean;
   } = $props();
 </script>
 
-<header class={['page-toolbar', { compact }]}>
+<header class={['page-toolbar', { compact, noted: note }]}>
   <div class="page-heading">
     {#if eyebrow}<p class="page-eyebrow">{eyebrow}</p>{/if}
     <h1 {id}>{title}</h1>
     {#if description && !compact}<p class="page-description">{description}</p>{/if}
+    {#if note && !compact}<p class="page-note">{@render note()}</p>{/if}
   </div>
   {#if actions}<div class="page-actions" role="group" aria-label="Page actions">
       {@render actions()}

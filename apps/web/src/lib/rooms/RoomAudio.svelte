@@ -10,7 +10,6 @@
     calibratedPlaybackPosition,
     sharedSeekPosition,
     canCorrectPlayback,
-    MAX_SYNC_OFFSET_SECONDS,
     DEFAULT_SYNC_MODE,
     readSyncMode,
     readSyncOffset,
@@ -34,6 +33,7 @@
   } from '../../../../../lib/player-lead.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
+  import Ambience from '../ui/Ambience.svelte';
   import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   import {
@@ -52,7 +52,6 @@
   import {
     notePlayerError,
     notePlayerEvent,
-    playerDiagnostics,
     resetPlayerError,
   } from '../../../../../lib/player-diagnostics.ts';
   import {
@@ -89,7 +88,6 @@
     showExitRow();
     return () => clearTimeout(exitTimer);
   });
-  let diagnostics = $state<ReturnType<typeof playerDiagnostics> | null>(null);
   let bufferingAt: number | null = null;
   function saveAudio() {
     browserStorage.set('afterparty-audio', JSON.stringify(audio));
@@ -243,8 +241,6 @@
     canSeek = canControl,
     controlBusy = false,
     onIntent,
-    settings,
-    settingsLabel = 'Playback settings',
     footer,
     onPlaybackError,
   }: {
@@ -262,8 +258,6 @@
     canSeek?: boolean;
     controlBusy?: boolean;
     onIntent?: (intent: SharedPlayerIntent) => Promise<boolean | PlayerIntentReceipt>;
-    settings?: Snippet;
-    settingsLabel?: string;
     footer?: Snippet;
     onPlaybackError?: (failed: boolean) => void;
   } = $props();
@@ -1118,10 +1112,10 @@
     }
   }
 
-  function adjustOffset(value: string) {
-    browserStorage.set(SYNC_OFFSET_KEY, String(readSyncOffset(value)));
-  }
-  async function reload() {
+  /** What the settings of this device show. */
+  export const device = () => ({ ready, enabled, loading, syncMode, syncOffset });
+  export const resync = () => sync(true);
+  export async function reload() {
     if (!enabled || loading || disposed) return;
     clearStartupTimer();
     endNudge();
@@ -1204,6 +1198,12 @@
 />
 
 <div class="player-area">
+  {#if room.current && (enabled || !remote)}<Ambience
+      video={room.current}
+      {position}
+      {playing}
+      halo
+    />{/if}
   <div
     class={[
       'audio-stage',
@@ -1316,88 +1316,6 @@
   </span>
 </div>
 {@render footer?.()}
-<details class="local-sync">
-  <summary>{settingsLabel}</summary>
-  <div class="settings-content">
-    <div class="device-settings">
-      <section class="setting-card" aria-label="Video and sound">
-        <h3>Video &amp; sound</h3>
-        <p>Use YouTube’s controls for playback, volume, quality, captions and fullscreen.</p>
-        <p class="setting-hint">
-          YouTube chooses the quality by itself. To choose it yourself, point at the video, press
-          the gear in its top right corner and then Quality. 1440p and 4K need a fast connection,
-          and this device can run a few seconds behind the others while the video loads.
-        </p>
-      </section>
-      <section class="setting-card" aria-label="Device synchronization">
-        <h3>Device synchronization</h3>
-        <p>Local to this device. The shared music and queue stay unchanged.</p>
-        <label>
-          Synchronization mode<select
-            aria-label="Synchronization mode"
-            value={syncMode}
-            onchange={(event) => browserStorage.set(SYNC_MODE_KEY, event.currentTarget.value)}
-          >
-            <option value="stable">Stable connection</option><option value="precise">
-              Precise alignment
-            </option>
-          </select>
-        </label>
-        <p>
-          Stable favors uninterrupted video with fewer small jumps. Precise follows the shared clock
-          more closely and may adjust the video more often.
-        </p>
-        {#if room.mode === 'discord'}<div class="calibration">
-            <label for="local-sync-offset">
-              Video timing adjustment <output>
-                {syncOffset > 0 ? '+' : ''}{syncOffset.toFixed(1)} s
-              </output>
-            </label>
-            <input
-              id="local-sync-offset"
-              aria-label="Video timing adjustment"
-              type="range"
-              min={-MAX_SYNC_OFFSET_SECONDS}
-              max={MAX_SYNC_OFFSET_SECONDS}
-              step="0.1"
-              value={syncOffset}
-              oninput={(event) => adjustOffset(event.currentTarget.value)}
-            />
-            <button class="button secondary" onclick={() => adjustOffset('0')}>
-              Reset video timing
-            </button>
-            <p>If video runs ahead of Discord audio, move left.</p>
-          </div>{/if}
-        <div class="sync-actions">
-          <button class="button secondary" disabled={!ready} onclick={() => sync(true)}>
-            Sync now
-          </button>
-          <button
-            class="button secondary"
-            disabled={!enabled || loading}
-            onclick={() => void reload()}
-          >
-            Reload video
-          </button>
-        </div>
-      </section>
-    </div>
-    {@render settings?.()}
-    <details
-      class="playback-diagnostics"
-      ontoggle={(event) => {
-        diagnostics = event.currentTarget.open ? playerDiagnostics() : null;
-      }}
-    >
-      <summary>Playback diagnostics</summary>
-      <p>Anonymous counters on this device. No song, room or account details are recorded.</p>
-      <button class="button secondary" onclick={() => (diagnostics = playerDiagnostics())}>
-        Refresh diagnostics
-      </button>
-      {#if diagnostics}<pre>{JSON.stringify(diagnostics, null, 2)}</pre>{/if}
-    </details>
-  </div>
-</details>
 
 <style>
   .player-area {
@@ -1441,127 +1359,21 @@
     color: var(--muted);
     font-size: 0.9em;
   }
-  .local-sync {
-    margin-top: 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius, 12px);
-    padding: 16px 20px;
-    background: var(--surface, #14161a);
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-  .local-sync > summary {
-    cursor: pointer;
-    color: var(--text);
-    font-size: 14px;
-    font-weight: 650;
-    padding-block: 4px;
-  }
-  .settings-content {
-    display: grid;
-    gap: 22px;
-    padding-top: 20px;
-  }
-  .device-settings {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
-    gap: 16px;
-  }
-  .setting-card {
-    min-width: 0;
-    padding: 20px;
-    background: #15161c;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .setting-card h3 {
+  /* Nothing to tell. A screen reader can still ask. */
+  .player-status.well {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     margin: 0;
-    font-size: 15px;
-    color: var(--text);
-  }
-  .setting-card p {
-    margin: 0;
-    line-height: 1.65;
-  }
-  .setting-card .setting-hint {
-    font-size: 12px;
-    color: #a6a8b7;
-  }
-  .setting-card > label {
-    display: grid;
-    gap: 8px;
-    font-weight: 600;
-    color: var(--text);
-  }
-  .local-sync select {
-    width: 100%;
-    min-height: 46px;
-    padding: 10px 36px 10px 12px;
-    border: 1px solid #4d5061;
-    border-radius: 9px;
-    background: #0e1016;
-    color: var(--text);
-    font: inherit;
-  }
-  .sync-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-top: auto;
-  }
-  .sync-actions .button {
-    flex: 1 1 auto;
-  }
-  .calibration {
-    display: grid;
-    gap: 12px;
-  }
-  .calibration label {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--text);
-  }
-  .calibration input {
-    width: 100%;
-    accent-color: var(--red);
-  }
-  .calibration output {
-    font-variant-numeric: tabular-nums;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
-  }
-  .playback-diagnostics {
-    border-top: 1px solid var(--line);
-    padding-top: 16px;
-  }
-  .playback-diagnostics summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .playback-diagnostics p {
-    margin-block: 12px;
-  }
-  .playback-diagnostics pre {
-    max-width: 100%;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding: 14px;
-    border-radius: 10px;
-    background: #0c0d11;
-    font-size: 12px;
   }
   @media (max-width: 600px) {
     .control-scope {
       width: 100%;
       margin-left: 0;
-    }
-    .setting-card {
-      padding: 16px;
     }
   }
   .player-mount,

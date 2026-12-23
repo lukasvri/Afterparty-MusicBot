@@ -73,7 +73,7 @@ controls, including before activation. Public concerts expose a collapsed Discor
 pause/resume recovery control only when browser playback is missing or has failed.
 It uses the existing server permissions and links managers to the DJ desk for
 advanced controls. Reload and explicit audio activation recover the official player. Device calibration, resync, reload and diagnostics
-live under Room settings (Playback settings for public concerts).
+live under **This device** on the **Room** tab (**Concert** for public concerts).
 
 `rooms/player-intent.ts` observes state changes and bounded position discontinuities.
 YouTube supplies no explicit user-intent flag or seek event. Shared commands require

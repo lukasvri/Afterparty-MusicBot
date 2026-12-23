@@ -89,7 +89,6 @@
 </script>
 
 <section class="catalog" aria-labelledby="festival-title" aria-busy={adding}>
-  <p class="eyebrow red">THE BIGGER STAGE</p>
   <h2 id="festival-title" tabindex="-1">Festival concerts</h2>
   {#if events.length}
     <p>Full sets from official uploads. Search them all, or pick a festival and a year.</p>

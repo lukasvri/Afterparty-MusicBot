@@ -1231,7 +1231,7 @@ for (const canManage of [false, true])
       await page.evaluate(() => {
         (window as unknown as { __failPlayerSetup: boolean }).__failPlayerSetup = true;
       });
-      await page.getByText('Playback settings', { exact: true }).click();
+      await page.getByRole('button', { name: 'Concert', exact: true }).click();
       await page.getByRole('button', { name: 'Reload video', exact: true }).click();
       await page
         .locator('.audio-message')

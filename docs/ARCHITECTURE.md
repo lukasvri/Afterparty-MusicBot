@@ -63,7 +63,7 @@ The native SvelteKit website in `apps/web` is the only interface. Shared API han
 | Concert links and legacy room resolution | `services/core/src/concert-links.ts`, `apps/web/src/lib/server/legacy-concert.ts` | Explicit guild URLs and bounded, exact-room compatibility redirects |
 | Shared bridge checkpoint wire contract | `services/core/src/bridge-checkpoint.ts` | Core publisher and Worker presence negotiation, intent validation and bounded authority reads; no runtime services or credentials |
 | Shared social messages and validation | `services/core/src/social-protocol.ts` | Browser-safe; no database, token signing or Node imports |
-| Device-local reaction expiry | `lib/social-reactions.ts` | Used by the reaction bar and the native social client |
+| Device-local reaction expiry | `lib/social-reactions.ts` | Used by the reaction sky and the native social client |
 | Discord/Core startup | `services/core/src/` | `main.ts`, `guilds.ts`, `server.ts` |
 | Playback and source extraction | `services/core/src/` | `engine.ts`, `audio.ts`, `providers.ts`, `extractor.ts` |
 | Even loudness and rare-event counts | `services/core/src/` | `song-loudness.ts` measures how loud a song is and gives it one fixed gain; `counters.ts` counts rare events for the administrator, by fixed names and in memory only |
@@ -94,10 +94,10 @@ The v3 feature folders keep each component beside its client and behavior helper
 | `concert/` | Public Discord concert client, scoped search/additions, protected seek, session history and shared-clock audio adapter |
 | `games/` | Guess the Song: the game with Discord voice (`VoiceGame.svelte`), and the room game's client, presets, ranking, audio and YouTube player (`YearVideo.svelte`) |
 | `library/` | Favorites/evenings, playlist import and festival catalog |
-| `social/` | `ReactionBar.svelte` with `reaction-sender.ts` (reactions for everybody, received on the live stream) and shared moments (`RoomSocial.svelte`, `room-social-client.ts`) |
+| `social/` | `ReactionBar.svelte` with `reaction-sender.ts` (the buttons), `ReactionSky.svelte` (everybody's reactions from the live stream, always behind the video) and shared moments (`RoomSocial.svelte`, `room-social-client.ts`) |
 | `admin/` | Server-scoped administration client, DJ desk and pure cue/transition rules |
 | `server/` | Native API dispatch and host-transition guard |
-| `ui/` | Root-rendered global theme, shared `AppHeader.svelte`/`AppNavigation.svelte`, `PageToolbar.svelte`, `AppFooter.svelte`, device-local `TheaterToggle.svelte` (tab-sized video, exit/focus/scroll lifecycle), `TvModeActions.svelte` (full screen for rooms and concerts), persistent music workspace, shared icons, public-page frame, saved motion preference, decorative concert scenery, shared search thumbnails and copyright form |
+| `ui/` | Root-rendered global theme, shared `AppHeader.svelte`/`AppNavigation.svelte`, `PageToolbar.svelte`, `AppFooter.svelte`, device-local `TheaterToggle.svelte` (tab-sized video, exit/focus/scroll lifecycle), `TvModeActions.svelte` (full screen for rooms and concerts), persistent music workspace with the same four tabs everywhere, `SettingGroup.svelte`/`SettingToggle.svelte` for settings, `Ambience.svelte` with `video-stills.ts` (the page light, from the stills YouTube publishes of a video), shared icons, public-page frame, saved motion preference, decorative concert scenery, shared search thumbnails and copyright form |
 
 Shared surfaces, focus styles and the TV layout of rooms and concerts live in `apps/web/src/lib/ui/AppTheme.svelte`, with the list of next songs in `rooms/TvUpNext.svelte`. TV browsers stay on the Chromium they were sold with, so `vite.config.ts` writes CSS that Chromium 94 can read; `AppHeader.svelte`, `PageToolbar.svelte` and `AppFooter.svelte` own the common five-section frame; routes supply contextual actions and retain feature layout and authority. Validate 4K, QHD and 1080p plus mobile, including readable invitations and retained player controls.
 

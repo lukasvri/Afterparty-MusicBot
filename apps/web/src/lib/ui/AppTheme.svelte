@@ -603,6 +603,88 @@
       color: var(--muted);
       margin-top: 7px;
     }
+    /* The side panel scrolls inside its own frame, so its edges stay on the lines of the page. */
+    .side-panel {
+      border: 1px solid var(--line);
+      border-radius: var(--panel-radius);
+      background: #111113;
+    }
+    .side-panel .invite-panel {
+      margin: 12px;
+    }
+    /* While a video plays, its light reaches the top of the page. */
+    .app-page.video-light > .site-header {
+      border-color: transparent;
+      background: transparent;
+    }
+    /* The video has the light. What can be done about the room waits until it is wanted. */
+    @media (min-width: 901px) {
+      .app-page:is(.video-light, .in-room):not(.tv-mode, .theater-mode)
+        .page-actions
+        .secondary:not(:hover) {
+        border-color: transparent;
+        background: transparent;
+      }
+    }
+    .page-note {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 16px;
+      margin-top: 6px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .page-note .status-dot {
+      margin-right: 9px;
+    }
+    .page-toolbar.noted:not(.compact) {
+      margin-bottom: 20px;
+    }
+    @media (min-width: 901px) {
+      .page-toolbar.noted {
+        align-items: center;
+      }
+    }
+    /* The one line under the video: the song, the reactions, and what comes next. */
+    .song-line {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 14px 16px;
+      padding-top: 18px;
+    }
+    .song-line .track-meta {
+      padding: 0;
+    }
+    .song-line .track-meta h2 {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
+      margin: 0;
+      font-size: 20px;
+    }
+    .song-line .track-meta p {
+      margin-top: 4px;
+    }
+    .song-line > .progress {
+      grid-column: 1 / -1;
+      order: 2;
+    }
+    .song-line .next-track {
+      width: 48px;
+      padding: 0;
+    }
+    .song-line .next-track span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
     .transport {
       display: flex;
       align-items: center;
@@ -1142,19 +1224,6 @@
       background: transparent;
       border-radius: 5px;
     }
-    .room-settings {
-      border-top: 1px solid var(--line);
-      padding-top: 28px;
-      display: grid;
-      gap: 22px;
-    }
-    .room-settings > input {
-      max-width: 400px;
-      padding: 14px;
-      border: 1px solid var(--line);
-      background: #151517;
-      color: inherit;
-    }
     .checkbox-label,
     .room-forms .checkbox-label {
       display: flex;
@@ -1421,7 +1490,6 @@
     }
 
     .tv-mode.tv-mode.tv-mode.tv-mode .player-status.well,
-    .tv-mode .local-sync,
     .tv-mode .control-scope,
     .tv-mode .permission-note {
       display: none;

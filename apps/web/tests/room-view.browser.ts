@@ -449,7 +449,7 @@ for (const [width, height] of [
     assert(await inside(page.locator('.audio-message')), 'the player problem is on the screen');
     assert(await inside(page.getByRole('progressbar', { name: 'Song progress' })));
     const enable = page.locator('.audio-message').getByRole('button', { name: 'Enable audio' });
-    assert.equal(await page.getByText('Room settings', { exact: true }).isVisible(), false);
+    assert.equal(await page.locator('.workspace-nav').isVisible(), false);
     await enable.click({ trial: true });
     state.broken = true;
     assert(await inside(page.locator('.error-message')), 'a lost connection is on the screen');
@@ -489,7 +489,7 @@ test('the buttons and the pointer leave a full TV picture until they are needed'
 test('text beside the player stays readable on the light of a white cover', async (t) => {
   const { page, answer } = await open(t, 1440);
   answer();
-  await page.locator('.ambience img').waitFor({ state: 'attached' });
+  await page.locator('.ambience canvas').first().waitFor({ state: 'attached' });
   await page.waitForTimeout(1500);
   // A spot between the heading and the buttons shows only the page and its light.
   const shot = await page.screenshot({ clip: { x: 560, y: 120, width: 60, height: 40 } });

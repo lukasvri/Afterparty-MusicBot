@@ -616,9 +616,9 @@ test(
       );
       assert.equal(await host.page.getByRole('button', { name: 'Next track' }).isEnabled(), true);
       assert.equal(await guest.page.getByRole('button', { name: 'Next track' }).isDisabled(), true);
-      await host.page.getByText('Room settings', { exact: true }).click();
+      await openRoomTab(host.page);
+      await host.page.getByText('Share hosting', { exact: true }).click();
       await openRoomTab(guest.page);
-      await guest.page.getByText('Room settings', { exact: true }).click();
       assert.equal(
         await host.page.getByRole('button', { name: 'Invite a co-host', exact: true }).isVisible(),
         true,

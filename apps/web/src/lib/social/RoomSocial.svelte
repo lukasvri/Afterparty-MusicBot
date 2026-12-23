@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createRoomSocialClient, type SocialView } from '#lib/social/room-social-client.ts';
+  import SettingGroup from '#lib/ui/SettingGroup.svelte';
   import { time, type Room } from '../../../../../lib/types.ts';
   let { room }: { room: Room } = $props();
   const code = $derived(room.code),
@@ -65,13 +66,9 @@
 </script>
 
 {#if eligible}
-  <section class="room-social" aria-label="Shared moments">
+  <SettingGroup title="Shared moments">
     <div class="social-heading">
-      <div>
-        <p class="eyebrow red">TOGETHER, IN THE MOMENT</p>
-        <h2>Shared moments</h2>
-        <p>Bookmark the best parts of this concert together.</p>
-      </div>
+      <p>Bookmark the best parts of this concert together.</p>
       <button class="button secondary" aria-expanded={open} onclick={() => (open = !open)}>
         {open ? 'Close moments' : 'Open moments'}
       </button>
@@ -155,43 +152,21 @@
         {/if}
       </div>
     {/if}
-  </section>
+  </SettingGroup>
 {/if}
 
 <style>
-  .room-social {
-    margin-top: 28px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--surface);
-    overflow: hidden;
-  }
   .social-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 24px;
-    padding: 28px;
-  }
-  .social-heading h2 {
-    font-size: 25px;
-    line-height: 1.25;
-    margin: 10px 0;
-    letter-spacing: -0.04em;
-  }
-  p {
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1.8;
-  }
-  .social-heading .eyebrow {
-    font-size: 10px;
+    gap: 16px;
   }
   .social-heading .button {
     flex-shrink: 0;
-  }
-  .social-body {
-    padding: 0 28px 28px;
+    min-height: 44px;
+    padding: 9px 14px;
+    font-size: 14px;
   }
   .social-meta button,
   .social-status button,
@@ -212,7 +187,7 @@
     gap: 16px;
     font-size: 13px;
     color: var(--muted);
-    margin-bottom: 24px;
+    margin-bottom: 12px;
   }
   .social-meta button,
   .social-status button {
@@ -229,12 +204,12 @@
   }
   .social-footnote {
     border-top: 1px solid var(--line);
-    margin-top: 24px;
-    padding-top: 18px;
+    margin-top: 12px;
+    padding-top: 14px;
     font-size: 13px;
   }
   .moment-form {
-    margin: 22px 0;
+    margin: 16px 0;
   }
   label {
     display: block;
@@ -258,7 +233,6 @@
   }
   .moment-form input {
     flex: 1;
-    width: 0;
   }
   .moments {
     margin: 0;
@@ -297,35 +271,16 @@
     border-radius: 12px;
     background: #101216;
   }
-  @media (max-width: 650px) {
-    .social-heading {
-      padding: 20px 18px;
-      align-items: flex-start;
-      gap: 15px;
-    }
-    .social-heading p:not(.eyebrow) {
-      display: none;
-    }
-    .social-heading h2 {
-      font-size: 18px;
-    }
-    .social-heading .eyebrow {
-      font-size: 10px;
-    }
-    .social-body {
-      padding: 0 18px 20px;
-    }
-    .moment-form > div {
-      flex-wrap: wrap;
-    }
-    .moment-form input {
-      flex-basis: 100%;
-    }
-    .moments li {
-      flex-wrap: wrap;
-    }
-    .moments a {
-      flex-basis: 100%;
-    }
+  .moment-form > div {
+    flex-wrap: wrap;
+  }
+  .moment-form input {
+    flex-basis: 100%;
+  }
+  .moments li {
+    flex-wrap: wrap;
+  }
+  .moments a {
+    flex-basis: 100%;
   }
 </style>
