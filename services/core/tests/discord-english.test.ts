@@ -9,7 +9,8 @@ const definitions = JSON.parse(
   readFileSync(new URL('../src/afterparty-commands.json', import.meta.url), 'utf8'),
 ) as {
   name: string;
-  description: string;
+  type?: number;
+  description?: string;
   options?: { name: string; options?: { name: string }[] }[];
 }[];
 function interaction(commandName: string, values: Record<string, unknown> = {}) {
@@ -179,6 +180,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
       'krutt:pause-resume',
       'krutt:skip',
       'krutt:stop',
+      'krutt:add',
       'krutt:queue',
       'krutt:loop',
       'krutt:shuffle',
@@ -187,7 +189,7 @@ test('English player labels keep persisted component IDs and the resume icon', (
   );
   assert.deepEqual(
     controls.map((c) => ('label' in c ? c.label : '')),
-    ['Previous', 'Resume', 'Skip', 'Stop', 'Queue', 'Loop', 'Shuffle', 'Save'],
+    ['Previous', 'Resume', 'Skip', 'Stop', 'Add', 'Queue', 'Loop', 'Shuffle', 'Save'],
   );
   assert.equal('emoji' in controls[1] && controls[1].emoji?.name, '▶️');
   assert.deepEqual(
@@ -374,8 +376,14 @@ test('guild startup submits the English definitions to a synthetic guild without
   try {
     await DiscordBot.prototype.start.call(bot as never, 'unused-synthetic-token');
     assert.deepEqual(registered, definitions);
-    assert.equal(registered!.length, 18);
-    assert.equal(new Set(registered!.map((d) => d.name)).size, 18);
+    assert.equal(registered!.length, 20);
+    assert.equal(new Set(registered!.map((d) => d.name)).size, 20);
+    // Discord allows capitals and spaces in a message command, and no description or choices.
+    const onMessages = registered!.filter((d) => d.type === 3);
+    for (const command of onMessages) {
+      assert.match(command.name, /^[A-Za-z ]{1,32}$/);
+      assert(!command.description && !command.options);
+    }
     const inspect = (nodes: { name: string; description?: string; options?: unknown[] }[]) => {
       for (const node of nodes) {
         assert.match(node.name, /^[a-z0-9-]{1,32}$/);
@@ -384,7 +392,7 @@ test('guild startup submits the English definitions to a synthetic guild without
         if (node.options) inspect(node.options as typeof nodes);
       }
     };
-    inspect(registered!);
+    inspect(registered!.filter((d) => !onMessages.includes(d)));
   } finally {
     if (bot.messageTimer) clearInterval(bot.messageTimer);
   }

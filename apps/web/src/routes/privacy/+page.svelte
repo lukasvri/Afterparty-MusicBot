@@ -57,19 +57,22 @@
   </ul>
   <p>
     The bot uses server and voice-state events. It does not request Discord’s Message Content,
-    Server Members or Presence privileged intents. Its audio engine sends music to voice channels;
-    it does not record participants’ conversations.
+    Server Members or Presence privileged intents. When someone chooses <strong>Play this</strong> on
+    a message, the bot reads that one message to find its music links or song name, and does not keep
+    the message. Its audio engine sends music to voice channels; it does not record participants’ conversations.
   </p>
   <h2>Visibility and service providers</h2>
   <p>
     Queues, current tracks and player messages are visible to people with access to the relevant
-    Discord channel or shared room. Room display names, requests and votes may be visible to other
-    participants. During Guess the Song, your name on the server, answers and points are visible to
-    the people in the bot’s voice channel and in the channel with the game’s message. Rooms are
-    private by default; choosing public visibility lists the room. Shared concert playback and
-    concert history can appear on the public website. Ordinary Discord music and private member
-    details are filtered from the public concert feed. Reactions in rooms and concerts are shown to
-    everyone listening, without a name.
+    Discord channel or shared room. If the bot has the permission for it, the current song is also
+    shown under the name of the voice channel, to everyone who can see that channel. Server managers
+    can turn this off. Room display names, requests and votes may be visible to other participants.
+    During Guess the Song, your name on the server, answers and points are visible to the people in
+    the bot’s voice channel and in the channel with the game’s message. Rooms are private by
+    default; choosing public visibility lists the room. Shared concert playback and concert history
+    can appear on the public website. Ordinary Discord music and private member details are filtered
+    from the public concert feed. Reactions in rooms and concerts are shown to everyone listening,
+    without a name.
   </p>
   <p>
     Discord processes bot interactions and optional sign-in. The website hosting platform and

@@ -4,6 +4,8 @@ import {ownerUpdateUrl} from './owner-update';
 import {hasPasswordSession} from './admin-session';
 export type GuildChoice={id:string;name:string;roomCode:string;installed:boolean};
 type Application={clientId:string;defaultGuildId:string;oauthReady:boolean;guilds:GuildChoice[]};
+// What the install link asks for. The last one, Set Voice Channel Status, is too high a bit for JavaScript's << operator.
+export const BOT_PERMISSIONS=String(3230720+2**48);
 const cookie=(request:Request,name:string)=>request.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith(name+'='))?.slice(name.length+1)??'';
 const token=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
 const header=(name:string,value:string,seconds:number)=>`${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${seconds}`;
@@ -22,7 +24,7 @@ export async function adminGuilds(request:Request){
   return {authenticated:true,method:'owner',globalAdmin:true,guilds:[] as GuildChoice[],invite:'',oauthReady:false,coreUnavailable:true,...(updateUrl?{ownerUpdateUrl:updateUrl}:{})};
  };
  let app:Application;try{app=await application();}catch(error){return ownerRecovery(error);}
- const session=await discordSession(request);const permissions=3230720;const invite=`https://discord.com/oauth2/authorize?client_id=${app.clientId}&scope=bot%20applications.commands&permissions=${permissions}`;
+ const session=await discordSession(request);const invite=`https://discord.com/oauth2/authorize?client_id=${app.clientId}&scope=bot%20applications.commands&permissions=${BOT_PERMISSIONS}`;
  const updateUrl=await ownerUpdateUrl(request),ownerUpdate=updateUrl?{ownerUpdateUrl:updateUrl}:{};
  if(session){let access:{user:{name:string};guilds:Array<{id:string;name:string}>};try{access=await coreRequest<typeof access>('/v1/oauth','POST',{operation:'guilds',tokenCipher:session.token_cipher});}catch(error){return ownerRecovery(error);}return {authenticated:true,method:'discord',globalAdmin:await isAdmin(request),user:access.user,guilds:access.guilds.map(g=>({...g,roomCode:app.guilds.find(s=>s.id===g.id)?.roomCode??'',installed:app.guilds.some(s=>s.id===g.id)})),invite,oauthReady:app.oauthReady,...ownerUpdate};}
  const owner=await isAdmin(request);return {authenticated:owner,globalAdmin:owner,method:owner?'owner':'discord',guilds:owner?app.guilds.filter(s=>s.id===app.defaultGuildId).map(g=>({...g,installed:true})):[],invite,oauthReady:app.oauthReady,...ownerUpdate};

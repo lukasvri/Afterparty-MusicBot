@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { playerEmbed } from '../src/player-message.ts';
 import type { Track } from '../src/types.ts';
+import { statusLine } from '../src/voice-status.ts';
 import { song, PEOPLE, setup, until, website } from './voice-quiz-fixture.ts';
 
 test('a whole game is played with buttons and ends with a scoreboard', async (t) => {
@@ -50,6 +51,37 @@ test('nothing gives the song away before the answer', async (t) => {
   assert.equal(g.store.history(10).length, 0);
   assert.equal(g.engine.historyEntries.length, 0);
   assert(!JSON.stringify(g.bot.engine.queue).includes(title));
+});
+
+test('the line under the voice channel names no song of the game, right or wrong', async (t) => {
+  const g = setup(t),
+    lines = new Set<string | null>(),
+    look = () => lines.add(statusLine(g.engine));
+  await g.engine.startTrack(song(1), 0);
+  g.engine.on('state', look);
+  const watch = setInterval(look, 1);
+  t.after(() => clearInterval(watch));
+  await g.command('start', { rounds: 3 });
+  const named: string[] = [];
+  for (let round = 1; round <= 2; round++) {
+    await g.question(round);
+    named.push(
+      ...g
+        .card()
+        .buttons.slice(0, 4)
+        .flatMap((b) => b.label.split(' · ')),
+    );
+    for (const who of PEOPLE) await g.press(who, g.right().custom_id);
+  }
+  await g.question(3);
+  await g.command('stop');
+  await until(() => g.engine.current?.id === song(1).id);
+  look();
+  assert.equal(named.length, 16);
+  // Between the music and the game there is a moment with neither.
+  lines.delete(null);
+  assert.deepEqual([...lines].sort(), ['🎵 Artist 1 · Song 1', '🎵 Guess the Song']);
+  for (const line of lines) for (const name of named) assert(!line!.includes(name), name);
 });
 
 test('the music waits for the first song and continues at its place afterwards', async (t) => {

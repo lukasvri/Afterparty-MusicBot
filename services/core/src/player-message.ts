@@ -4,13 +4,15 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  MessageFlags,
   StringSelectMenuBuilder,
   type Message,
 } from 'discord.js';
-import { onYouTube, UserError, type Track } from './types.ts';
+import { onYouTube, UserError, type PublicState, type Track } from './types.ts';
 import type { DiscordBot } from './discord.ts';
 import { concertLink } from './concert-links.ts';
 import { numericSettingBounds } from './settings.ts';
+import { counters } from './counters.ts';
 /** Afterparty's black/red identity, shared with the website theme. */
 export const brand = { red: 0xff263e, idle: 0x2b2b33, loading: 0x8a1c2a } as const;
 const BAR = 18;
@@ -26,14 +28,16 @@ const noise =
 /** Shortens text for Discord without leaving half an emoji at the end. */
 export const cut = (text: string, max: number) =>
   text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
-/** Markdown-safe single line, bounded for embed fields. Song titles drop upload noise. */
-export function plain(text: string, max = 80, song = true) {
+/** Bounded single line. Song titles drop upload noise. */
+export function tidy(text: string, max: number, song = true) {
   let line = String(text ?? '');
   if (song) line = line.replace(noise, '').replace(/\[.*?\]/g, '');
   line = line.replace(/\s+/g, ' ').trim();
-  const short = line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
-  return short.replace(/([\\*_`~|[\]])/g, '\\$1');
+  return line.length > max ? cut(line, max - 1).trimEnd() + '…' : line;
 }
+/** The same, markdown-safe for embed fields. */
+export const plain = (text: string, max = 80, song = true) =>
+  tidy(text, max, song).replace(/([\\*_`~|[\]])/g, '\\$1');
 const trackUrl = (track: { source?: string; url?: string; id: string }) =>
   !onYouTube(track) ? track.url : track.url || `https://www.youtube.com/watch?v=${track.id}`;
 const sourceName = (track: { source?: string }) =>
@@ -46,7 +50,7 @@ type QueueEntry = {
   radio?: boolean;
 };
 /** From this length on, the player has buttons to move around in a set. */
-const LONG_SET_SECONDS = 15 * 60;
+export const LONG_SET_SECONDS = 15 * 60;
 const totalTime = (queue: QueueEntry[]) =>
   queue.reduce((sum, t) => sum + (t.live || !Number.isFinite(t.duration) ? 0 : t.duration!), 0);
 function queueSummary(queue: QueueEntry[]) {
@@ -54,7 +58,14 @@ function queueSummary(queue: QueueEntry[]) {
   const total = totalTime(queue);
   return `${queue.length} track${queue.length === 1 ? '' : 's'}${total ? ` · ${formatTime(total)}` : ''}`;
 }
-export function playerEmbed(bot: DiscordBot) {
+/** True while the audible place moves by itself. Otherwise the card names the exact place. */
+const running = (bot: DiscordBot, state: PublicState) =>
+  state.playing && !state.buffering && !bot.engine.loading && !bot.engine.waitingForNetwork;
+/** When the song is over, as a Unix time in seconds. */
+const endOf = (state: PublicState) =>
+  Math.round(Date.now() / 1000 + (state.current?.duration ?? 0) - state.position);
+/** Discord counts down to `ends` by itself, so the card needs no edit for every second. */
+export function playerEmbed(bot: DiscordBot, ends = endOf(bot.engine.snapshot())) {
   const state = bot.engine.snapshot(),
     track = state.current,
     queue: QueueEntry[] = bot.engine.queue ?? [];
@@ -144,7 +155,9 @@ export function playerEmbed(bot: DiscordBot) {
         : '';
   const timeline = track.live
     ? '`● LIVE`'
-    : `\`${formatTime(state.position)}\` ${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\``;
+    : running(bot, state) && track.duration > 0
+      ? `${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\` · ends <t:${ends}:t> (<t:${ends}:R>)`
+      : `\`${formatTime(state.position)}\` ${progressBar(state.position, track.duration)} \`${formatTime(track.duration)}\``;
   embed.setDescription(
     [track.artist ? `**${plain(track.artist, 100)}**` : '', who, '', timeline]
       .filter((line, i) => line || i === 2)
@@ -296,7 +309,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Play',
         value:
-          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.',
+          '`/play` YouTube, Spotify or SoundCloud link or search. Prefix `sc:` to search SoundCloud.\nLeave the field empty to choose from your favorites and recent songs.\nOptions: `next` queues right after this song, `now` plays at once, `shuffle` mixes a playlist.\nPaste several links on separate lines to add them together, or press **Add** on the player.\nRight-click or long-press a message and choose **Apps** and **Play this** to play its links.',
       },
       {
         name: 'Control',
@@ -306,7 +319,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Queue and library',
         value:
-          '`/queue` shows the songs. Choose one there to play it next or remove it.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
+          '`/queue` shows the songs. Choose one there to play it next or remove it.\nIn a set of 15 minutes or more, **Save** keeps the moment you are at, and **Jump** goes to any time.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
       },
       {
         name: 'Concerts',
@@ -360,14 +373,17 @@ const icons: Record<string, string> = {
   back60: '⏪',
   forward60: '⏩',
   forward300: '⏩',
+  jump: '🎯',
   back10: '⏪',
   forward30: '⏩',
   queue: '📜',
   loop: '🔁',
   shuffle: '🔀',
   favorite: '⭐',
+  'save-whole': '⭐',
   again: '🔁',
   continue: '▶️',
+  add: '➕',
   restore: '↩️',
 };
 const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
@@ -375,7 +391,7 @@ const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
     .setCustomId('krutt:' + id)
     .setLabel(label)
     .setStyle(style)
-    .setEmoji(id === 'pause-resume' ? (label === 'Resume' ? '▶️' : '⏸️') : icons[id]);
+    .setEmoji(id === 'pause-resume' ? (label === 'Resume' ? '▶️' : '⏸️') : icons[id.split(':')[0]]);
 export function playerComponents(bot: DiscordBot) {
   const e = bot.engine;
   const playback = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -389,54 +405,53 @@ export function playerComponents(bot: DiscordBot) {
     control('stop', 'Stop', ButtonStyle.Danger),
   );
   const extras = new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control('add', 'Add'),
     control('queue', 'Queue'),
     control('loop', 'Loop', e.loop ? ButtonStyle.Success : ButtonStyle.Secondary),
     control('shuffle', 'Shuffle').setDisabled((e.queue?.length ?? 0) < 2),
     control('favorite', 'Save'),
   );
-  const concert = e.current?.concert ? concertLink(bot.site, bot.guildId) : '';
+  const rows = [playback, extras],
+    concert = e.current?.concert ? concertLink(bot.site, bot.guildId) : '';
   if (concert)
-    extras.addComponents(
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
+    rows.push(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Watch video').setURL(concert),
+      ),
     );
   const { current } = e;
-  if (!current || current.live || !(current.duration >= LONG_SET_SECONDS))
-    return [playback, extras];
+  if (!current || current.live || !(current.duration >= LONG_SET_SECONDS)) return rows;
   const seek = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...(
       [
         ['back60', '−1 min'],
         ['forward60', '+1 min'],
         ['forward300', '+5 min'],
+        ['jump', 'Jump'],
       ] as const
     ).map(([id, label]) => control(id, label).setDisabled(e.loading)),
   );
-  return [playback, seek, extras];
+  rows.splice(1, 0, seek);
+  return rows;
 }
 /** One way back into the music from the finished card. */
 export function finishedComponents(bot: DiscordBot) {
   if (bot.engine.lent) return [];
-  if (bot.engine.radioWaiting && !bot.engine.queue.length)
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        ...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []),
-        control('stop', 'Stop', ButtonStyle.Danger),
-      ),
-    ];
-  const cleared = bot.engine.cleared?.length ?? 0;
-  if (cleared && !bot.engine.suspended && !bot.engine.queue.length)
-    return [
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`),
-      ),
-    ];
-  const waiting = bot.engine.queue.length > 0;
-  if (bot.engine.suspended || (!waiting && !bot.engine.historyEntries?.length)) return [];
-  return [
-    new ActionRowBuilder<ButtonBuilder>().addComponents(
-      waiting ? control('continue', 'Continue') : control('again', 'Play again'),
-    ),
+  const row = (...buttons: ButtonBuilder[]) => [
+    new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons, control('add', 'Add')),
   ];
+  if (bot.engine.radioWaiting && !bot.engine.queue.length)
+    return row(
+      ...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []),
+      control('stop', 'Stop', ButtonStyle.Danger),
+    );
+  // Only `/play` or the lost voice connection itself can continue what is held.
+  if (bot.engine.suspended) return [];
+  if (bot.engine.queue.length) return row(control('continue', 'Continue'));
+  const cleared = bot.engine.cleared?.length ?? 0;
+  if (cleared)
+    return row(control('restore', `Bring back ${cleared} song${cleared === 1 ? '' : 's'}`));
+  return row(...(bot.engine.historyEntries?.length ? [control('again', 'Play again')] : []));
 }
 /** Secondary actions are private to the person opening the menu. */
 export function playerMoreComponents(bot: DiscordBot) {
@@ -455,6 +470,12 @@ export function playerMoreComponents(bot: DiscordBot) {
     ),
   ];
 }
+/** Under the private answer to Save, for someone who wanted the set and not the moment. */
+export const savedMomentComponents = (id: string, seconds: number) => [
+  new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control(`save-whole:${id}:${seconds}`, 'Save the whole set instead'),
+  ),
+];
 export function formatTime(seconds: number) {
   const n = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   return n >= 3600
@@ -469,12 +490,38 @@ const startsIn = (seconds: number | null) => {
     ? `, starts in about ${minutes} min`
     : `, starts in about ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 };
+/** Discord limits the edits of a message older than an hour. The number is not published. */
+const OLD_CARD_MS = 55 * 60000;
+const TOO_MANY_OLD_EDITS = 30046;
+const REPLACE_GAP_MS = 60000;
+/** Discord's library waits out a rate limit in silence. The card must not wait with it. */
+const EDIT_MS = 10000;
+/** The audio clock and the wall clock drift a little. Only a larger step is news. */
+const END_DRIFT_SECONDS = 5;
+/** Null when Discord has not answered in time. */
+async function editInTime<T>(edit: Promise<T>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      edit,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), EDIT_MS);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** One ordinary bot message in #musikk. Serial writes prevent duplicate posts. */
 export class PlayerMessage {
   private message: Message | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   private lastEdit = 0;
   private lastPayload = '';
+  private replacedAt = -Infinity;
+  private holds = 0;
+  private end = { entryId: '', at: 0 };
   private bot: DiscordBot;
   constructor(bot: DiscordBot) {
     this.bot = bot;
@@ -511,6 +558,36 @@ export class PlayerMessage {
     this.noticeKind = '';
     await this.update(true, true);
   }
+  /** The end that is shown, kept while the same song simply plays on. */
+  private songEnd() {
+    const { engine } = this.bot,
+      state = engine.snapshot(),
+      at = endOf(state),
+      entryId = running(this.bot, state) ? (engine.current?.entryId ?? '') : '';
+    if (!entryId || this.end.entryId !== entryId || Math.abs(this.end.at - at) > END_DRIFT_SECONDS)
+      this.end = { entryId, at };
+    return this.end.at;
+  }
+  /** One card lives across songs, so its age counts and not the song's. */
+  private old(message: Message) {
+    return Boolean(this.bot.engine.current) && Date.now() - message.createdTimestamp > OLD_CARD_MS;
+  }
+  /**
+   * Leaves the card alone until the returned function is called. A press draws the card itself
+   * when it is done, and what the music reports meanwhile would only draw it twice.
+   */
+  hold() {
+    let holding = true;
+    this.holds++;
+    return () => {
+      if (holding) this.holds--;
+      holding = false;
+    };
+  }
+  /** Too soon after the last edit, or somebody is about to draw the card anyway. */
+  private get resting() {
+    return this.holds > 0 || Date.now() - this.lastEdit < 2500;
+  }
   update(force = false, bringToBottom = false): Promise<void> {
     const bot = this.bot;
     if (
@@ -520,12 +597,11 @@ export class PlayerMessage {
       !bot.engine.store.get('player-message', null)
     )
       return Promise.resolve();
-    if (!bot.client.isReady() || (!force && Date.now() - this.lastEdit < 2500))
-      return Promise.resolve();
+    if (!bot.client.isReady() || (!force && this.resting)) return Promise.resolve();
     const job = this.tail
       .catch(() => {})
       .then(async () => {
-        if (!force && Date.now() - this.lastEdit < 2500) return;
+        if (!force && this.resting) return;
         const guild = bot.client.guilds.cache.get(bot.guildId);
         const channel =
           guild?.channels.cache.get(bot.musicChannelId) ||
@@ -558,18 +634,20 @@ export class PlayerMessage {
         if (!this.message && !bot.engine.current && !bot.engine.queue.length) return;
         const payload = {
           content: Date.now() < this.noticeUntil ? this.notice : '',
-          embeds: [playerEmbed(bot)],
+          embeds: [playerEmbed(bot, this.songEnd())],
           components: bot.engine.current ? playerComponents(bot) : finishedComponents(bot),
           allowedMentions: { parse: [] as never[] },
         };
         const fingerprint = JSON.stringify(payload);
         if (!bringToBottom && this.message && fingerprint === this.lastPayload) return;
         this.lastEdit = Date.now();
-        if (bringToBottom) {
+        const sendAgain = async (quiet: boolean) => {
           // Publish first: a failed send must leave the working player intact.
           const previous = this.message;
-          this.message = await channel.send(payload);
-          bot.engine.store.set('player-message', this.message.id);
+          this.message = await channel.send(
+            quiet ? { ...payload, flags: MessageFlags.SuppressNotifications } : payload,
+          );
+          this.lastPayload = fingerprint;
           if (previous && own(previous))
             await previous.delete().catch(async () => {
               await previous
@@ -580,21 +658,33 @@ export class PlayerMessage {
                 })
                 .catch(() => {});
             });
-          this.lastPayload = fingerprint;
-          return;
+          bot.engine.store.set('player-message', this.message.id);
+        };
+        if (bringToBottom) return sendAgain(false);
+        // At most once a minute, also when Discord refuses the new card.
+        const replace = () => {
+          if (Date.now() - this.replacedAt < REPLACE_GAP_MS) return null;
+          this.replacedAt = Date.now();
+          counters.add('card-replaced');
+          return sendAgain(true);
+        };
+        if (this.message && this.old(this.message)) {
+          const replaced = replace();
+          if (replaced) return replaced;
         }
+        const refused = async () => {
+          counters.add('card-edit-refused');
+          await replace();
+        };
         if (this.message) {
           try {
-            this.message = await this.message.edit(payload);
+            const edited = await editInTime(this.message.edit(payload));
+            if (edited === null) return await refused();
+            this.message = edited;
           } catch (error) {
-            if (
-              (
-                error as {
-                  code?: number;
-                }
-              ).code !== 10008
-            )
-              throw error;
+            const { code } = Object(error) as { code?: number };
+            if (code === TOO_MANY_OLD_EDITS) return refused();
+            if (code !== 10008) throw error;
             this.message = null;
           }
         }

@@ -14,6 +14,7 @@ const defaults = {
   radio: false,
   secondsToWaitAfterQueueEmpties: 60,
   leaveIfNoListeners: true,
+  voiceStatus: true,
   turnDownVolumeWhenPeopleSpeak: false,
   turnDownVolumeWhenPeopleSpeakTarget: 20,
   playlistLimit: 100,

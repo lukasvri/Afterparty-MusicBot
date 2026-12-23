@@ -11,6 +11,7 @@ export type Settings = {
   turnDownVolumeWhenPeopleSpeakTarget: number;
   crossfade: number;
   evenLoudness: boolean;
+  voiceStatus: boolean;
   radio: boolean;
   audioBitrateKbps: number;
 };
@@ -27,6 +28,7 @@ export const defaultSettings: Settings = {
   turnDownVolumeWhenPeopleSpeakTarget: 30,
   crossfade: 6,
   evenLoudness: true,
+  voiceStatus: true,
   radio: true,
   audioBitrateKbps: 192,
 };
@@ -125,6 +127,12 @@ export const settingGroups: readonly SettingGroup[] = [
         label: 'Leave when no listeners remain',
         toggle: true,
         help: 'Pause when everyone else leaves the voice channel, and disconnect after one minute.',
+      },
+      {
+        key: 'voiceStatus',
+        label: 'Show the song under the voice channel',
+        toggle: true,
+        help: 'Everyone who can see the channel sees it. The bot needs the Set Voice Channel Status permission, and leaves a status that somebody else wrote.',
       },
       {
         key: 'turnDownVolumeWhenPeopleSpeak',

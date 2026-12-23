@@ -12,6 +12,9 @@ import {
   type VoiceState,
   type ChatInputCommandInteraction,
   type ButtonInteraction,
+  type MessageContextMenuCommandInteraction,
+  type ModalMessageModalSubmitInteraction,
+  type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
   type VoiceBasedChannel,
   type Guild,
@@ -30,6 +33,8 @@ import {
   playerEmbed,
   playerComponents,
   playerMoreComponents,
+  savedMomentComponents,
+  LONG_SET_SECONDS,
   formatTime,
   queueView,
   listEmbed,
@@ -43,9 +48,12 @@ import { Engine } from './engine.ts';
 import { Metrics } from './metrics.ts';
 import { Commands } from './commands.ts';
 import { DiscordSink } from './audio.ts';
-import { UserError, type Track, type SavedQueue } from './types.ts';
+import { onYouTube, UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
+import { VoiceStatus, statusLine } from './voice-status.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
+import { addForm, jumpForm, readAddForm, readJumpForm } from './player-forms.ts';
+import { MUSIC_LINES, messageMusic, musicLines } from './music-links.ts';
 import { counters } from './counters.ts';
 import { suggestSets } from './festival-sets.ts';
 import { startTime } from './places.ts';
@@ -121,6 +129,91 @@ function logFailure(action: string, error: unknown) {
   const { name, code } = Object(error) as { name?: string; code?: string | number };
   console.warn(`Discord action ${action} failed: ${name ?? 'unknown'} ${code ?? ''}`.trim());
 }
+const refusal = (error: unknown) =>
+  error instanceof UserError ? error.message : 'The action could not be completed. Try again.';
+/** These answer the one who pressed. Every other button on the player answers on the card. */
+const PRIVATE_BUTTONS = new Set(['queue', 'favorite', 'more']);
+/** A fast press gives one new card. A slower one, such as finding a song, first shows that it works. */
+const SLOW_PRESS_MS = 1000;
+/** How long a private answer waits for the card. Discord may hold a refused edit back for long. */
+const CARD_WAIT_MS = 5000;
+/**
+ * Draws the card after something was done. That is done whether or not Discord takes the card,
+ * so a failure here gives a sentence to add and never an error.
+ */
+async function drawn(draw: () => Promise<unknown>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      draw(),
+      new Promise((resolve) => (timer = setTimeout(resolve, CARD_WAIT_MS))),
+    ]);
+    return '';
+  } catch (error) {
+    logFailure('card', error);
+    return error instanceof UserError
+      ? error.message
+      : 'Done. The player could not be shown right now.';
+  } finally {
+    clearTimeout(timer);
+  }
+}
+export type RawPacket = {
+  t?: string | null;
+  d?: {
+    guild_id?: string;
+    id?: string;
+    status?: string | null;
+    channels?: { id: string; status?: string | null }[];
+  } | null;
+};
+/** Close to the start, Save means the whole set. */
+const FIRST_MOMENT_SECONDS = 60;
+/** People press Save after the moment. */
+const LATE_PRESS_SECONDS = 10;
+/** Taking our line off the voice channel may not keep the bot there. */
+const LAST_WORD_MS = 500;
+/** Ends a private reply: the card is the answer, unless there is something more to say. */
+async function answerOnCard(
+  interaction:
+    ChatInputCommandInteraction | MessageContextMenuCommandInteraction | ModalSubmitInteraction,
+  draw: () => Promise<unknown>,
+  more = '',
+) {
+  const said = [await drawn(draw), more].filter(Boolean).join('\n');
+  await (said ? interaction.editReply(said) : interaction.deleteReply()).catch(() => {});
+}
+/** Adds what was asked for, and gives a sentence about the lines that could not be added. */
+async function addLines(
+  commands: Commands,
+  lines: string[],
+  author: string,
+  options: Parameters<Commands['add']>[2],
+) {
+  if (lines.length < 2) return { count: await commands.add(lines[0], author, options), more: '' };
+  const { count, failed } = await commands.addMany(lines, author, options);
+  if (!failed.length) return { count, more: '' };
+  const left = lines.length > MUSIC_LINES ? ` ${MUSIC_LINES} is the most for one time.` : '',
+    list = failed
+      .slice(0, MUSIC_LINES)
+      .map((line) => `\n• \`${cut(line.replaceAll('`', "'"), 120)}\``);
+  return {
+    count,
+    more: `Could not add ${failed.length} of ${lines.length}.${left}${list.join('')}`,
+  };
+}
+/** Without a chosen channel the player goes to one called "musikk", or to where it was asked for. */
+function chooseMusicChannel(
+  bot: Pick<DiscordBot, 'musicChannelId' | 'engine'>,
+  { guild, channel }: Pick<ChatInputCommandInteraction, 'guild' | 'channel'>,
+) {
+  if (bot.musicChannelId || !guild) return;
+  const target =
+    guild.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ?? channel;
+  if (!target?.isTextBased() || !('send' in target)) return;
+  bot.musicChannelId = target.id;
+  bot.engine.store.set('music-channel', target.id);
+}
 export class DiscordBot {
   metrics: Metrics;
   ownsClient: boolean;
@@ -143,6 +236,9 @@ export class DiscordBot {
   site: string;
   connection: VoiceConnection | null = null;
   playerMessage: PlayerMessage;
+  voiceStatus: VoiceStatus;
+  /** A connection that only waits for its line to be taken off the voice channel. */
+  private leaving: { finish: () => void; gone: Promise<void> } | null = null;
   quiz: DiscordQuiz;
   messageTimer: ReturnType<typeof setInterval> | null = null;
   lastActivity = '';
@@ -177,6 +273,26 @@ export class DiscordBot {
       new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates] });
     engine.ready = this.client.isReady();
     this.playerMessage = new PlayerMessage(this);
+    this.voiceStatus = new VoiceStatus(
+      {
+        put: (channelId, status) =>
+          this.client.rest.put(`/channels/${channelId}/voice-status`, { body: { status } }),
+        allowed: (channelId) => {
+          const guild = this.client.guilds.cache.get(this.guildId),
+            me = guild?.members.me,
+            channel = guild?.channels.cache.get(channelId);
+          return Boolean(
+            me && channel?.permissionsFor(me).has(PermissionFlagsBits.SetVoiceChannelStatus),
+          );
+        },
+        ask: () => {
+          // Newer than the library, which only knows the older gateway commands.
+          const question = { op: 43, d: { guild_id: this.guildId, fields: ['status'] } };
+          this.client.guilds.cache.get(this.guildId)?.shard?.send(question);
+        },
+      },
+      engine.store,
+    );
     this.quiz = new DiscordQuiz(this);
     commands.disconnect = () => this.disconnect();
     commands.diagnostic = () => this.diagnostic();
@@ -196,6 +312,7 @@ export class DiscordBot {
       });
       this.client.on(Events.ShardReconnecting, () => this.gatewayLost());
       this.client.on(Events.VoiceStateUpdate, (before, after) => this.voiceState(before, after));
+      this.client.on(Events.Raw, (packet: RawPacket) => this.rawEvent(packet));
     }
     engine.on(
       'playbackFailure',
@@ -218,9 +335,21 @@ export class DiscordBot {
         }
         // Someone started the music again from the website.
         if (this.emptyChannel && !engine.autoPaused) void this.playerMessage.tell('', 'empty');
+        this.voiceStatus.show(this.statusLine());
         void this.updateMessage();
       }),
     );
+  }
+  private statusLine() {
+    return this.testing ? null : statusLine(this.engine);
+  }
+  /** The library does not know these two events yet. */
+  rawEvent({ t, d }: RawPacket) {
+    if (d?.guild_id !== this.guildId) return;
+    if (t === 'VOICE_CHANNEL_STATUS_UPDATE' && d.id) this.voiceStatus.heard(d.id, d.status);
+    // A channel without a line may be left out of the answer, and then nothing is in the way.
+    if (t === 'CHANNEL_INFO')
+      for (const { id, status } of d.channels ?? []) this.voiceStatus.heard(id, status);
   }
   handleInteraction(interaction: Interaction) {
     if (interaction.guildId !== this.guildId) return;
@@ -237,8 +366,120 @@ export class DiscordBot {
       playerAction(interaction.customId).startsWith('queue-')
     )
       void this.queueInteraction(interaction);
+    else if (interaction.isButton() && ['add', 'jump'].includes(playerAction(interaction.customId)))
+      void this.openForm(interaction);
+    else if (interaction.isButton() && playerAction(interaction.customId).startsWith('save-whole:'))
+      void this.saveWhole(interaction);
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
+    else if (interaction.isMessageContextMenuCommand()) void this.playMessage(interaction);
+    else if (interaction.isModalSubmit() && playerAction(interaction.customId) === 'add')
+      void this.addChosen(interaction, () => readAddForm(interaction.fields));
+    else if (
+      interaction.isModalSubmit() &&
+      interaction.isFromMessage() &&
+      playerAction(interaction.customId).startsWith('jump:')
+    )
+      void this.press(interaction);
+  }
+  /** Discord accepts a form only as the first answer, so whether it is allowed is checked later. */
+  private async openForm(interaction: ButtonInteraction) {
+    const { current } = this.engine;
+    try {
+      if (playerAction(interaction.customId) === 'add')
+        await interaction.showModal(addForm(this.suggestions(interaction.user.id, '')));
+      else if (!current || current.live || !(current.duration > 0))
+        await interaction.reply({
+          content: 'This track cannot be seeked.',
+          flags: MessageFlags.Ephemeral,
+        });
+      else await interaction.showModal(jumpForm(current, this.moments(interaction.user.id)));
+    } catch (error) {
+      logFailure('form', error);
+    }
+  }
+  /** What the listener saved in the set that plays now, in the order it is played. */
+  private moments(author: string) {
+    return this.engine.store
+      .favorites(author)
+      .filter(({ query }) => youtubeId(query) === this.engine.current?.id)
+      .map(({ name, query }) => ({ name, seconds: startTime(query) }))
+      .filter(({ seconds }) => seconds > 0)
+      .sort((a, b) => a.seconds - b.seconds);
+  }
+  /** Keeps the song. In a long set it keeps the moment, which `/play` later starts at. */
+  private saveCurrent(author: string) {
+    const { current, store } = this.engine;
+    if (!current) throw new UserError('No track is playing.');
+    const plainLink = 'https://www.youtube.com/watch?v=' + current.id,
+      { position } = this.engine.snapshot();
+    if (
+      !onYouTube(current) ||
+      current.live ||
+      !(current.duration >= LONG_SET_SECONDS) ||
+      position < FIRST_MOMENT_SECONDS
+    ) {
+      store.favorite(author, current.title, current.url ?? plainLink);
+      return { content: '⭐ Saved to your favorites. See them with `/favorites list`.' };
+    }
+    const seconds = Math.floor(position - LATE_PRESS_SECONDS),
+      time = formatTime(seconds);
+    // The time comes first, since a long title is cut.
+    store.favorite(author, cut(`${time} · ${current.title}`, 80), `${plainLink}&t=${seconds}s`);
+    return {
+      content: `⭐ Saved this set at ${time}. Choose it in \`/play\` or \`/favorites use\` to start there.`,
+      components: savedMomentComponents(current.id, seconds),
+    };
+  }
+  private async saveWhole(interaction: ButtonInteraction) {
+    const { store } = this.engine,
+      author = interaction.user.id,
+      [, id, seconds] = playerAction(interaction.customId).split(':'),
+      link = 'https://www.youtube.com/watch?v=' + id,
+      moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
+    if (moment) {
+      store.removeFavorite(author, moment.name);
+      store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
+    }
+    await interaction
+      .update({
+        content: moment
+          ? '⭐ Saved the whole set to your favorites.'
+          : 'That moment is no longer saved.',
+        components: [],
+      })
+      .catch((error) => logFailure('save-whole', error));
+  }
+  /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
+  async playMessage(interaction: MessageContextMenuCommandInteraction) {
+    await this.addChosen(interaction, () => {
+      const { targetMessage: message } = interaction,
+        // A forwarded message has its words and previews in a copy of the original.
+        sources = [message, ...message.messageSnapshots.values()];
+      return {
+        lines: messageMusic(
+          sources.map(({ content }) => content).join('\n'),
+          sources.flatMap(({ embeds }) => embeds.map(({ url }) => url)),
+        ),
+        options: { next: interaction.commandName === 'Play this next' },
+      };
+    });
+  }
+  private async addChosen(
+    interaction: MessageContextMenuCommandInteraction | ModalSubmitInteraction,
+    read: () => { lines: string[]; options: Parameters<Commands['add']>[2] },
+  ) {
+    try {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const { lines, options } = read();
+      await this.sameVoice(interaction, { join: true });
+      chooseMusicChannel(this, interaction);
+      const { count, more } = await addLines(this.commands, lines, interaction.user.id, options);
+      await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false), more);
+    } catch (error) {
+      logFailure('add', error);
+      await interaction.editReply(refusal(error)).catch(() => {});
+    }
   }
   /** Turns the page, or removes or moves a song in the private queue view, in place. */
   async queueInteraction(interaction: ButtonInteraction | StringSelectMenuInteraction) {
@@ -268,10 +509,7 @@ export class DiscordBot {
       await interaction.editReply(queueView(this, Number(page), Number(size))).catch(() => {});
       await interaction
         .followUp({
-          content:
-            error instanceof UserError
-              ? error.message
-              : 'The action could not be completed. Try again.',
+          content: refusal(error),
           flags: MessageFlags.Ephemeral,
         })
         .catch(() => {});
@@ -282,7 +520,7 @@ export class DiscordBot {
     const words = query.toLocaleLowerCase().split(/\s+/),
       matches = (value: string, name: string) => {
         const text = name.toLocaleLowerCase();
-        return value.length <= 100 && words.every((word) => text.includes(word));
+        return value.trim() && value.length <= 100 && words.every((word) => text.includes(word));
       },
       choices = new Map<string, string>();
     // Leave room for recent songs below a long list of favorites.
@@ -310,7 +548,8 @@ export class DiscordBot {
       videos.add(video.id);
       choices.set(link, name);
     }
-    return [...left, ...choices]
+    // Discord refuses a menu with the same choice twice.
+    return [...new Map([...left, ...choices])]
       .slice(0, 25)
       .map(([value, name]) => ({ name: cut(name, 100), value }));
   }
@@ -335,8 +574,8 @@ export class DiscordBot {
         return;
       }
       const own = this.suggestions(interaction.user.id, query);
-      // A pasted link is already the answer.
-      if (query.length < 3 || /^https?:\/\//i.test(query)) {
+      // A pasted link, or a list, is already the answer.
+      if (query.length < 3 || /^https?:\/\/|[\r\n]/i.test(query)) {
         await interaction.respond(own);
         return;
       }
@@ -420,7 +659,11 @@ export class DiscordBot {
       return;
     }
     // Someone moved the bot. A later return or restart belongs in the new channel.
-    if (after.id === this.client.user?.id && after.channelId) this.saveChannel(after.channelId);
+    if (after.id === this.client.user?.id && after.channelId) {
+      this.saveChannel(after.channelId);
+      if (this.engine.connected && before.channelId !== after.channelId)
+        this.voiceStatus?.enter(after.channelId, this.statusLine());
+    }
     const channel = channelId ? after.guild.channels.cache.get(channelId) : undefined;
     if (this.testing || !channel?.isVoiceBased()) return;
     if (channel.members.some((m) => !m.user.bot)) this.listenerReturned();
@@ -613,6 +856,7 @@ export class DiscordBot {
     const previous = this.connection;
     this.connection = null;
     previous?.destroy();
+    this.leaving?.finish();
     const connection: VoiceConnection = joinVoiceChannel({
       guildId: this.guildId,
       channelId: channel.id,
@@ -644,6 +888,7 @@ export class DiscordBot {
     this.connection.subscribe(this.sink.player);
     this.engine.channelBitrate = channel.bitrate;
     this.engine.setConnection(true);
+    this.voiceStatus?.enter(channel.id, this.statusLine());
     this.watchVoiceRecovery(connection);
     this.connection.receiver.speaking.on('start', (id) => {
       if (id === this.client.user?.id) return;
@@ -770,12 +1015,37 @@ export class DiscordBot {
     this.voiceJoin = null;
     this.joining = false;
     if (connection && connection.state.status !== VoiceConnectionStatus.Destroyed) {
-      this.leftAt = performance.now();
-      connection.destroy();
-    }
+      const cleared = this.voiceStatus?.leave(
+        connection.state.status === VoiceConnectionStatus.Ready,
+      );
+      if (cleared) this.leaveAfter(connection, cleared);
+      else {
+        this.leftAt = performance.now();
+        connection.destroy();
+      }
+    } else this.voiceStatus?.leave(false);
     this.talking.clear();
     this.engine.ducking = false;
     this.engine.setConnection(false);
+  }
+  /** The music is over at once. Only the bot itself stays a moment, to take its line away. */
+  private leaveAfter(connection: VoiceConnection, cleared: Promise<void>) {
+    this.leaving?.finish();
+    let finish = () => {};
+    const gone = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => finish(), LAST_WORD_MS);
+      finish = () => {
+        clearTimeout(timer);
+        if (this.leaving?.finish === finish) this.leaving = null;
+        if (connection.state.status !== VoiceConnectionStatus.Destroyed) {
+          this.leftAt = performance.now();
+          connection.destroy();
+        }
+        resolve();
+      };
+    });
+    this.leaving = { finish, gone };
+    void cleared.then(finish);
   }
   async sameVoice(
     interaction: { guild: Guild | null; user: { id: string } },
@@ -812,46 +1082,97 @@ export class DiscordBot {
     if (!member.permissions.has(PermissionFlagsBits.ManageGuild))
       throw new UserError('You need Manage Server permission to change this setting.', 403);
   }
+  /** Does what a button on the card says, and returns how the card shows it. */
+  private async act(
+    id: string,
+    interaction: ButtonInteraction | ModalMessageModalSubmitInteraction,
+  ): Promise<() => Promise<unknown>> {
+    const e = this.engine,
+      user = interaction.user.id,
+      card = () => this.updateMessage(true);
+    if (id === 'continue') {
+      await this.sameVoice(interaction, { join: true });
+      if (!e.current && e.queue.length)
+        await this.commands.execute({ action: 'resume' }, 'discord', user);
+      return card;
+    }
+    if (id === 'restore') {
+      if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
+      await this.sameVoice(interaction, { join: true });
+      await this.commands.execute({ action: 'restore-cleared' }, 'discord', user);
+      return card;
+    }
+    if (id === 'again') {
+      const last = e.historyEntries.at(-1);
+      if (!last) throw new UserError('There is no song to play again. Use `/play`.');
+      await this.sameVoice(interaction, { join: true });
+      const count = await this.commands.add(
+        last.url ?? 'https://www.youtube.com/watch?v=' + last.id,
+        user,
+        { concert: last.concert === true },
+      );
+      return () => this.playerMessage.confirmQueue(count, last.concert === true);
+    }
+    await this.sameVoice(interaction, { ending: id === 'stop' });
+    const step = /^(back|forward)(\d{1,3})$/.exec(id);
+    if (step) {
+      if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
+      const by = (step[1] === 'back' ? -1 : 1) * Number(step[2]),
+        seconds = Math.max(0, Math.min(e.current.duration - 0.1, e.snapshot().position + by));
+      await this.commands.execute({ action: 'seek', seconds }, 'discord', user);
+      return card;
+    }
+    if (id.startsWith('jump:') && interaction.isModalSubmit()) {
+      const { current } = e;
+      if (!current || 'jump:' + current.entryId !== id)
+        throw new UserError('That set is no longer playing.');
+      const seconds = parseTime(readJumpForm(interaction.fields));
+      await this.commands.execute({ action: 'seek', seconds }, 'discord', user);
+      return card;
+    }
+    const action =
+      id === 'pause-resume' ? (e.paused ? 'resume' : 'pause') : id === 'previous' ? 'unskip' : id;
+    await this.commands.execute({ action }, 'discord', user);
+    return card;
+  }
+  /** Acts at once and answers on the card. Only a refusal is a message, to the one who pressed. */
+  async press(interaction: ButtonInteraction | ModalMessageModalSubmitInteraction) {
+    const id = playerAction(interaction.customId),
+      release = this.playerMessage.hold(),
+      slow = setTimeout(() => {
+        release();
+        void this.updateMessage(true).catch(() => {});
+      }, SLOW_PRESS_MS);
+    const work = this.act(id, interaction),
+      // Discord waits three seconds for this. The music does not wait for Discord.
+      answered = interaction.deferUpdate().catch((error) => logFailure(id, error));
+    try {
+      const draw = await work;
+      clearTimeout(slow);
+      release();
+      await drawn(draw);
+    } catch (error) {
+      logFailure(id, error);
+      release();
+      void this.updateMessage();
+      await answered;
+      await interaction
+        .followUp({ content: refusal(error), flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+    } finally {
+      clearTimeout(slow);
+      release();
+    }
+  }
   async interaction(interaction: ChatInputCommandInteraction | ButtonInteraction) {
+    if (interaction.isButton() && !PRIVATE_BUTTONS.has(playerAction(interaction.customId)))
+      return this.press(interaction);
     try {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       if (interaction.isButton()) {
         const id = playerAction(interaction.customId);
         const e = this.engine;
-        if (id === 'continue') {
-          await this.sameVoice(interaction, { join: true });
-          if (!e.current && e.queue.length)
-            await this.commands.execute({ action: 'resume' }, 'discord', interaction.user.id);
-          await this.updateMessage(true);
-          await interaction.deleteReply();
-          return;
-        }
-        if (id === 'restore') {
-          if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
-          await this.sameVoice(interaction, { join: true });
-          await this.commands.execute(
-            { action: 'restore-cleared' },
-            'discord',
-            interaction.user.id,
-          );
-          await this.updateMessage(true);
-          await interaction.deleteReply();
-          return;
-        }
-        if (id === 'again') {
-          const last = e.historyEntries.at(-1);
-          if (!last) throw new UserError('There is no song to play again. Use `/play`.');
-          await this.sameVoice(interaction, { join: true });
-          const count = await this.commands.add(
-            last.url ?? 'https://www.youtube.com/watch?v=' + last.id,
-            interaction.user.id,
-            { concert: last.concert === true },
-          );
-          await this.playerMessage.confirmQueue(count, last.concert === true);
-          await interaction.deleteReply();
-          return;
-        }
-        await this.sameVoice(interaction, { ending: id === 'stop' });
+        await this.sameVoice(interaction);
         if (id === 'more') {
           await interaction.editReply({
             content: 'More controls',
@@ -860,53 +1181,10 @@ export class DiscordBot {
           return;
         }
         if (id === 'favorite') {
-          if (!e.current) throw new UserError('No track is playing.');
-          e.store.favorite(
-            interaction.user.id,
-            e.current.title,
-            e.current.url ?? 'https://www.youtube.com/watch?v=' + e.current.id,
-          );
-          await interaction.editReply(
-            '⭐ Saved to your favorites. See them with `/favorites list`.',
-          );
+          await interaction.editReply(this.saveCurrent(interaction.user.id));
           return;
         }
-        if (id === 'queue') {
-          await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
-          return;
-        }
-        const step = /^(back|forward)(\d{1,3})$/.exec(id);
-        if (step) {
-          if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
-          await this.commands.execute(
-            {
-              action: 'seek',
-              seconds: Math.max(
-                0,
-                Math.min(
-                  e.current.duration - 0.1,
-                  e.snapshot().position + (step[1] === 'back' ? -1 : 1) * Number(step[2]),
-                ),
-              ),
-            },
-            'discord',
-            interaction.user.id,
-          );
-          await this.updateMessage(true);
-          await interaction.deleteReply();
-          return;
-        }
-        const action =
-          id === 'pause-resume'
-            ? e.paused
-              ? 'resume'
-              : 'pause'
-            : id === 'previous'
-              ? 'unskip'
-              : id;
-        await this.commands.execute({ action }, 'discord', interaction.user.id);
-        await this.updateMessage(true);
-        await interaction.deleteReply();
+        await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
         return;
       }
       const name = interaction.commandName,
@@ -920,16 +1198,9 @@ export class DiscordBot {
         if (boolean('split'))
           throw new UserError('Chapter splitting is not supported. Leave split off and try again.');
         await this.sameVoice(interaction, { join: true });
-        if (!this.musicChannelId && interaction.guild) {
-          const target =
-            interaction.guild!.channels.cache.find((c) => c.isTextBased() && c.name === 'musikk') ??
-            interaction.channel;
-          if (target?.isTextBased() && 'send' in target) {
-            this.musicChannelId = target.id;
-            e.store.set('music-channel', target.id);
-          }
-        }
-        const count = await this.commands.add(text('query', true), interaction.user.id, {
+        chooseMusicChannel(this, interaction);
+        const lines = musicLines(text('query', true));
+        const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
           next:
             name === 'play-next' ||
             boolean('next') ||
@@ -939,9 +1210,14 @@ export class DiscordBot {
           immediate: boolean('now') || boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false);
-        await this.updateMessage(true);
-        await interaction.deleteReply();
+        await answerOnCard(
+          interaction,
+          async () => {
+            await this.playerMessage.confirmQueue(count, false);
+            await this.updateMessage(true);
+          },
+          more,
+        );
         return;
       }
       if (name === 'config' || name === 'crossfade') {
@@ -967,9 +1243,10 @@ export class DiscordBot {
           const start = startTime(link),
             video = start ? `https://www.youtube.com/watch?v=${id}&t=${start}s` : id,
             count = await this.commands.add(video, interaction.user.id, { concert: true });
-          await this.playerMessage.confirmQueue(count, true);
-          await this.updateMessage(true);
-          await interaction.deleteReply();
+          await answerOnCard(interaction, async () => {
+            await this.playerMessage.confirmQueue(count, true);
+            await this.updateMessage(true);
+          });
         } else {
           const url = concertLink(this.site, this.guildId);
           await interaction.editReply(
@@ -1014,13 +1291,13 @@ export class DiscordBot {
         const favorite = favorites.find((f) => f.name === text('name', true));
         if (!favorite) throw new UserError('Favorite not found.');
         await this.sameVoice(interaction, { join: true });
-        const count = await this.commands.add(favorite.query, interaction.user.id, {
+        const lines = musicLines(favorite.query);
+        const { count, more } = await addLines(this.commands, lines, interaction.user.id, {
           next: boolean('immediate') || boolean('skip'),
           immediate: boolean('skip'),
           shuffle: boolean('shuffle'),
         });
-        await this.playerMessage.confirmQueue(count, false);
-        await interaction.deleteReply();
+        await answerOnCard(interaction, () => this.playerMessage.confirmQueue(count, false), more);
         return;
       }
       if (name === 'grab') {
@@ -1141,10 +1418,7 @@ export class DiscordBot {
         interaction.isButton() ? playerAction(interaction.customId) : interaction.commandName,
         error,
       );
-      const message =
-        error instanceof UserError
-          ? error.message
-          : 'The action could not be completed. Try again.';
+      const message = refusal(error);
       if (interaction.deferred || interaction.replied)
         await interaction.editReply(message).catch(() => {});
       else
@@ -1230,6 +1504,7 @@ export class DiscordBot {
     if (this.ownsMetrics) this.metrics.close();
     if (this.messageTimer) clearInterval(this.messageTimer);
     this.disconnect();
+    await this.leaving?.gone;
     if (this.ownsClient) await this.client.destroy();
   }
 }

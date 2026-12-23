@@ -10,7 +10,7 @@ import { Providers } from './providers.ts';
 import { DiscordSink } from './audio.ts';
 import { Engine } from './engine.ts';
 import { Commands } from './commands.ts';
-import { DiscordBot } from './discord.ts';
+import { DiscordBot, type RawPacket } from './discord.ts';
 import { createServers } from './server.ts';
 import { Publisher } from './publisher.ts';
 import { Guilds } from './guilds.ts';
@@ -125,6 +125,10 @@ client.on(Events.InteractionCreate, (i) => {
 client.on(Events.VoiceStateUpdate, (before, after) =>
   guilds.sessions.get(after.guild.id)?.bot.voiceState(before, after),
 );
+client.on(Events.Raw, (packet: RawPacket) => {
+  const id = packet.d?.guild_id;
+  if (id) guilds.sessions.get(id)?.bot.rawEvent(packet);
+});
 client.on(Events.ShardReconnecting, () => {
   for (const s of guilds.sessions.values()) s.bot.gatewayLost();
 });
