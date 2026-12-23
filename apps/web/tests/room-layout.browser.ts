@@ -534,6 +534,18 @@ for (const [width, height, host] of [
     assert.deepEqual(external, []);
   });
 
+test('a guest sees how many skip votes the room needs', async (t) => {
+  const { page, writes, errors } = await openRoom(t, { width: 1280, height: 720 });
+  await page.getByText('Room settings', { exact: true }).click();
+  await page.getByRole('button', { name: 'Vote to skip (0 of 3)', exact: true }).click();
+  await page.getByRole('button', { name: 'Vote to skip (1 of 2)', exact: true }).waitFor();
+  assert.deepEqual(
+    writes.map((body) => body.action),
+    ['skip-vote'],
+  );
+  assert.deepEqual(errors, []);
+});
+
 test('the TV shows the code of the remote, and Invite friends the ordinary one', async (t) => {
   const { page } = await openRoom(t, { width: 1280, height: 720, path: `/?room=${code}&tv=1` });
   await page.getByAltText('QR code to join this listening room').waitFor();

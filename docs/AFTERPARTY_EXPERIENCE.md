@@ -10,7 +10,7 @@ The Worker fallback advances expired tracks when a room is read. Unattended prog
 
 ## Authority and privacy
 
-The website verifies owner and cohost credentials before forwarding commands. Guests can request tracks, vote for queued tracks and vote to skip. Three distinct browser participant votes skip a track; this is casual browser participation, not verified-person voting. Votes do not automatically reorder the queue. Owners and cohosts retain manual ordering controls.
+The website verifies owner and cohost credentials before forwarding commands. Guests can request tracks, vote for queued tracks and vote to skip. A track is skipped when more than half of the devices in the room vote for it, and never more than three: one vote for one device, two for two or three, three from four on. Core counts the devices itself from its open live streams. A TV and a phone used as a remote are devices, a request cannot supply the number, and without a count (nobody has a live stream, or the website fallback runs the room) it takes three. When others leave after voting, nothing is skipped by itself, but the next press by anybody is enough. A vote that radio cannot follow keeps the song, as for the host. This is casual browser participation, not verified-person voting. Owners and cohosts retain manual ordering controls.
 
 Invitations are single-use, room-specific capabilities. Only owners can issue or revoke invitations or transfer ownership. Transfer revokes old cohosts and outstanding invitations. Invitation hashes stay in D1; immutable Core authority remains separate from transferable website ownership. Public snapshots use an explicit field allowlist and never contain invitation hashes, vote identities or host credentials.
 

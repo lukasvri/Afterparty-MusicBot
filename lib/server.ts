@@ -796,17 +796,18 @@ export async function mutate(
       { ...state, ...(command.action === "radio" ? { radio: command.enabled === true } : {}) },
       async (query) => (await searchVideos(request, query, true)).videos,
     );
+  const skipping = action === "next" || (action === "skip-vote" && needsRecommendation(state, command));
   let emptyEarlyNext = false;
   for (let attempt = 1; ; attempt++) {
     const now = Date.now(),
       position = roomPlaybackPosition(state, value.updated_at, now);
-    emptyEarlyNext = Boolean(action === "next" && state.current && state.radio !== false &&
+    emptyEarlyNext = Boolean(skipping && state.current && state.radio !== false &&
       !playableRoomQueue(state).length && !recommended && !finished(state, value.updated_at, now));
     // Match Core: save the normal prefetch cooldown before rejecting an empty
     // early skip. The same revision guard protects a newer pause or radio change.
     const next = changeRoom(state, {
       ...command, action: emptyEarlyNext ? "radio-prefetch" : action, now,
-    }, host, position, recommended);
+    }, host || emptyEarlyNext, position, recommended);
     recordRoomCommand(next, receipt);
     const result = await db()
       .prepare(

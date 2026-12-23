@@ -6,6 +6,7 @@ import {
   ROOM_LEASE_MS,
   ROOM_START_LEAD_MS,
   readRoomTimeline,
+  skipVotesNeeded,
   type RoomTimeline,
   type RoomVideo,
 } from './protocol.ts';
@@ -46,6 +47,8 @@ export class Rooms extends EventEmitter {
   radioCatalog: () => RadioCatalog = () => ({});
   /** How long a new video has to wait for the devices in this room. */
   startLead: (code: string) => number = () => ROOM_START_LEAD_MS;
+  /** How many devices have this room's live stream open, when somebody counts them. */
+  devices: (code: string) => number | undefined = () => undefined;
   private endings = new Map<string, ReturnType<typeof setTimeout>>();
   private advancing = new Set<string>();
   private radioLookups = new Map<string, Promise<RoomVideo | null>>();
@@ -129,6 +132,7 @@ export class Rooms extends EventEmitter {
     return {
       ...publicPlayback(room.state),
       ...roomCommandReceipt(room.state, room.version),
+      skipVotesNeeded: skipVotesNeeded(this.devices(code)),
       code,
       name: room.name,
       radio: room.state.radio !== false,
@@ -151,13 +155,16 @@ export class Rooms extends EventEmitter {
   }
   async control(code: string, input: Record<string, unknown>) {
     const room = this.load(code);
-    if (!needsRecommendation(room.state, input) || !this.search) return this.mutate(code, input);
+    if (!needsRecommendation(room.state, input, this.devices(code)) || !this.search)
+      return this.mutate(code, input);
     if (!guestActions.has(String(input.action)) && input.actorHash !== room.ownerHash)
       throw new UserError('Only the host can control playback.', 403);
     if (input.version !== room.version)
       throw new UserError('The room has changed. Try again.', 409);
     const lookupKey = `${code}:${room.version}`;
-    if (input.action === 'next') this.skipping.add(lookupKey);
+    // A vote only comes this far when it is the last one needed.
+    const skips = input.action === 'next' || input.action === 'skip-vote';
+    if (skips) this.skipping.add(lookupKey);
     let lookup = this.radioLookups.get(lookupKey);
     if (!lookup) {
       lookup = roomRecommendation(
@@ -192,7 +199,7 @@ export class Rooms extends EventEmitter {
       throw new UserError('Radio found no suitable songs. Try radio again or add a song.', 422);
     }
     if (
-      input.action === 'next' &&
+      skips &&
       room.state.radio !== false &&
       room.state.current &&
       !playableRoomQueue(room.state).length &&
@@ -202,7 +209,11 @@ export class Rooms extends EventEmitter {
       // The joined prefetch yields to next. Persist its normal cooldown before
       // rejecting the skip, or tick() would immediately repeat the empty lookup.
       // mutate keeps revision protection if another command won during lookup.
-      this.mutate(code, { ...input, action: 'radio-prefetch' });
+      this.mutate(code, {
+        action: 'radio-prefetch',
+        version: input.version,
+        actorHash: room.ownerHash,
+      });
       throw new UserError('Radio could not find the next song. Try again or add a song.', 422);
     }
     return this.mutate(code, input, recommended);
@@ -218,7 +229,7 @@ export class Rooms extends EventEmitter {
     const now = this.now();
     const state = changeRoom(
       room.state,
-      { ...input, now, startLeadMs: this.startLead(code) },
+      { ...input, now, startLeadMs: this.startLead(code), devices: this.devices(code) },
       input.actorHash === room.ownerHash,
       this.position(room, now),
       recommended,

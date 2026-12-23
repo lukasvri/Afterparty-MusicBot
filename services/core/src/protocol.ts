@@ -50,6 +50,7 @@ export type RoomTimeline = {
   history?: RoomVideo[];
   voteCounts?: Record<string, number>;
   skipVotes?: number;
+  skipVotesNeeded?: number;
   commandReceipt?: RoomCommandReceipt;
 };
 /** Browser-room seeks leave the same final second available on every authority. */
@@ -75,6 +76,12 @@ export function roomStartLead(leads: readonly (number | null)[]) {
 /** A device's own number from the stream address, or null when it has not measured itself. */
 export const readRoomLead = (value: string | null) =>
   value !== null && /^\d{1,4}$/.test(value) ? Number(value) : null;
+/**
+ * More than half of the devices in the room, and at most three. A TV and a phone used as a
+ * remote are devices too. Without a count, which no request may supply, it takes three.
+ */
+export const skipVotesNeeded = (devices?: number) =>
+  devices ? Math.min(3, Math.floor(devices / 2) + 1) : 3;
 /** Resuming the same, already buffered video only needs the update to reach devices. */
 export const ROOM_RESUME_LEAD_MS = 750;
 export const ROOM_LEASE_MS = 5000;
@@ -138,6 +145,7 @@ export function readRoomTimeline(value: unknown): RoomTimeline | null {
     r.viewers < 0 ||
     typeof r.isHost !== 'boolean' ||
     (r.startsAt !== undefined && !Number.isFinite(r.startsAt)) ||
+    (r.skipVotesNeeded !== undefined && !Number.isInteger(r.skipVotesNeeded)) ||
     (r.commandReceipt !== undefined &&
       (!r.commandReceipt ||
         !validRoomCommandId(r.commandReceipt.id) ||

@@ -1424,6 +1424,17 @@ test('D1 keeps both songs of two people who add at the same moment, and gives up
     assert.equal(f.roomState().queue.length, 3);
   } finally { f.close(); }
 });
+test('D1 asks for three skip votes, because it does not know the devices', async () => {
+  const f = fixture();
+  try {
+    await f.save('TESTROOM', { current: seed, queue: [next], playing: true, position: 5, radio: false });
+    const vote = async (visitor: string) => mutate(new Request(f.request.url, { headers: { 'x-afterparty-visitor': visitor.repeat(32) } }),
+      'TESTROOM', { action: 'skip-vote', version: f.roomRow().version, devices: 1, viewers: 1 });
+    await vote('a');
+    assert.equal((await vote('b')).room.current?.id, seed.id);
+    assert.equal((await vote('c')).room.current?.id, next.id);
+  } finally { f.close(); }
+});
 test('only a Core that nobody reached lets a room play on by itself', async (t) => {
   const f = fixture();
   try {

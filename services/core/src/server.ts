@@ -23,6 +23,7 @@ import {
   ROOM_START_LEAD_MS,
   readRoomLead,
   roomStartLead,
+  skipVotesNeeded,
 } from './protocol.ts';
 const LOST_STREAM_MS = 15000;
 /** Requests a minute. The website speaks for every visitor, so its signed calls need more. */
@@ -115,10 +116,13 @@ export async function createServers(engine: Engine, commands: Commands, options:
             code === room ? [roomLeads.get(client) ?? null] : [],
           ),
         );
-  const roomState = (code: string, joining = false) => ({
-    ...rooms.snapshot(code),
-    viewers: [...roomClients.values()].filter((value) => value === code).length + (joining ? 1 : 0),
-  });
+  const devices = (code: string) =>
+    [...roomClients.values()].filter((value) => value === code).length;
+  rooms.devices = devices;
+  const roomState = (code: string, joining = false) => {
+    const viewers = devices(code) + (joining ? 1 : 0);
+    return { ...rooms.snapshot(code), viewers, skipVotesNeeded: skipVotesNeeded(viewers) };
+  };
   /** Everybody already has a live stream open, so a reaction arrives there. It names nobody. */
   const shareReaction = (key: string, reaction: LiveReaction) => {
     const payload = 'data: ' + JSON.stringify({ type: 'reaction', reaction }) + '\n\n';
