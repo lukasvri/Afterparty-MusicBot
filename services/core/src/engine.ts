@@ -138,6 +138,7 @@ export class Engine extends EventEmitter {
     this.volume = this.settings.defaultVolume;
     this.queue = store.get<Track[]>('queue', []);
     this.radioSeed = store.get<Track | null>('radio-seed', null);
+    store.onSaveFailed = () => this.diagnostics.note('save-failed');
     const recovery = store.get<Recovery | null>('recovery', null);
     if (recovery?.track) this.requeue(recovery);
     sink.onUnderrun = (durationMs) => this.diagnostics.note('voice-underrun', durationMs);
@@ -210,10 +211,12 @@ export class Engine extends EventEmitter {
       this.historyEntries = this.historyEntries.slice(-50);
       const video = publicTrack(track);
       if (video)
-        this.store.transaction(() => {
-          this.store.record('core:' + track.entryId, video);
-          this.providers.rememberRadioTrack(track);
-        });
+        this.store.trySave(() =>
+          this.store.transaction(() => {
+            this.store.record('core:' + track.entryId, video);
+            this.providers.rememberRadioTrack(track);
+          }),
+        );
       this.changed();
     }
     const second = Math.floor(position);
@@ -317,8 +320,7 @@ export class Engine extends EventEmitter {
       this.queue.some((entry) => entry.entryId === this.restoringEntry)
     )
       return;
-    this.store.set(
-      'recovery',
+    this.saveRecovery(
       track
         ? {
             track,
@@ -328,6 +330,9 @@ export class Engine extends EventEmitter {
         : null,
     );
   }
+  private saveRecovery(recovery: Recovery | null) {
+    this.store.trySave(() => this.store.set('recovery', recovery));
+  }
   private playbackClock(duration?: number) {
     // Extraction can take seconds after a seek. Its intended offset is already
     // authoritative, but must not advance until an audible segment exists.
@@ -336,11 +341,13 @@ export class Engine extends EventEmitter {
       : positionFromSegments(this.segments, duration ?? this.sink.duration());
   }
   persist() {
-    this.store.setMany({
-      queue: this.queue,
-      current: this.current,
-      'radio-seed': this.radioSeed,
-    });
+    this.store.trySave(() =>
+      this.store.setMany({
+        queue: this.queue,
+        current: this.current,
+        'radio-seed': this.radioSeed,
+      }),
+    );
   }
   private anchorRadio(track: Track) {
     if (
@@ -942,6 +949,13 @@ export class Engine extends EventEmitter {
   rejectRadio(tracks: Track[], disliked = true) {
     const rejected = tracks.filter((track) => track.radio);
     if (!rejected.length) return;
+    // A skip must work although the list of skipped songs cannot be saved.
+    this.store.trySave(() => this.rememberRejected(rejected, disliked));
+    this.radioGeneration++;
+    this.radioAttempts = 0;
+    this.radioRetryAt = 0;
+  }
+  private rememberRejected(rejected: Track[], disliked: boolean) {
     const now = Date.now();
     const skipped = this.store.get<Record<string, number>>('radio-skips', {});
     for (const track of rejected) skipped[track.id] = now;
@@ -967,9 +981,6 @@ export class Engine extends EventEmitter {
         ].slice(-200),
       );
     }
-    this.radioGeneration++;
-    this.radioAttempts = 0;
-    this.radioRetryAt = 0;
   }
   restoreRadio(tracks: Track[]) {
     const restored = tracks.filter((track) => track.radio);
@@ -1113,11 +1124,11 @@ export class Engine extends EventEmitter {
     const held = this.interrupted();
     if (this.queue.some((t) => !t.radio)) {
       if (held && !held.track.radio) this.requeue(held);
-      else this.store.set('recovery', null);
+      else this.saveRecovery(null);
     } else {
       this.rememberCleared();
       this.queue = [];
-      this.store.set('recovery', null);
+      this.saveRecovery(null);
     }
     this.suspension = null;
   }
@@ -1189,7 +1200,7 @@ export class Engine extends EventEmitter {
       this.radioSeed = null;
       this.queue = [];
       this.historyEntries = [];
-      this.store.set('recovery', null);
+      this.saveRecovery(null);
     }
     this.persist();
     this.changed();

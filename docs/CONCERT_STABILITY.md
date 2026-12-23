@@ -69,7 +69,9 @@ condition instead of pretending that local settings control Discord.
 Admin diagnostics expose missing frames, longest interruption, maximum event-loop delay and
 up to 50 recent fixed-code audio events. FFmpeg stderr is reduced to fixed categories, never
 stored or displayed verbatim. Voice reconnects include elapsed time. Diagnostics are in memory
-and reset on restart. `/health` includes aggregate audio buffering/interruption information.
+and reset on restart. When the disk does not take Core's automatic saves (position, queue and
+history), the music goes on and administration says so until saving works again; the log and
+`save-failed` in the events repeat it at most once a minute. `/health` includes aggregate audio buffering/interruption information.
 Browser-local `window.afterpartyPlaybackDiagnostics()` returns bounded anonymous buffer and
 correction events; it does not upload them.
 

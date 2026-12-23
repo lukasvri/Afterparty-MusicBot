@@ -171,7 +171,8 @@ export async function createServers(engine: Engine, commands: Commands, options:
             'failed',
             error instanceof Error ? error.message : 'The command failed.',
           ),
-        );
+        )
+        .catch(() => console.warn('The result of a command could not be saved.'));
     }
     return { id, status: previous?.status ?? 'processing' };
   };
@@ -461,6 +462,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
             audio: {
               ...target.engine.diagnostics.snapshot(),
               ...target.engine.sink.diagnostics?.(),
+              savingFails: target.engine.store.savingFails,
             },
             guildId: target.id,
             roomCode: target.roomCode,

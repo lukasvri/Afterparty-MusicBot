@@ -3,8 +3,16 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { defaultSettings, type Settings, type PublicTrack } from './types.ts';
+/** SQLite refuses to write: a read-only file, a failing disk or a full one. */
+const DISK_ERRORS = new Set([8, 10, 13]);
+const SAVE_WARNING_MS = 60000;
 export class Store {
   db: DatabaseSync;
+  /** Playback goes on without its automatic saves. Set until they have worked for a while. */
+  savingFails = false;
+  onSaveFailed: (() => void) | null = null;
+  private saveFailedAt = 0;
+  private saveWarnedAt = -Infinity;
   private statements = new Map<string, StatementSync>();
   /** Reuse fixed SQL across clock ticks without retaining unbounded dynamic statements. */
   prepare(sql: string): StatementSync {
@@ -59,8 +67,30 @@ export class Store {
       fn();
       this.db.exec('RELEASE core_write');
     } catch (error) {
-      this.db.exec('ROLLBACK TO core_write; RELEASE core_write');
+      // A full disk makes SQLite undo everything itself. Trying again would hide why.
+      if (this.db.isTransaction) this.db.exec('ROLLBACK TO core_write; RELEASE core_write');
       throw error;
+    }
+  }
+  /**
+   * Only for what playback saves by itself, where nobody waits for the answer: the place in a
+   * song, the queue and what was played. Whoever asks for something to be saved must hear that
+   * it failed, so settings, favorites and bridge revisions never go through here.
+   */
+  trySave(save: () => void) {
+    const now = Date.now();
+    try {
+      save();
+      if (this.savingFails && now - this.saveFailedAt >= SAVE_WARNING_MS) this.savingFails = false;
+    } catch (error) {
+      // The extended code keeps the kind of error in its lowest byte.
+      if (!DISK_ERRORS.has(Number((error as { errcode?: number }).errcode) & 0xff)) throw error;
+      this.savingFails = true;
+      this.saveFailedAt = now;
+      if (now - this.saveWarnedAt < SAVE_WARNING_MS) return;
+      this.saveWarnedAt = now;
+      console.warn('Core cannot save. The disk may be full. The music goes on.');
+      this.onSaveFailed?.();
     }
   }
   setMany(values: Record<string, unknown>) {
@@ -135,6 +165,8 @@ export class Store {
     return null;
   }
   finishJob(id: string, status: string, result: string) {
+    // The bot can be removed from a server while one of its commands still runs.
+    if (!this.db.isOpen) return;
     this.prepare('UPDATE jobs SET status=?,result=? WHERE id=?').run(
       status,
       result.slice(0, 250),

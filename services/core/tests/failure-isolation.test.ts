@@ -1,0 +1,383 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Commands } from '../src/commands.ts';
+import { Engine } from '../src/engine.ts';
+import { Guilds, type GuildSession } from '../src/guilds.ts';
+import { Providers } from '../src/providers.ts';
+import { createServers } from '../src/server.ts';
+import { Store } from '../src/store.ts';
+import type { Sink } from '../src/audio.ts';
+import type { Track } from '../src/types.ts';
+import { deferred } from './deferred.ts';
+
+const A = '100000000000000001',
+  B = '100000000000000002',
+  KEY = 'synthetic-key';
+const song = (id: string, title = id): Track => ({
+  id,
+  entryId: 'entry-' + id,
+  title,
+  artist: 'Artist',
+  image: '',
+  duration: 3000,
+  live: false,
+  embeddable: true,
+  source: 'youtube',
+});
+function session(id: string, file = ':memory:') {
+  const store = new Store(file);
+  let ms = 0;
+  const sink: Sink = {
+    onIdle: null,
+    onError: null,
+    play() {},
+    pause() {},
+    resume() {},
+    stop() {},
+    duration: () => ms,
+    advancing: () => true,
+    buffering: () => false,
+  };
+  const engine = new Engine(store, new Providers(store, {}), sink);
+  clearInterval(engine.timer);
+  // Nothing here may look for music. A source that never answers keeps a start pending.
+  engine.providers.stream = () => new Promise(() => {});
+  engine.settings.radio = false;
+  const commands = new Commands(engine);
+  return {
+    id,
+    name: 'Server ' + id.at(-1),
+    roomCode: id === A ? 'DISCORD1' : 'D0ABCDEF',
+    engine,
+    commands,
+    bot: null as unknown as GuildSession['bot'],
+    store,
+    play(track: Track, offset = 0) {
+      engine.connected = true;
+      engine.current = track;
+      engine.segments = [{ track, startFrame: 0, offset }];
+    },
+    advance(seconds: number) {
+      ms += seconds * 1000;
+      engine.tick();
+    },
+    close() {
+      if (!store.db.isOpen) return;
+      commands.close();
+      engine.close();
+      store.close();
+    },
+  };
+}
+/** The real SQLITE_FULL: the file may not grow any more. Returns a way to give room again. */
+function fillDisk(store: Store) {
+  store.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  const { page_count } = store.db.prepare('PRAGMA page_count').get() as { page_count: number };
+  store.db.exec('PRAGMA max_page_count=' + page_count);
+  return () => store.db.exec('PRAGMA max_page_count=1000000');
+}
+
+test('a command that finishes after its server was removed disturbs nobody', async () => {
+  const guilds = new Guilds(A),
+    first = session(A),
+    second = session(B);
+  guilds.register(first);
+  guilds.register(second);
+  second.engine.connected = true;
+  const lookup = deferred<Track[]>();
+  second.engine.providers.resolve = () => lookup.promise;
+  const servers = await createServers(first.engine, first.commands, {
+    key: KEY,
+    origin: 'https://site.example',
+    publicPort: 0,
+    host: '127.0.0.1',
+    guilds,
+    isReady: () => true,
+  });
+  const base = `http://127.0.0.1:${(servers.publicServer.address() as AddressInfo).port}`;
+  try {
+    const accepted = await fetch(base + '/v1/command', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + KEY },
+      body: JSON.stringify({ id: randomUUID(), guildId: B, action: 'enqueue', query: 'song' }),
+    });
+    assert.equal(accepted.status, 200);
+    // The same steps as the GuildDelete handler in main.ts.
+    guilds.remove(B);
+    second.close();
+    lookup.reject(new Error('cancelled'));
+    // An unhandled rejection in these turns fails this test.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal((await fetch(base + '/health')).status, 200);
+  } finally {
+    await servers.close();
+    first.close();
+    second.close();
+  }
+});
+
+test('a command whose result cannot be saved fails alone', async (t) => {
+  const s = session(A),
+    warn = t.mock.method(console, 'warn', () => {});
+  s.engine.connected = true;
+  s.engine.providers.resolve = async () => [];
+  const servers = await createServers(s.engine, s.commands, {
+    key: KEY,
+    origin: 'https://site.example',
+    publicPort: 0,
+    host: '127.0.0.1',
+    isReady: () => true,
+  });
+  const base = `http://127.0.0.1:${(servers.publicServer.address() as AddressInfo).port}`;
+  try {
+    t.mock.method(s.store, 'finishJob', () => {
+      throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+    });
+    await fetch(base + '/v1/command', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + KEY },
+      body: JSON.stringify({ id: randomUUID(), action: 'enqueue', query: 'song' }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(warn.mock.callCount(), 1);
+    assert.equal((await fetch(base + '/health')).status, 200);
+  } finally {
+    await servers.close();
+    s.close();
+  }
+});
+
+test('a full disk does not stop the music, and the administrator sees it until saving works', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'afterparty-full-disk-')),
+    s = session(A, join(dir, 'core.sqlite')),
+    warn = t.mock.method(console, 'warn', () => {});
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const guilds = new Guilds(A);
+  guilds.register(s);
+  s.bot = { privateState: () => ({}) } as GuildSession['bot'];
+  const servers = await createServers(s.engine, s.commands, {
+    key: KEY,
+    origin: 'https://site.example',
+    publicPort: 0,
+    host: '127.0.0.1',
+    guilds,
+  });
+  const base = `http://127.0.0.1:${(servers.publicServer.address() as AddressInfo).port}`;
+  const audio = async () => {
+    const response = await fetch(base + '/v1/admin?guildId=' + A, {
+      headers: { Authorization: 'Bearer ' + KEY },
+    });
+    const detail = (await response.json()) as {
+      audio: { savingFails: boolean; events: { reason: string }[] };
+    };
+    return detail.audio;
+  };
+  try {
+    s.play(song('abcdefghijk'), 1500);
+    s.advance(2);
+    assert.equal((await audio()).savingFails, false);
+
+    const makeRoom = fillDisk(s.store);
+    const long = 'x'.repeat(60000);
+    // The clock, the next audible song and its history, a long set that is left, a skipped pick.
+    s.engine.current!.title = long;
+    s.advance(2);
+    s.play(song('bcdefghijkl', long), 1500);
+    s.advance(2);
+    s.engine.enqueue([song('cdefghijklm', long)]);
+    void s.engine.skip();
+    assert.equal(s.engine.current?.id, 'cdefghijklm');
+    s.play({ ...song('defghijklmn', long), radio: true });
+    s.engine.enqueue([song('efghijklmno', long)]);
+    void s.engine.skip();
+    assert.equal(s.engine.current?.id, 'efghijklmno');
+    const failing = await audio();
+    assert.equal(failing.savingFails, true);
+    assert.equal(failing.events.filter((e) => e.reason === 'save-failed').length, 1);
+    assert.equal(warn.mock.callCount(), 1, 'one warning a minute is enough');
+    // Somebody who saves on purpose must still be told.
+    assert.throws(() => s.store.set('settings', long.repeat(9)), { errcode: 13 });
+
+    makeRoom();
+    now += 61000;
+    s.engine.checkpoint();
+    assert.equal((await audio()).savingFails, false);
+    assert.equal(s.store.get<{ track: Track }>('recovery', null!).track.id, 'efghijklmno');
+    s.engine.stop();
+  } finally {
+    await servers.close();
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a sleep timer still stops the music when the disk is full', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'warn', () => {});
+  const s = session(A);
+  try {
+    s.play(song('abcdefghijk'));
+    await s.commands.execute({ action: 'sleep', minutes: 1 });
+    const set = t.mock.method(s.store, 'set', () => {
+      throw Object.assign(new Error('database or disk is full'), { errcode: 13 });
+    });
+    t.mock.timers.tick(60000);
+    assert.equal(s.engine.current, null);
+    set.mock.restore();
+  } finally {
+    s.close();
+  }
+});
+
+test('a failed transaction reports its own error, also when SQLite has already undone it', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'afterparty-rollback-')),
+    store = new Store(join(dir, 'core.sqlite'));
+  try {
+    store.set('kept', 1);
+    const makeRoom = fillDisk(store);
+    assert.throws(
+      () => store.setMany({ kept: 2, large: 'x'.repeat(200000) }),
+      (error: { errcode?: number }) => error.errcode === 13,
+    );
+    assert.equal(store.db.isTransaction, false);
+    assert.equal(store.get('kept', 0), 1);
+    makeRoom();
+    assert.throws(
+      () =>
+        store.transaction(() => {
+          store.set('kept', 3);
+          throw new Error('own error');
+        }),
+      /own error/,
+    );
+    assert.equal(store.get('kept', 0), 1);
+    // Only a disk that cannot take the data is tolerated. Everything else is a fault.
+    assert.throws(() => store.trySave(() => store.db.exec('NOT SQL')));
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** The real main.ts in its own process. Only Discord's client is replaced. */
+async function core(refusedStarts: number, refused = B) {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await new Promise((resolve) => probe.once('listening', resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  const data = mkdtempSync(join(tmpdir(), 'afterparty-startup-'));
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      new URL('./offline-catalog.ts', import.meta.url).href,
+      '--import',
+      new URL('./offline-discord.ts', import.meta.url).href,
+      new URL('../src/main.ts', import.meta.url).pathname.replace(/^\/(?=[A-Z]:)/, ''),
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        DATA_DIR: data,
+        CORE_PORT: String(port),
+        DISCORD_GUILD_ID: A,
+        PUBLIC_SITE_ADMIN_KEY: KEY,
+        PUBLIC_SITE_URL: 'https://site.example',
+        REFUSED_GUILD: refused,
+        REFUSED_STARTS: String(refusedStarts),
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    },
+  );
+  let output = '';
+  child.stdout.on('data', (chunk) => (output += chunk));
+  child.stderr.on('data', (chunk) => (output += chunk));
+  const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+  let ended = false;
+  void exited.then(() => (ended = true));
+  const base = `http://127.0.0.1:${port}`;
+  return {
+    base,
+    exited,
+    child,
+    output: () => output,
+    async until(ready: () => Promise<boolean>) {
+      for (let n = 0; n < 200 && !ended; n++) {
+        if (await ready().catch(() => false)) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.fail('Core did not get there: ' + output);
+    },
+    servers: async () => {
+      const response = await fetch(base + '/v1/application', {
+        headers: { Authorization: 'Bearer ' + KEY },
+      });
+      const { guilds } = (await response.json()) as { guilds: { id: string }[] };
+      return guilds
+        .map((guild) => guild.id)
+        .sort()
+        .join();
+    },
+    async close() {
+      child.kill();
+      await exited;
+      rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    },
+  };
+}
+
+test('Core listens although one server refuses to start, and that server returns by itself', async () => {
+  const app = await core(2);
+  try {
+    await app.until(async () => (await app.servers()).startsWith(A));
+    assert.match(app.output(), /could not be started/);
+    assert.equal((await fetch(app.base + '/health')).status, 200);
+    await app.until(async () => (await app.servers()) === [A, B].join());
+  } finally {
+    await app.close();
+  }
+});
+
+test('the default server can also return after a refused start, with a running clock', async () => {
+  const app = await core(2, A);
+  try {
+    await app.until(async () => (await app.servers()) === B);
+    await app.until(async () => {
+      const stream = await fetch(app.base + '/events?guildId=' + A, {
+        headers: { Origin: 'https://site.example' },
+        signal: AbortSignal.timeout(3000),
+      });
+      const reader = stream.body!.getReader();
+      await reader.read();
+      // Only the engine's own timer sends another state without a change.
+      const { done } = await reader.read();
+      await reader.cancel();
+      return !done;
+    });
+    assert.equal(await app.servers(), [A, B].join());
+  } finally {
+    await app.close();
+  }
+});
+
+test('Core stops answering before it closes a database', async () => {
+  const app = await core(0);
+  try {
+    await app.until(async () => (await app.servers()) === [A, B].join());
+    app.child.stdin.write('stop\n');
+    assert.equal(await app.exited, 0);
+    const order = app.output().match(/closed (?:http|database)/g);
+    assert.deepEqual(order, ['closed http', 'closed database', 'closed database']);
+  } finally {
+    await app.close();
+  }
+});

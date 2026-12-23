@@ -207,7 +207,8 @@ export class Commands {
     this.sleep = null;
     if (this.sleepUntil === null) return;
     this.sleepUntil = null;
-    this.engine.store.set('sleep-until', null);
+    // The music has to stop at this moment, whether or not the disk takes the note.
+    this.engine.store.trySave(() => this.engine.store.set('sleep-until', null));
   }
   /** Call before saved playback continues. A moment that has passed stops it here. */
   restoreSleep() {
