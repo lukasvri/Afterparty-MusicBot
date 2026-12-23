@@ -94,6 +94,18 @@ function fixture(
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status });
 
+test('one song that is refused gives the reason and no count', async () => {
+  const f = fixture(async (_path, init) =>
+    init.method === 'POST' ? json({ error: 'The queue is full.' }, 409) : json(room()),
+  );
+  try {
+    await f.client.join('ROOM0001');
+    await assert.rejects(f.client.append(['newtrack001']), { message: 'The queue is full.' });
+  } finally {
+    f.client.destroy();
+  }
+});
+
 test('library retry skips confirmed tracks and uses each new room revision', async () => {
   let snapshot = room(),
     fail = true;

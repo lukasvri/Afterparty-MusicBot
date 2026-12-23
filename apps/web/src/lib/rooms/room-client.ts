@@ -1078,9 +1078,12 @@ export function createRoomClient(options: RoomClientOptions = {}) {
             publish({ error: '' });
             continue;
           }
-          throw new Error(
-            `${added} tracks added. ${current(target) ? state.error || 'Adding was interrupted.' : 'The room changed.'} Check the queue before retrying.`,
-          );
+          const reason = current(target)
+            ? state.error || 'Adding was interrupted.'
+            : 'The room changed.';
+          // One refused song needs no count.
+          if (missing.length === 1) throw new Error(reason);
+          throw new Error(`${added} tracks added. ${reason} Check the queue before retrying.`);
         }
         added++;
       }
