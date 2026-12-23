@@ -1,6 +1,8 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import type { ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Commands } from '../src/commands.ts';
 import { Engine } from '../src/engine.ts';
@@ -77,6 +79,8 @@ async function core(t: TestContext) {
     );
     return seen;
   };
+  let served: ServerResponse;
+  servers.publicServer.on('request', (_request, response) => (served = response));
   const room = (input: object) =>
     status('/v1/rooms', { method: 'POST', headers: signed, body: JSON.stringify(input) });
   assert.equal(
@@ -97,19 +101,23 @@ async function core(t: TestContext) {
     status,
     flood,
     readRoom: () => room({ operation: 'read', code: 'TESTROOM' }),
-    async stream(headers: Record<string, string>) {
+    base,
+    async stream(headers: Record<string, string>, query = 'room=TESTROOM') {
       const controller = new AbortController();
-      const response = await fetch(base + '/events?room=TESTROOM', {
+      const response = await fetch(base + '/events?' + query, {
         headers: { Origin: origin, ...headers },
         signal: controller.signal,
       });
       if (response.ok) streams.set(controller, response);
       else await response.arrayBuffer();
+      const gone = once(served, 'close');
       return {
         status: response.status,
-        close: () => {
+        /** Resolves when Core knows it too. */
+        close: async () => {
           streams.delete(controller);
           controller.abort();
+          await gone;
         },
       };
     },
@@ -198,7 +206,7 @@ test('one visitor of the website cannot take the live connections of the others'
     assert.equal(stranger.status, 200);
   }
   assert.equal((await app.stream(visitor('b'))).status, 200);
-  mine[0].close();
+  void mine[0].close();
   for (let n = 0; n < 50; n++) {
     const again = await app.stream(visitor('a'));
     if (again.status === 200) return;
@@ -217,6 +225,65 @@ test('one visitor of the website cannot use up the live requests of the others',
   assert.equal((await app.stream(signed)).status, 200);
 });
 
+test('a remote that goes away does not make the next song wait, but a lost player does', async (t) => {
+  const app = await core(t),
+    owner = 'a'.repeat(64),
+    video = (id: string) => ({
+      id,
+      title: id,
+      artist: 'Artist',
+      image: '',
+      duration: 200,
+      live: false,
+      embeddable: true,
+    });
+  const rooms = async (input: object) => {
+    const response = await fetch(app.base + '/v1/rooms', {
+      method: 'POST',
+      headers: signed,
+      body: JSON.stringify({ code: 'SONGROOM', ...input }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()) as {
+      room: { version: number; startsAt: number; serverTime: number };
+    };
+  };
+  await rooms({
+    operation: 'import',
+    name: 'Songs',
+    owner_hash: owner,
+    state: {
+      current: video('aaaaaaaaaaa'),
+      queue: ['bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'].map(video),
+      playing: true,
+      position: 0,
+      radio: false,
+    },
+    version: 1,
+    updated_at: Date.now(),
+    expires_at: Date.now() + 600000,
+  });
+  const next = async () => {
+    const { version } = (await rooms({ operation: 'read' })).room;
+    const { room } = await rooms({
+      operation: 'mutate',
+      action: 'next',
+      version,
+      actorHash: owner,
+    });
+    // The clock can move on by a millisecond between the start and the answer.
+    return Math.round((room.startsAt - room.serverTime) / 50) * 50;
+  };
+  await app.stream({}, 'room=SONGROOM&lead=200');
+  const tv = await app.stream({}, 'room=SONGROOM&lead=200'),
+    remote = await app.stream({}, 'room=SONGROOM&lead=0');
+  assert.equal(await next(), 600);
+  await remote.close();
+  assert.equal(await next(), 600);
+  await tv.close();
+  assert.equal(await next(), 1500);
+});
+
 test('half of the live connections are kept for signed streams', async (t) => {
   const app = await core(t);
   const unsigned = [];
@@ -225,7 +292,7 @@ test('half of the live connections are kept for signed streams', async (t) => {
   assert.equal((await app.stream({})).status, 503);
   for (let n = 0; n < 64; n++) assert.equal((await app.stream(signed)).status, 200);
   assert.equal((await app.stream(signed)).status, 503, 'the total stays bounded');
-  unsigned[0].close();
+  void unsigned[0].close();
   for (let n = 0; n < 50; n++) {
     const again = await app.stream({});
     if (again.status === 200) return;

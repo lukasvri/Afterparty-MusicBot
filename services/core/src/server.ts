@@ -359,7 +359,7 @@ export async function createServers(engine: Engine, commands: Commands, options:
           }
           eventClients.delete(response);
           eventGuilds.delete(response);
-          if (code) {
+          if (code && roomLeads.get(response) !== 0) {
             for (const [room, at] of lostStreams)
               if (Date.now() - at >= LOST_STREAM_MS) lostStreams.delete(room);
             lostStreams.set(code, Date.now());
