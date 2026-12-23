@@ -144,7 +144,7 @@ test('an old engine lets go of a long-lived signal when the request is over', ()
   }));
 
 test('an engine that keeps no reason still says why', () =>
-  without(['any', 'timeout'], () => {
+  without(['any', 'timeout'], async () => {
     const abort = AbortController.prototype.abort,
       reason = Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason')!;
     // Chromium 94 has neither the argument nor the property.
@@ -158,6 +158,13 @@ test('an engine that keeps no reason still says why', () =>
       user.abort();
       assert.equal(both.reason.name, 'AbortError');
       assert.throws(() => throwIfAborted(user.signal), { name: 'AbortError' });
+      // The request reads the reason while the abort event runs, not after it.
+      const limited = anySignal([new AbortController().signal, timeoutSignal(20)]);
+      const heard = await new Promise((resolve) =>
+        limited.addEventListener('abort', () => resolve(limited.reason?.name)),
+      );
+      assert.equal(heard, 'TimeoutError');
+      assert.equal(limited.reason.name, 'TimeoutError');
     } finally {
       AbortController.prototype.abort = abort;
       Object.defineProperty(AbortSignal.prototype, 'reason', reason);
