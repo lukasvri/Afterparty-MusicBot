@@ -2390,7 +2390,12 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       [3840, 2160],
       [2560, 1440],
       [1920, 1080],
+      [1920, 945],
+      [1380, 780],
+      [1280, 900],
       [390, 844],
+      [667, 331],
+      [320, 568],
     ]) {
       await page.setViewportSize({ width, height });
       await openRoomTab(page);
@@ -2400,6 +2405,11 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
       assert(
         player && Math.abs(player.width - width) <= 1 && Math.abs(player.height - height) <= 1,
         'the video surface fills the entire browser tab',
+      );
+      assert.equal(
+        await page.locator('.audio-stage').evaluate((node) => getComputedStyle(node).borderRadius),
+        '0px',
+        'the page does not show through its corners',
       );
       const exit = page.getByRole('button', { name: 'Exit theater mode', exact: true });
       const exitBox = await exit.boundingBox();
@@ -2411,10 +2421,21 @@ test('theater mode fills the browser tab, keeps the iframe and search draft, and
           exitBox.y + exitBox.height <= height,
       );
       const video = await page.locator('.audio-stage iframe').boundingBox();
+      assert(video && exitBox);
       assert(
-        video && exitBox && exitBox.y + exitBox.height <= video.y && video.height >= height - 80,
-        'the way out stands above the video, where YouTube has its own buttons',
+        exitBox.y + exitBox.height <= video.y || exitBox.x >= video.x + video.width,
+        `the way out stands beside the video, where YouTube has its own buttons, ${width}`,
       );
+      assert(exitBox.width <= 44 && exitBox.height <= 44, 'the way out is small');
+      assert(
+        video.x >= 0 && video.y >= 0 && video.x + video.width <= width + 1,
+        'the whole video is on the screen',
+      );
+      assert(video.y + video.height <= height + 1 && video.height >= 200);
+      const fits = Math.min(width, (height * 16) / 9);
+      assert(video.width >= fits - 52, `the video fills the window, ${width}: ${video.width}`);
+      // A window that is not 16:9 has room for the button, so the video gives up nothing.
+      if (height === 945) assert(video.height >= height - 1);
       assert.equal(
         await page.evaluate(() => getComputedStyle(document.documentElement).overflow),
         'hidden',

@@ -43,6 +43,7 @@
   class={['button secondary', { expanded: active, 'phone-icon': !active }]}
   bind:this={button}
   aria-pressed={active}
+  title={active ? 'Exit theater mode' : undefined}
   aria-controls={controls}
   onclick={async (event) => {
     const button = event.currentTarget;
@@ -52,19 +53,31 @@
     button.focus({ preventScroll: true });
   }}
 >
-  <Icon name="theater" size={16} /><span class={{ 'phone-hidden': !active }}>
+  <Icon name="theater" size={active ? 22 : 16} /><span class={active ? 'sr-only' : 'phone-hidden'}>
     {active ? 'Exit theater mode' : 'Theater mode'}
   </span>
 </button>
 
 <style>
-  .expanded {
+  /* Small, so that it has room beside the video. See `--theater-exit` in AppTheme. */
+  button.button.expanded {
     position: fixed;
     z-index: 102;
-    top: calc(8px + env(safe-area-inset-top));
-    right: max(16px, env(safe-area-inset-right));
-    background: #101216ee;
+    top: calc(4px + env(safe-area-inset-top));
+    right: calc(4px + env(safe-area-inset-right));
+    display: grid;
+    place-content: center;
+    width: var(--theater-exit);
+    height: var(--theater-exit);
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: #e4e5ec;
+  }
+  button.button.expanded:hover {
+    background: #ffffff1f;
     color: white;
-    box-shadow: 0 4px 20px #0008;
   }
 </style>

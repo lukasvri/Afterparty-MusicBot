@@ -295,8 +295,8 @@
         --control-height: 56px;
       }
     }
-    body .theater-mode .audio-stage:not(.fullscreen),
-    body .theater-mode .concert-art {
+    body .theater-mode.theater-mode.theater-mode .audio-stage:not(.fullscreen),
+    body .theater-mode.theater-mode.theater-mode .concert-art {
       position: fixed;
       inset: 0;
       z-index: 100;
@@ -312,8 +312,43 @@
     .theater-mode .concert-art img {
       object-fit: contain;
     }
-    /* YouTube has buttons in every corner of the video, so the way out gets a row of its own. */
-    body .theater-mode .audio-stage:not(.fullscreen) > .player-mount,
+    /*
+     * YouTube has buttons in every corner of the video, so the way out stands beside it. The
+     * video is as large as it can be with the button at its side, or above it, whichever is
+     * larger. Most windows are not 16:9, and then it fills one direction completely.
+     */
+    :root {
+      --theater-exit: 36px;
+      --theater-high: 100vh;
+    }
+    @media (pointer: coarse) {
+      :root {
+        --theater-exit: 44px;
+      }
+    }
+    @supports (height: 100dvh) {
+      :root {
+        --theater-high: 100dvh;
+      }
+    }
+    body .theater-mode .audio-stage:not(.fullscreen) > .player-mount {
+      --side: calc(var(--theater-exit) + 8px + env(safe-area-inset-right));
+      --above: calc(var(--theater-exit) + 8px + env(safe-area-inset-top));
+      --wide: max(
+        min(100vw - var(--side), var(--theater-high) * 16 / 9),
+        min(100vw, (var(--theater-high) - var(--above)) * 16 / 9)
+      );
+      --tall: max(200px, var(--wide) * 9 / 16);
+      position: absolute;
+      left: max(0px, min((100vw - var(--wide)) / 2, 100vw - var(--side) - var(--wide)));
+      top: min(
+        max((var(--theater-high) - var(--tall)) / 2, var(--above)),
+        var(--theater-high) - var(--tall)
+      );
+      width: var(--wide);
+      height: var(--tall);
+    }
+    /* In full screen the way out gets a row of its own for a moment. */
     body .audio-stage.exit-row > .player-mount {
       --exit-row: calc(
         max(var(--control-height), 5.6 * var(--u, 0px)) + 16px + env(safe-area-inset-top)
