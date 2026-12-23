@@ -164,6 +164,11 @@
         </div>{/if}
       <p class="sr-only" role="status">{copied ? 'Room link copied.' : ''}</p>
       <div class="scan">{@render scan()}</div>
+      {#if code}<p class="on-tv">
+          On a TV, open <a href="/tv" target="_blank" rel="noopener">
+            {origin.replace(/^https?:\/\//, '')}/tv
+          </a> and enter the code.
+        </p>{/if}
     </div>
   {/if}
 </section>
@@ -197,6 +202,18 @@
   .actions .button {
     flex: 1;
     min-height: 48px;
+  }
+  .on-tv {
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .on-tv a {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .by-hand {
     margin-top: 12px;
