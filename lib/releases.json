@@ -1,5 +1,22 @@
 [
   {
+    "version": "3.0.0-alpha.8",
+    "date": "2026-12-23",
+    "title": "Phone, TV and Discord for a whole evening",
+    "items": [
+      "Songs play equally loud, and the silence between them is gone. Loud songs sound quieter than before at the same volume, so you may want to turn the bot up once.",
+      "On a phone the video stays on top while you switch between the queue, search, your library and the room. The invitation can use your phone's own share menu.",
+      "TV mode is easy to read from the sofa. Go to /tv and type the room code, and scan the code on the TV to use your phone as a remote.",
+      "All 1,110 festival sets have their own page. Browse by festival, year or artist, misspell a name, share a link, and play it in a room or in Discord.",
+      "The video in a room plays on when the bot restarts. Two people can skip a song together, and adding and voting no longer fail when others are quicker.",
+      "In Discord, choose Play this on a message, paste up to ten links at once, or press Add on the player. The buttons answer at once.",
+      "Save a moment in a long set and start there later, or jump to any time. The player counts down to the end.",
+      "The song can show under the name of the voice channel, when the bot has the Set Voice Channel Status permission.",
+      "Spotify and Apple links no longer pick a piano version, remake or reaction. Radio learns from what a room skips and waits while nobody is there.",
+      "The bot copes with a full disk and with heavy outside traffic, and a problem on one server no longer stops the others. This remains a preview release."
+    ]
+  },
+  {
     "version": "3.0.0-alpha.7",
     "date": "2026-12-22",
     "title": "Music games, more sources and livelier rooms",

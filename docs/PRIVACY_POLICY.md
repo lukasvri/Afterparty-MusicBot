@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Effective: 22 December 2026
+Effective: 23 December 2026
 
 This policy describes the hosted Afterparty Discord bot and Afterparty website. The service is operated by Discord user **lukasvri**, who handles privacy requests through the [contact options on our support page](https://ap.openworks.no/support). Independently hosted copies are operated separately.
 
