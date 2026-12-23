@@ -10,6 +10,7 @@ import {
   type AudioResource,
   type AudioPlayer,
 } from '@discordjs/voice';
+import type { MediaSource, SongLevel } from './song-loudness.ts';
 import type { Track } from './types.ts';
 export const DECODER_TIMEOUT_MS = 6000;
 export const FRAME_MS = 20,
@@ -268,7 +269,8 @@ function power(frame: Buffer) {
 }
 /** A gain that moves evenly through one frame, so that no step can be heard. */
 type Ramp = readonly [start: number, end: number];
-const scale = ([start, end]: Ramp, by: number): Ramp => [start * by, end * by];
+const UNITY: Ramp = [1, 1];
+const product = (a: Ramp, b: Ramp): Ramp => [a[0] * b[0], a[1] * b[1]];
 /** Frames are immutable downstream. Unity gain needs neither a copy nor a sample loop. */
 function blend(a: Buffer, gainA: Ramp, b: Buffer | null, gainB: Ramp) {
   if (!b && gainA[0] === 1 && gainA[1] === 1) return a;
@@ -328,6 +330,10 @@ export type Prepared = {
   decoder: PcmDecoder;
   /** Where in the song the first kept frame is, when silence before it was left out. */
   start?: number;
+  /** The gain that makes this song as loud as the others. Without it the song plays as it is. */
+  level?: SongLevel | undefined;
+  /** Where the sound comes from. Private: it may hold a signed address. */
+  source?: MediaSource;
 };
 /** Public concerts play the whole video on the website, so their sound keeps every second. */
 const mayTrim = (track: Track) => !track.live && !track.concert;
@@ -518,30 +524,35 @@ export class Mixer extends Readable {
     }
     return this.mainFrames[0];
   }
-  private restraintFor(frame: number, a: Buffer, b: Buffer, gain: number) {
+  private restraintFor(frame: number, a: Buffer, b: Buffer, gainA: Ramp, gainB: Ramp) {
     const from = fadeGains((frame - 1) / this.fadeLength),
       to = fadeGains(frame / this.fadeLength),
-      highest = peak(a, [from.out * gain, to.out * gain], b, [from.into * gain, to.into * gain]);
+      highest = peak(
+        a,
+        product([from.out, to.out], gainA),
+        b,
+        product([from.into, to.into], gainB),
+      );
     if (highest <= 32767) return 0;
     return Math.min(1, (highest / 32767 - 1) / Math.max(1e-9, to.out + to.into - 1));
   }
-  private async fade(a: Buffer, b: Buffer, gain: number) {
+  private async fade(a: Buffer, b: Buffer, gainA: Ramp, gainB: Ramp) {
     const { fadeFrame, fadeLength } = this;
     // At the very start restraint changes nothing yet, so it can begin with what this frame needs.
-    if (fadeFrame === 1) this.restraint = this.restraintFor(1, a, b, gain);
+    if (fadeFrame === 1) this.restraint = this.restraintFor(1, a, b, gainA, gainB);
     const from = fadeGains((fadeFrame - 1) / fadeLength, this.restraint);
     if (!this.foreseen)
-      this.restraint = Math.max(this.restraint, this.restraintFor(fadeFrame, a, b, gain));
+      this.restraint = Math.max(this.restraint, this.restraintFor(fadeFrame, a, b, gainA, gainB));
     const later = await this.upcoming(),
       nextLater = this.nextFrames[0];
     this.foreseen = Boolean(later && nextLater && fadeFrame < fadeLength);
     if (this.foreseen)
       this.restraint = Math.max(
         this.restraint,
-        this.restraintFor(fadeFrame + 1, later!, nextLater, gain),
+        this.restraintFor(fadeFrame + 1, later!, nextLater, gainA, gainB),
       );
     const to = fadeGains(fadeFrame / fadeLength, this.restraint);
-    return blend(a, scale([from.out, to.out], gain), b, scale([from.into, to.into], gain));
+    return blend(a, product([from.out, to.out], gainA), b, product([from.into, to.into], gainB));
   }
   /** Notices when a change of song still leaves a gap. */
   private watchQuiet(a: Buffer, b: Buffer | null) {
@@ -706,9 +717,13 @@ export class Mixer extends Readable {
     const target = this.options.volume();
     this.volume ??= target;
     this.volume += Math.max(-VOLUME_STEP, Math.min(VOLUME_STEP, target - this.volume));
-    const gain = Math.max(0, Math.min(1, this.volume / 100));
+    const volume = Math.max(0, Math.min(1, this.volume / 100)),
+      gain = (song: Prepared | null) => product([volume, volume], song?.level?.next() ?? UNITY),
+      gainA = gain(this.main);
     this.watchQuiet(a, b);
-    const packet = b ? await this.fade(a, b, gain) : blend(a, [gain, gain], null, [0, 0]);
+    const packet = b
+      ? await this.fade(a, b, gainA, gain(this.nextPrepared))
+      : blend(a, gainA, null, [0, 0]);
     if (this.disposed) return null;
     this.frameIndex++;
     this.trackFrame++;

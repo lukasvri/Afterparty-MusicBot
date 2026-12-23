@@ -50,7 +50,7 @@ before(() => {
   song('long-tail', 10, { seed: 5, tail: 18 });
   song('long-head', 14, { seed: 6, head: 12 });
 });
-after(() => rmSync(dir, { recursive: true, force: true }));
+after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
 
 const pcm = (name: string) =>
   run(['-i', file(name), '-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1']);
