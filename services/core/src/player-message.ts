@@ -510,6 +510,7 @@ export class PlayerMessage {
   private lastEdit = 0;
   private lastPayload = '';
   private replacedAt = -Infinity;
+  private holds = 0;
   private end = { entryId: '', at: 0 };
   private bot: DiscordBot;
   constructor(bot: DiscordBot) {
@@ -561,6 +562,22 @@ export class PlayerMessage {
   private old(message: Message) {
     return Boolean(this.bot.engine.current) && Date.now() - message.createdTimestamp > OLD_CARD_MS;
   }
+  /**
+   * Leaves the card alone until the returned function is called. A press draws the card itself
+   * when it is done, and what the music reports meanwhile would only draw it twice.
+   */
+  hold() {
+    let holding = true;
+    this.holds++;
+    return () => {
+      if (holding) this.holds--;
+      holding = false;
+    };
+  }
+  /** Too soon after the last edit, or somebody is about to draw the card anyway. */
+  private get resting() {
+    return this.holds > 0 || Date.now() - this.lastEdit < 2500;
+  }
   update(force = false, bringToBottom = false): Promise<void> {
     const bot = this.bot;
     if (
@@ -570,12 +587,11 @@ export class PlayerMessage {
       !bot.engine.store.get('player-message', null)
     )
       return Promise.resolve();
-    if (!bot.client.isReady() || (!force && Date.now() - this.lastEdit < 2500))
-      return Promise.resolve();
+    if (!bot.client.isReady() || (!force && this.resting)) return Promise.resolve();
     const job = this.tail
       .catch(() => {})
       .then(async () => {
-        if (!force && Date.now() - this.lastEdit < 2500) return;
+        if (!force && this.resting) return;
         const guild = bot.client.guilds.cache.get(bot.guildId);
         const channel =
           guild?.channels.cache.get(bot.musicChannelId) ||

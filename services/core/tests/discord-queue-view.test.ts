@@ -459,13 +459,15 @@ test('the confirmation names one added song and its number in the queue', async 
 async function pressCard(bot: DiscordBot, customId: string) {
   let done = 0;
   bot.updateMessage = async () => {};
+  bot.playerMessage = { ...bot.playerMessage, hold: () => () => {} } as never;
   await bot.interaction({
     ...listener(),
     customId,
     isButton: () => true,
-    deferReply: async () => {},
-    deleteReply: async () => void done++,
-    editReply: async (text: string) => assert.fail(text),
+    // The card is the answer, so nobody gets a private message that only comes and goes.
+    deferReply: async () => assert.fail('a private reply'),
+    deferUpdate: async () => void done++,
+    followUp: async ({ content }: { content: string }) => assert.fail(content),
   } as never);
   assert.equal(done, 1);
 }

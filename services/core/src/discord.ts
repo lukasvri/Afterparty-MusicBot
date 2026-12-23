@@ -121,6 +121,12 @@ function logFailure(action: string, error: unknown) {
   const { name, code } = Object(error) as { name?: string; code?: string | number };
   console.warn(`Discord action ${action} failed: ${name ?? 'unknown'} ${code ?? ''}`.trim());
 }
+const refusal = (error: unknown) =>
+  error instanceof UserError ? error.message : 'The action could not be completed. Try again.';
+/** These answer the one who pressed. Every other button on the player answers on the card. */
+const PRIVATE_BUTTONS = new Set(['queue', 'favorite', 'more']);
+/** A fast press gives one new card. A slower one, such as finding a song, first shows that it works. */
+const SLOW_PRESS_MS = 1000;
 /** How long a private answer waits for the card. Discord may hold a refused edit back for long. */
 const CARD_WAIT_MS = 5000;
 /**
@@ -299,10 +305,7 @@ export class DiscordBot {
       await interaction.editReply(queueView(this, Number(page), Number(size))).catch(() => {});
       await interaction
         .followUp({
-          content:
-            error instanceof UserError
-              ? error.message
-              : 'The action could not be completed. Try again.',
+          content: refusal(error),
           flags: MessageFlags.Ephemeral,
         })
         .catch(() => {});
@@ -843,45 +846,86 @@ export class DiscordBot {
     if (!member.permissions.has(PermissionFlagsBits.ManageGuild))
       throw new UserError('You need Manage Server permission to change this setting.', 403);
   }
+  /** Does what a button on the card says, and returns how the card shows it. */
+  private async act(id: string, interaction: ButtonInteraction): Promise<() => Promise<unknown>> {
+    const e = this.engine,
+      user = interaction.user.id,
+      card = () => this.updateMessage(true);
+    if (id === 'continue') {
+      await this.sameVoice(interaction, { join: true });
+      if (!e.current && e.queue.length)
+        await this.commands.execute({ action: 'resume' }, 'discord', user);
+      return card;
+    }
+    if (id === 'restore') {
+      if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
+      await this.sameVoice(interaction, { join: true });
+      await this.commands.execute({ action: 'restore-cleared' }, 'discord', user);
+      return card;
+    }
+    if (id === 'again') {
+      const last = e.historyEntries.at(-1);
+      if (!last) throw new UserError('There is no song to play again. Use `/play`.');
+      await this.sameVoice(interaction, { join: true });
+      const count = await this.commands.add(
+        last.url ?? 'https://www.youtube.com/watch?v=' + last.id,
+        user,
+        { concert: last.concert === true },
+      );
+      return () => this.playerMessage.confirmQueue(count, last.concert === true);
+    }
+    await this.sameVoice(interaction, { ending: id === 'stop' });
+    const step = /^(back|forward)(\d{1,3})$/.exec(id);
+    if (step) {
+      if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
+      const by = (step[1] === 'back' ? -1 : 1) * Number(step[2]),
+        seconds = Math.max(0, Math.min(e.current.duration - 0.1, e.snapshot().position + by));
+      await this.commands.execute({ action: 'seek', seconds }, 'discord', user);
+      return card;
+    }
+    const action =
+      id === 'pause-resume' ? (e.paused ? 'resume' : 'pause') : id === 'previous' ? 'unskip' : id;
+    await this.commands.execute({ action }, 'discord', user);
+    return card;
+  }
+  /** Acts at once and answers on the card. Only a refusal is a message, to the one who pressed. */
+  async press(interaction: ButtonInteraction) {
+    const id = playerAction(interaction.customId),
+      release = this.playerMessage.hold(),
+      slow = setTimeout(() => {
+        release();
+        void this.updateMessage(true).catch(() => {});
+      }, SLOW_PRESS_MS);
+    const work = this.act(id, interaction),
+      // Discord waits three seconds for this. The music does not wait for Discord.
+      answered = interaction.deferUpdate().catch((error) => logFailure(id, error));
+    try {
+      const draw = await work;
+      clearTimeout(slow);
+      release();
+      await drawn(draw);
+    } catch (error) {
+      logFailure(id, error);
+      release();
+      void this.updateMessage();
+      await answered;
+      await interaction
+        .followUp({ content: refusal(error), flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+    } finally {
+      clearTimeout(slow);
+      release();
+    }
+  }
   async interaction(interaction: ChatInputCommandInteraction | ButtonInteraction) {
+    if (interaction.isButton() && !PRIVATE_BUTTONS.has(playerAction(interaction.customId)))
+      return this.press(interaction);
     try {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       if (interaction.isButton()) {
         const id = playerAction(interaction.customId);
         const e = this.engine;
-        if (id === 'continue') {
-          await this.sameVoice(interaction, { join: true });
-          if (!e.current && e.queue.length)
-            await this.commands.execute({ action: 'resume' }, 'discord', interaction.user.id);
-          await answerOnCard(interaction, () => this.updateMessage(true));
-          return;
-        }
-        if (id === 'restore') {
-          if (!e.cleared.length) throw new UserError('There is no stopped queue to bring back.');
-          await this.sameVoice(interaction, { join: true });
-          await this.commands.execute(
-            { action: 'restore-cleared' },
-            'discord',
-            interaction.user.id,
-          );
-          await answerOnCard(interaction, () => this.updateMessage(true));
-          return;
-        }
-        if (id === 'again') {
-          const last = e.historyEntries.at(-1);
-          if (!last) throw new UserError('There is no song to play again. Use `/play`.');
-          await this.sameVoice(interaction, { join: true });
-          const count = await this.commands.add(
-            last.url ?? 'https://www.youtube.com/watch?v=' + last.id,
-            interaction.user.id,
-            { concert: last.concert === true },
-          );
-          await answerOnCard(interaction, () =>
-            this.playerMessage.confirmQueue(count, last.concert === true),
-          );
-          return;
-        }
-        await this.sameVoice(interaction, { ending: id === 'stop' });
+        await this.sameVoice(interaction);
         if (id === 'more') {
           await interaction.editReply({
             content: 'More controls',
@@ -901,40 +945,7 @@ export class DiscordBot {
           );
           return;
         }
-        if (id === 'queue') {
-          await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
-          return;
-        }
-        const step = /^(back|forward)(\d{1,3})$/.exec(id);
-        if (step) {
-          if (!e.current || e.current.live) throw new UserError('This track cannot be seeked.');
-          await this.commands.execute(
-            {
-              action: 'seek',
-              seconds: Math.max(
-                0,
-                Math.min(
-                  e.current.duration - 0.1,
-                  e.snapshot().position + (step[1] === 'back' ? -1 : 1) * Number(step[2]),
-                ),
-              ),
-            },
-            'discord',
-            interaction.user.id,
-          );
-          await answerOnCard(interaction, () => this.updateMessage(true));
-          return;
-        }
-        const action =
-          id === 'pause-resume'
-            ? e.paused
-              ? 'resume'
-              : 'pause'
-            : id === 'previous'
-              ? 'unskip'
-              : id;
-        await this.commands.execute({ action }, 'discord', interaction.user.id);
-        await answerOnCard(interaction, () => this.updateMessage(true));
+        await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
         return;
       }
       const name = interaction.commandName,
@@ -1170,10 +1181,7 @@ export class DiscordBot {
         interaction.isButton() ? playerAction(interaction.customId) : interaction.commandName,
         error,
       );
-      const message =
-        error instanceof UserError
-          ? error.message
-          : 'The action could not be completed. Try again.';
+      const message = refusal(error);
       if (interaction.deferred || interaction.replied)
         await interaction.editReply(message).catch(() => {});
       else
