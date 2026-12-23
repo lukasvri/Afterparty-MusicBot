@@ -30,8 +30,7 @@ const song = (id: string, title = id): Track => ({
   embeddable: true,
   source: 'youtube',
 });
-function session(id: string, file = ':memory:') {
-  const store = new Store(file);
+function session(id: string, file = ':memory:', store = new Store(file)) {
   let ms = 0;
   const sink: Sink = {
     onIdle: null,
@@ -215,6 +214,66 @@ test('a full disk does not stop the music, and the administrator sees it until s
     await servers.close();
     s.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** What a restart brings back: the song that goes on first, then the queue. */
+function restarted(store: Store) {
+  const next = session(A, ':memory:', store);
+  clearInterval(next.engine.timer);
+  return next.engine.queue.map((track) => track.id);
+}
+test('the queue is saved again once the disk has room, also when it does not change', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const dir = mkdtempSync(join(tmpdir(), 'afterparty-late-save-')),
+    s = session(A, join(dir, 'core.sqlite'));
+  const pass = (seconds: number) => {
+    for (let n = 0; n < seconds; n++) {
+      now += 1000;
+      // The place in the song is small enough to be saved. The queue is not.
+      s.advance(1);
+      for (let tick = 1; tick < 10; tick++) s.engine.tick();
+    }
+  };
+  try {
+    s.play(song('aaaaaaaaaaa'));
+    s.engine.enqueue([song('bbbbbbbbbbb'), song('ccccccccccc')]);
+    s.advance(1);
+    const makeRoom = fillDisk(s.store);
+    s.engine.enqueue([song('ddddddddddd', 'x'.repeat(200000))]);
+    s.engine.remove(0);
+    pass(120);
+    assert.equal(s.store.savingFails, true, 'the warning stays while something is not saved');
+    assert.deepEqual(restarted(s.store), ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc']);
+    makeRoom();
+    pass(2);
+    assert.deepEqual(restarted(s.store), ['aaaaaaaaaaa', 'ccccccccccc', 'ddddddddddd']);
+    pass(61);
+    assert.equal(s.store.savingFails, false);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('music that was stopped while the disk was full does not come back after a restart', (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const s = session(A);
+  try {
+    s.play(song('aaaaaaaaaaa'));
+    s.engine.enqueue([song('bbbbbbbbbbb')]);
+    s.advance(1);
+    s.store.db.exec('PRAGMA query_only=ON');
+    s.engine.stop();
+    s.store.db.exec('PRAGMA query_only=OFF');
+    // Not even a new volume may save the old song again.
+    s.engine.saveSound();
+    for (let tick = 0; tick < 20; tick++) s.engine.tick();
+    assert.deepEqual(restarted(s.store), []);
+  } finally {
+    s.close();
   }
 });
 

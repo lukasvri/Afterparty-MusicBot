@@ -76,21 +76,24 @@ export class Store {
    * Only for what playback saves by itself, where nobody waits for the answer: the place in a
    * song, the queue and what was played. Whoever asks for something to be saved must hear that
    * it failed, so settings, favorites and bridge revisions never go through here.
+   * False means that nothing was saved.
    */
-  trySave(save: () => void) {
+  trySave(save: () => void): boolean {
     const now = Date.now();
     try {
       save();
       if (this.savingFails && now - this.saveFailedAt >= SAVE_WARNING_MS) this.savingFails = false;
+      return true;
     } catch (error) {
       // The extended code keeps the kind of error in its lowest byte.
       if (!DISK_ERRORS.has(Number((error as { errcode?: number }).errcode) & 0xff)) throw error;
       this.savingFails = true;
       this.saveFailedAt = now;
-      if (now - this.saveWarnedAt < SAVE_WARNING_MS) return;
+      if (now - this.saveWarnedAt < SAVE_WARNING_MS) return false;
       this.saveWarnedAt = now;
       console.warn('Core cannot save. The disk may be full. The music goes on.');
       this.onSaveFailed?.();
+      return false;
     }
   }
   setMany(values: Record<string, unknown>) {
