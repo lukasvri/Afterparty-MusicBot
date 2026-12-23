@@ -163,11 +163,15 @@
     event.preventDefault();
     leave();
   }
+  function showRoom() {
+    rememberRoom();
+    scrollTo(0, 0);
+  }
   function goListening(event: MouseEvent) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (!room) return goHome(event);
     event.preventDefault();
-    rememberRoom();
+    showRoom();
   }
   function toggleDirectory() {
     directory = !directory;
@@ -210,7 +214,7 @@
     hidden={tvLayout}
   />
 
-  <div class="workspace">
+  <div class={['workspace', { 'with-dock': directory && room, silent: !room?.current }]}>
     <main class={['app-main', { 'directory-open': directory }]} id="main">
       {#if directory}
         <div class="directory-panel">
@@ -337,6 +341,7 @@
             onAdd={addTracks}
             onToggleTV={toggleTV}
             onLeave={leave}
+            onBack={showRoom}
           />
         {/key}
       {/if}
@@ -374,8 +379,19 @@
 </div>
 
 <style>
-  .directory-open > :global(:not(.directory-panel)) {
+  /* The room waits behind the list. Its player stays, see RoomView. */
+  .directory-open > :global(:not(.directory-panel, .docked)) {
     display: none;
+  }
+  .workspace.with-dock {
+    --dock-space: 356px;
+    padding-bottom: calc(var(--dock-space) + env(safe-area-inset-bottom));
+  }
+  .with-dock.silent {
+    --dock-space: 100px;
+  }
+  .with-dock :global(:is(a, button, input)) {
+    scroll-margin-block: 24px var(--dock-space);
   }
 
   .opening-room .record {

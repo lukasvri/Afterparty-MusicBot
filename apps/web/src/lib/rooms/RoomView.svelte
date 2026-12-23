@@ -30,6 +30,7 @@
     onAdd,
     onToggleTV,
     onLeave,
+    onBack,
   }: {
     room: Room;
     view: RoomClientState;
@@ -43,6 +44,7 @@
     onAdd: (ids: readonly string[]) => Promise<void>;
     onToggleTV: () => void;
     onLeave: () => void;
+    onBack: () => void;
   } = $props();
   const tvLayout = $derived(tv && !docked);
   let invitationExpanded = $state(false);
@@ -62,6 +64,11 @@
     }, 250);
     return () => clearInterval(timer);
   });
+  async function back() {
+    onBack();
+    await afterRender();
+    document.getElementById('room-player')?.focus({ preventScroll: true });
+  }
   async function openMusic(value: 'player' | typeof panel) {
     if (value !== 'player') panel = value;
     await afterRender();
@@ -136,7 +143,7 @@
 {#snippet roomControls()}
   <RoomSettings {room} {view} {client} bind:invitation />
 {/snippet}
-<div class="listening-grid">
+<div class={['listening-grid', { docked }]}>
   <section class="now-playing" aria-labelledby="now-title" id="room-player" tabindex="-1">
     <div class="player-bar section-heading">
       <h2 id="now-title" class="sr-only">Now playing</h2>
@@ -223,6 +230,16 @@
       <details class="room-settings-empty">
         <summary>Room settings</summary>{@render roomControls()}
       </details>
+    {/if}
+    {#if docked}
+      <div class="dock-bar">
+        {#if room.current}
+          <p><strong>{room.current.title}</strong><span>{room.current.artist}</span></p>
+        {/if}
+        <button class="button secondary" onclick={back} title={`Back to ${room.name}`}>
+          <span>Back to {room.name}</span>
+        </button>
+      </div>
     {/if}
     <div class="player-extras">
       <RoomSocial {room} />
@@ -451,6 +468,87 @@
     scrollbar-gutter: stable;
     position: sticky;
     top: 24px;
+  }
+  /* While Open rooms is shown the player keeps playing in a corner. It is moved by style
+     alone, because an iframe that moves in the document loads again. */
+  .docked,
+  .docked .now-playing {
+    display: block;
+  }
+  .docked .now-playing {
+    position: fixed;
+    z-index: 20;
+    right: max(24px, env(safe-area-inset-right));
+    bottom: max(24px, env(safe-area-inset-bottom));
+    width: 420px;
+    box-shadow: 0 18px 60px #000b;
+  }
+  .docked .room-side,
+  .docked .now-playing > :global(:not(.dock-bar, .player-area)) {
+    display: none;
+  }
+  .docked :global(.audio-message) {
+    margin: 0;
+    border-width: 1px 0;
+    border-radius: 0;
+  }
+  .docked :global(.audio-prompt :is(.cover, .record, p)) {
+    display: none;
+  }
+  .dock-bar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 12px 12px 18px;
+  }
+  .dock-bar p {
+    flex: 1 1 0;
+    min-width: 0;
+    line-height: 1.4;
+  }
+  .dock-bar :is(strong, p > span, button span) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dock-bar strong {
+    font-size: 14px;
+  }
+  .dock-bar p > span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .dock-bar button {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 56%;
+    min-height: 44px;
+    margin-left: auto;
+    padding-block: 9px;
+  }
+  @media (max-width: 900px) and (max-height: 500px) {
+    .docked .now-playing {
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      width: 360px;
+    }
+  }
+  @media (max-width: 700px) and (min-height: 501px) {
+    .docked .now-playing {
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      border-width: 1px 0 0;
+      border-radius: 0;
+    }
+    .docked :global(.audio-stage:not(.fullscreen)) {
+      aspect-ratio: auto;
+      height: max(200px, 56.25vw);
+    }
+    .dock-bar {
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom)) 16px;
+    }
   }
   .now-playing:has(:global(.fullscreen-fallback)) {
     z-index: 1000;
