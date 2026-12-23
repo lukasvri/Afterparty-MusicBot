@@ -219,6 +219,7 @@ test('a long set can be moved around in from the card, a song and a stream canno
       'krutt:back60',
       'krutt:forward60',
       'krutt:forward300',
+      'krutt:jump',
     ]);
     t.engine.snapshot = () => ({ current: t.engine.current, position: 100 }) as never;
     for (const id of ['back60', 'forward60', 'forward300']) await pressCard(t.bot, 'krutt:' + id);

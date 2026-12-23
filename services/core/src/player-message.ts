@@ -50,7 +50,7 @@ type QueueEntry = {
   radio?: boolean;
 };
 /** From this length on, the player has buttons to move around in a set. */
-const LONG_SET_SECONDS = 15 * 60;
+export const LONG_SET_SECONDS = 15 * 60;
 const totalTime = (queue: QueueEntry[]) =>
   queue.reduce((sum, t) => sum + (t.live || !Number.isFinite(t.duration) ? 0 : t.duration!), 0);
 function queueSummary(queue: QueueEntry[]) {
@@ -319,7 +319,7 @@ export function helpEmbed(admin: string) {
       {
         name: 'Queue and library',
         value:
-          '`/queue` shows the songs. Choose one there to play it next or remove it.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
+          '`/queue` shows the songs. Choose one there to play it next or remove it.\nIn a set of 15 minutes or more, **Save** keeps the moment you are at, and **Jump** goes to any time.\n`/history` `/favorites` · `/now-playing` brings the player back.\n`/cleanup` removes duplicates or songs from people who left.',
       },
       {
         name: 'Concerts',
@@ -373,12 +373,14 @@ const icons: Record<string, string> = {
   back60: '⏪',
   forward60: '⏩',
   forward300: '⏩',
+  jump: '🎯',
   back10: '⏪',
   forward30: '⏩',
   queue: '📜',
   loop: '🔁',
   shuffle: '🔀',
   favorite: '⭐',
+  'save-whole': '⭐',
   again: '🔁',
   continue: '▶️',
   add: '➕',
@@ -389,7 +391,7 @@ const control = (id: string, label: string, style = ButtonStyle.Secondary) =>
     .setCustomId('krutt:' + id)
     .setLabel(label)
     .setStyle(style)
-    .setEmoji(id === 'pause-resume' ? (label === 'Resume' ? '▶️' : '⏸️') : icons[id]);
+    .setEmoji(id === 'pause-resume' ? (label === 'Resume' ? '▶️' : '⏸️') : icons[id.split(':')[0]]);
 export function playerComponents(bot: DiscordBot) {
   const e = bot.engine;
   const playback = new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -425,6 +427,7 @@ export function playerComponents(bot: DiscordBot) {
         ['back60', '−1 min'],
         ['forward60', '+1 min'],
         ['forward300', '+5 min'],
+        ['jump', 'Jump'],
       ] as const
     ).map(([id, label]) => control(id, label).setDisabled(e.loading)),
   );
@@ -467,6 +470,12 @@ export function playerMoreComponents(bot: DiscordBot) {
     ),
   ];
 }
+/** Under the private answer to Save, for someone who wanted the set and not the moment. */
+export const savedMomentComponents = (id: string, seconds: number) => [
+  new ActionRowBuilder<ButtonBuilder>().addComponents(
+    control(`save-whole:${id}:${seconds}`, 'Save the whole set instead'),
+  ),
+];
 export function formatTime(seconds: number) {
   const n = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
   return n >= 3600

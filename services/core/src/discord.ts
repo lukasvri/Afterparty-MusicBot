@@ -13,6 +13,7 @@ import {
   type ChatInputCommandInteraction,
   type ButtonInteraction,
   type MessageContextMenuCommandInteraction,
+  type ModalMessageModalSubmitInteraction,
   type ModalSubmitInteraction,
   type StringSelectMenuInteraction,
   type VoiceBasedChannel,
@@ -32,6 +33,8 @@ import {
   playerEmbed,
   playerComponents,
   playerMoreComponents,
+  savedMomentComponents,
+  LONG_SET_SECONDS,
   formatTime,
   queueView,
   listEmbed,
@@ -45,11 +48,11 @@ import { Engine } from './engine.ts';
 import { Metrics } from './metrics.ts';
 import { Commands } from './commands.ts';
 import { DiscordSink } from './audio.ts';
-import { UserError, type Track, type SavedQueue } from './types.ts';
+import { onYouTube, UserError, type Track, type SavedQueue } from './types.ts';
 import { concertLink } from './concert-links.ts';
 import { VoiceStatus, statusLine } from './voice-status.ts';
 import { DiscordQuiz, isQuizButton } from './discord-quiz.ts';
-import { addForm, readAddForm } from './player-forms.ts';
+import { addForm, jumpForm, readAddForm, readJumpForm } from './player-forms.ts';
 import { MUSIC_LINES, messageMusic, musicLines } from './music-links.ts';
 import { counters } from './counters.ts';
 import { suggestSets } from './festival-sets.ts';
@@ -164,6 +167,10 @@ export type RawPacket = {
     channels?: { id: string; status?: string | null }[];
   } | null;
 };
+/** Close to the start, Save means the whole set. */
+const FIRST_MOMENT_SECONDS = 60;
+/** People press Save after the moment. */
+const LATE_PRESS_SECONDS = 10;
 /** Taking our line off the voice channel may not keep the bot there. */
 const LAST_WORD_MS = 500;
 /** Ends a private reply: the card is the answer, unless there is something more to say. */
@@ -359,21 +366,89 @@ export class DiscordBot {
       playerAction(interaction.customId).startsWith('queue-')
     )
       void this.queueInteraction(interaction);
-    else if (interaction.isButton() && playerAction(interaction.customId) === 'add')
+    else if (interaction.isButton() && ['add', 'jump'].includes(playerAction(interaction.customId)))
       void this.openForm(interaction);
+    else if (interaction.isButton() && playerAction(interaction.customId).startsWith('save-whole:'))
+      void this.saveWhole(interaction);
     else if (interaction.isChatInputCommand() || interaction.isButton())
       void this.interaction(interaction);
     else if (interaction.isMessageContextMenuCommand()) void this.playMessage(interaction);
     else if (interaction.isModalSubmit() && playerAction(interaction.customId) === 'add')
       void this.addChosen(interaction, () => readAddForm(interaction.fields));
+    else if (
+      interaction.isModalSubmit() &&
+      interaction.isFromMessage() &&
+      playerAction(interaction.customId).startsWith('jump:')
+    )
+      void this.press(interaction);
   }
   /** Discord accepts a form only as the first answer, so whether it is allowed is checked later. */
   private async openForm(interaction: ButtonInteraction) {
+    const { current } = this.engine;
     try {
-      await interaction.showModal(addForm(this.suggestions(interaction.user.id, '')));
+      if (playerAction(interaction.customId) === 'add')
+        await interaction.showModal(addForm(this.suggestions(interaction.user.id, '')));
+      else if (!current || current.live || !(current.duration > 0))
+        await interaction.reply({
+          content: 'This track cannot be seeked.',
+          flags: MessageFlags.Ephemeral,
+        });
+      else await interaction.showModal(jumpForm(current, this.moments(interaction.user.id)));
     } catch (error) {
       logFailure('form', error);
     }
+  }
+  /** What the listener saved in the set that plays now, in the order it is played. */
+  private moments(author: string) {
+    return this.engine.store
+      .favorites(author)
+      .filter(({ query }) => youtubeId(query) === this.engine.current?.id)
+      .map(({ name, query }) => ({ name, seconds: startTime(query) }))
+      .filter(({ seconds }) => seconds > 0)
+      .sort((a, b) => a.seconds - b.seconds);
+  }
+  /** Keeps the song. In a long set it keeps the moment, which `/play` later starts at. */
+  private saveCurrent(author: string) {
+    const { current, store } = this.engine;
+    if (!current) throw new UserError('No track is playing.');
+    const plainLink = 'https://www.youtube.com/watch?v=' + current.id,
+      { position } = this.engine.snapshot();
+    if (
+      !onYouTube(current) ||
+      current.live ||
+      !(current.duration >= LONG_SET_SECONDS) ||
+      position < FIRST_MOMENT_SECONDS
+    ) {
+      store.favorite(author, current.title, current.url ?? plainLink);
+      return { content: '⭐ Saved to your favorites. See them with `/favorites list`.' };
+    }
+    const seconds = Math.floor(position - LATE_PRESS_SECONDS),
+      time = formatTime(seconds);
+    // The time comes first, since a long title is cut.
+    store.favorite(author, cut(`${time} · ${current.title}`, 80), `${plainLink}&t=${seconds}s`);
+    return {
+      content: `⭐ Saved this set at ${time}. Choose it in \`/play\` or \`/favorites use\` to start there.`,
+      components: savedMomentComponents(current.id, seconds),
+    };
+  }
+  private async saveWhole(interaction: ButtonInteraction) {
+    const { store } = this.engine,
+      author = interaction.user.id,
+      [, id, seconds] = playerAction(interaction.customId).split(':'),
+      link = 'https://www.youtube.com/watch?v=' + id,
+      moment = store.favorites(author).find(({ query }) => query === `${link}&t=${seconds}s`);
+    if (moment) {
+      store.removeFavorite(author, moment.name);
+      store.favorite(author, moment.name.replace(/^[\d:]+ · /, ''), link);
+    }
+    await interaction
+      .update({
+        content: moment
+          ? '⭐ Saved the whole set to your favorites.'
+          : 'That moment is no longer saved.',
+        components: [],
+      })
+      .catch((error) => logFailure('save-whole', error));
   }
   /** "Play this" and "Play this next" on a message. The bot reads no message without that choice. */
   async playMessage(interaction: MessageContextMenuCommandInteraction) {
@@ -1008,7 +1083,10 @@ export class DiscordBot {
       throw new UserError('You need Manage Server permission to change this setting.', 403);
   }
   /** Does what a button on the card says, and returns how the card shows it. */
-  private async act(id: string, interaction: ButtonInteraction): Promise<() => Promise<unknown>> {
+  private async act(
+    id: string,
+    interaction: ButtonInteraction | ModalMessageModalSubmitInteraction,
+  ): Promise<() => Promise<unknown>> {
     const e = this.engine,
       user = interaction.user.id,
       card = () => this.updateMessage(true);
@@ -1044,13 +1122,21 @@ export class DiscordBot {
       await this.commands.execute({ action: 'seek', seconds }, 'discord', user);
       return card;
     }
+    if (id.startsWith('jump:') && interaction.isModalSubmit()) {
+      const { current } = e;
+      if (!current || 'jump:' + current.entryId !== id)
+        throw new UserError('That set is no longer playing.');
+      const seconds = parseTime(readJumpForm(interaction.fields));
+      await this.commands.execute({ action: 'seek', seconds }, 'discord', user);
+      return card;
+    }
     const action =
       id === 'pause-resume' ? (e.paused ? 'resume' : 'pause') : id === 'previous' ? 'unskip' : id;
     await this.commands.execute({ action }, 'discord', user);
     return card;
   }
   /** Acts at once and answers on the card. Only a refusal is a message, to the one who pressed. */
-  async press(interaction: ButtonInteraction) {
+  async press(interaction: ButtonInteraction | ModalMessageModalSubmitInteraction) {
     const id = playerAction(interaction.customId),
       release = this.playerMessage.hold(),
       slow = setTimeout(() => {
@@ -1095,15 +1181,7 @@ export class DiscordBot {
           return;
         }
         if (id === 'favorite') {
-          if (!e.current) throw new UserError('No track is playing.');
-          e.store.favorite(
-            interaction.user.id,
-            e.current.title,
-            e.current.url ?? 'https://www.youtube.com/watch?v=' + e.current.id,
-          );
-          await interaction.editReply(
-            '⭐ Saved to your favorites. See them with `/favorites list`.',
-          );
+          await interaction.editReply(this.saveCurrent(interaction.user.id));
           return;
         }
         await interaction.editReply(queueView(this, 1, e.settings.defaultQueuePageSize));
