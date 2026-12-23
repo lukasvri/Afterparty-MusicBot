@@ -23,6 +23,8 @@ import {
   type Settings,
 } from './types.ts';
 import { Places } from './places.ts';
+import { counters } from './counters.ts';
+import { SongLoudness } from './song-loudness.ts';
 export type Segment = { track: Track; startFrame: number; offset: number };
 /** The same song, starting where it was left. */
 function resumeAt(track: Track, position: number): Track {
@@ -69,6 +71,7 @@ export class Engine extends EventEmitter {
   store: Store;
   providers: Providers;
   places: Places;
+  loudness: SongLoudness;
   sink: Sink;
   settings: Settings;
   queue: Track[];
@@ -138,6 +141,7 @@ export class Engine extends EventEmitter {
     this.providers = providers;
     this.sink = sink;
     this.places = new Places(store);
+    this.loudness = new SongLoudness(store);
     this.settings = store.settings();
     this.volume = this.settings.defaultVolume;
     this.queue = store.get<Track[]>('queue', []);
@@ -467,13 +471,16 @@ export class Engine extends EventEmitter {
       this.radioRetryAt = 0;
       this.radioError = '';
     }
-    const refade = change.crossfade !== undefined && change.crossfade !== this.settings.crossfade;
+    const { crossfade, evenLoudness } = this.settings;
     this.settings = { ...this.settings, ...change };
     this.store.set('settings', this.settings);
     if (change.radio === false) this.queue = this.queue.filter((t) => !t.radio);
     this.persist();
-    // The prepared reserve is as long as the crossfade it was made for.
-    this.mixer?.invalidateNext(refade);
+    if (!this.settings.evenLoudness) this.loudness.keep();
+    // The prepared song has the reserve and the gain of the settings it was made for.
+    this.mixer?.invalidateNext(
+      crossfade !== this.settings.crossfade || evenLoudness !== this.settings.evenLoudness,
+    );
     this.changed();
   }
   /** The song from the latest addition, or null when several were added together. */
@@ -559,6 +566,7 @@ export class Engine extends EventEmitter {
     onTiming?.('source-ready', performance.now() - startedAt);
     return {
       track: { ...track, duration: source.duration || track.duration },
+      source,
       decoder: new PcmDecoder(
         source,
         offset,
@@ -692,6 +700,7 @@ export class Engine extends EventEmitter {
     this.dropUnsafeRadio(from.radio ? (this.radioSeed ?? from) : from);
     const next = this.loop ? playAgain(from) : this.queue.find((t) => t.entryId !== from.entryId);
     this.plannedNext = this.nextEntry(from);
+    this.loudness.keep(from.entryId, next?.entryId ?? '');
     if (!next) return null;
     // Extraction belongs to this run. The mixer owns the decoded next source
     // and can hand it off intact when a skip starts a new run.
@@ -704,6 +713,8 @@ export class Engine extends EventEmitter {
       result.decoder.stop();
       return null;
     }
+    // Measured while the current song plays, so the next one usually starts at its own gain.
+    if (this.settings.evenLoudness) result.level = this.loudness.level(result.track, result.source);
     return result;
   }
   async recoverAudio() {
@@ -826,6 +837,11 @@ export class Engine extends EventEmitter {
   ) {
     this.bitrate = audioBitrate(this.channelBitrate, this.settings.audioBitrateKbps);
     this.leaveCurrent(track);
+    // After a seek or an interruption the same song goes on at the gain that was heard.
+    const heard = [this.mixer?.main, this.mixer?.nextPrepared].find(
+      (song) => song?.track.entryId === track.entryId,
+    )?.level;
+    this.loudness.keep(track.entryId);
     const generation = ++this.generation;
     this.suspension = null;
     this.waitingForNetwork = false;
@@ -867,8 +883,17 @@ export class Engine extends EventEmitter {
         prepared.decoder.stop();
         return;
       }
+      prepared.level = this.settings.evenLoudness
+        ? this.loudness.level(prepared.track, prepared.source, {
+            before: heard ?? prepared.level,
+            current: true,
+          })
+        : undefined;
       const mixer: Mixer = new Mixer({
-        onDiagnostic: (reason) => this.diagnostics.note(reason),
+        onDiagnostic: (reason) => {
+          this.diagnostics.note(reason);
+          if (reason === 'quiet-transition') counters.add(reason);
+        },
         first: prepared,
         initialFrames: buffered?.frames,
         offset,
@@ -1115,7 +1140,7 @@ export class Engine extends EventEmitter {
       if (next)
         await this.startTrack(
           next,
-          next.offset ?? 0,
+          buffered?.start ?? next.offset ?? 0,
           false,
           prefetched ? 'skip' : 'startup',
           buffered,
@@ -1195,6 +1220,7 @@ export class Engine extends EventEmitter {
     // An ordinary change of song does not end a game that is still finding its first one.
     if (clear || !this.connected) this.endGuest();
     this.leaveCurrent();
+    this.loudness.keep();
     this.generation++;
     if (clear) this.queueGeneration++;
     this.runId = null;

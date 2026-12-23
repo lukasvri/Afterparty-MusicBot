@@ -66,6 +66,9 @@ host, which reports an AMD EPYC 9V74 CPU.
 | Audio represented by each frame | 20 ms | 20 ms |
 | Checksum in every round | 3,780,300 | 3,780,300 |
 
+This table is from before the equal-power crossfade. The TypeScript checksum is
+now 3,703,500, while the prototype keeps the linear fade.
+
 The Rust prototype was approximately **3.5 times faster for this mixing
 workload**. That supports investigating a small audio worker, but does not
 establish the benefit of rewriting Core. Matching this checksum and passing ten

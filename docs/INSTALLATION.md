@@ -211,7 +211,7 @@ advanced-play commands. Playback controls also remain on the player and in admin
 
 Open `/admin`, select an authorized Discord server and choose Settings for
 persistent defaults. Audio, queue and voice groups cover bitrate, crossfade,
-default volume, radio, playlist limits, queue page size, empty-queue delay,
+equal loudness, default volume, radio, playlist limits, queue page size, empty-queue delay,
 leaving empty voice channels and voice ducking. Helpers show units and limits;
 save confirmation requires the Core settings acknowledgment. Manage Server,
 Administrator or server ownership is required; owner-password access stays

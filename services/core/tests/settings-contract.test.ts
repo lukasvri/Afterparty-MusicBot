@@ -13,7 +13,7 @@ test('persisted defaults and the types compatibility export use the same setting
   assert.equal(compatibilityDefaults, defaultSettings);
   for (const [key, value] of Object.entries(defaultSettings))
     assert(validSettingValue(key, value), `${key} has a valid persisted default`);
-  assert.equal(Object.keys(defaultSettings).length, 12);
+  assert.equal(Object.keys(defaultSettings).length, 13);
 });
 
 test('all numeric settings accept integer endpoints and reject out-of-range or coerced inputs', () => {
@@ -47,7 +47,7 @@ test('boolean settings require booleans and never accept numeric or text coercio
   }
 });
 
-test('both administration interfaces share the ten editable fields and server validation bounds', () => {
+test('both administration interfaces share the eleven editable fields and server validation bounds', () => {
   const classic = settingGroupsFor('classic'),
     svelte = settingGroupsFor('svelte');
   const fields = settingGroups.flatMap((group) => group.fields);
@@ -57,6 +57,7 @@ test('both administration interfaces share the ten editable fields and server va
       'defaultVolume',
       'audioBitrateKbps',
       'crossfade',
+      'evenLoudness',
       'radio',
       'secondsToWaitAfterQueueEmpties',
       'leaveIfNoListeners',

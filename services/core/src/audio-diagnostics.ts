@@ -11,9 +11,11 @@ export type AudioReason =
   | 'recovery-exhausted'
   | 'network-wait'
   | 'crossfade-unavailable'
+  | 'quiet-transition'
   | 'voice-disconnected'
   | 'voice-error'
   | 'voice-reconnected'
+  | 'voice-join-rescued'
   | 'voice-underrun'
   | 'event-loop-stall'
   | 'save-failed';

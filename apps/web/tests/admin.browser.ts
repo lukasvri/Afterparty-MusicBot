@@ -10,6 +10,7 @@ const defaults = {
   defaultVolume: 60,
   audioBitrateKbps: 192,
   crossfade: 0,
+  evenLoudness: true,
   radio: false,
   secondsToWaitAfterQueueEmpties: 60,
   leaveIfNoListeners: true,
@@ -99,6 +100,7 @@ for (const width of [3840, 2560, 1920, 1440, 390])
             maxInterruptionMs: 0,
             events: [],
             savingFails: id === second,
+            counters: { 'loudness-scan-done': 12, 'quiet-transition': 1 },
           },
         };
       } else if (url.pathname === '/api/admin/control') {
@@ -124,6 +126,8 @@ for (const width of [3840, 2560, 1920, 1440, 390])
     try {
       await page.goto(`${origin}/admin`);
       await page.getByRole('heading', { name: 'First server soundtrack' }).waitFor();
+      await page.getByText('Totals since the bot started').click();
+      await page.getByText('quiet-transition · 1').waitFor();
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('group', { name: 'Audio playback' }).waitFor();
       const saving = page.getByRole('alert').filter({ hasText: 'Core cannot save' });

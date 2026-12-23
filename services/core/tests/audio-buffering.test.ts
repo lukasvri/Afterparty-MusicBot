@@ -196,6 +196,10 @@ test('a song that ends earlier than stated still prepares the next one in time',
     stop() {},
     // Everything has been read ahead, so the decoder already knows the real end.
     ended: true,
+    get framesLeft() {
+      return left;
+    },
+    fromEnd: loud,
   } as unknown as PcmDecoder;
   const mixer = new Mixer({
     first: { track, decoder },

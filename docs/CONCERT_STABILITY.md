@@ -28,6 +28,16 @@ condition instead of pretending that local settings control Discord.
   per mixer. The fade starts only after its buffer is ready. A slow or failed next source
   cannot block available main-track frames. If it is not ready, playback continues without
   the scheduled fade. At the real end of the main source, the normal next-track path applies.
+- Silence between songs is left out of a transition in ordinary Discord music, with or without
+  crossfade: at most 15 seconds at the end of a song and 10 at the start of the next, below
+  -50 dB. It is found in the audio that is already decoded, so it needs no analysis and no
+  request. An opening that is silent for longer is left alone. Public concerts are never cut,
+  because the website shows the whole video. A change of song that still has more than one second
+  below -45 dB is counted as `quiet-transition` in the diagnostics.
+- The loudness scan of a song is a process of its own with low priority, one at a time for all
+  servers. It holds only numbers, never audio, and it ends when the song is skipped, stopped or
+  closed. Playback never waits for it. The gain is constant within a song, apart from one slow
+  glide when a song starts before it is measured. Public concerts get a gain too, but no cut.
 - The decoder's six-second data deadline precedes the sink's seven-second missed-frame limit.
   An unfinished sink source is an interruption, not a natural end. Recovery retries the same
   entry at the consumed position at most twice, then advances. Explicit stop and pause remain
@@ -70,10 +80,11 @@ condition instead of pretending that local settings control Discord.
 
 Admin diagnostics expose missing frames, longest interruption, maximum event-loop delay and
 up to 50 recent fixed-code audio events. FFmpeg stderr is reduced to fixed categories, never
-stored or displayed verbatim. Voice reconnects include elapsed time. Diagnostics are in memory
-and reset on restart. When the disk does not take Core's automatic saves (position, queue and
-history), the music goes on and administration says so until saving works again; the log and
-`save-failed` in the events repeat it at most once a minute. `/health` includes aggregate audio buffering/interruption information.
+stored or displayed verbatim. Voice reconnects include elapsed time. Rare events are also counted
+by fixed names for all servers together. Diagnostics are in memory and reset on restart. When the
+disk does not take Core's automatic saves (position, queue and history), the music goes on and
+administration says so until saving works again; the log and `save-failed` in the events repeat it
+at most once a minute. `/health` includes aggregate audio buffering/interruption information.
 Browser-local `window.afterpartyPlaybackDiagnostics()` returns bounded anonymous buffer and
 correction events; it does not upload them.
 

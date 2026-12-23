@@ -104,11 +104,12 @@
   <h2>Storage and retention</h2>
   <p>
     Server settings, favorites, saved queues and bot playback history persist in per-server bot
-    databases until removed or deleted by the operator. Removing the bot from a server does not
-    currently delete those databases automatically. Temporary website rooms expire after 48 hours.
-    Discord sign-ins and admin sessions expire within eight hours, and login state challenges within
-    ten minutes. Expired website records are cleaned during subsequent relevant requests, so expiry
-    does not mean immediate physical deletion.
+    databases until removed or deleted by the operator. The same databases hold how loud up to 1000
+    played songs are, by song and without any person or time. Removing the bot from a server does
+    not currently delete those databases automatically. Temporary website rooms expire after 48
+    hours. Discord sign-ins and admin sessions expire within eight hours, and login state challenges
+    within ten minutes. Expired website records are cleaned during subsequent relevant requests, so
+    expiry does not mean immediate physical deletion.
   </p>
   <p>
     The website bridge removes concert history older than 90 days and command records older than one

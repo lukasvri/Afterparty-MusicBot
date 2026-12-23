@@ -406,3 +406,47 @@ test('a natural end is reported once, and a paused or broken start stays under c
   assert.equal(sent.at(-1)![0], 3);
   assert.deepEqual(ended, ['short']);
 });
+
+/** Bass and drums. A held chord alone is nothing that a real song consists of. */
+function dance(index: number) {
+  const out = Buffer.alloc(FRAME_BYTES);
+  for (let i = 0; i < SAMPLES; i++) {
+    const n = index * SAMPLES + i,
+      time = n / 48000,
+      beat = time % 0.46875,
+      hat = (time + 0.234375) % 0.46875,
+      noise = ((Math.imul(n ^ (n >>> 7), 0x9e3779b1) >>> 16) / 65536 - 0.5) * 9000;
+    let value = 14000 * Math.sin(2 * Math.PI * 50 * beat) * Math.exp(-beat * 9);
+    for (let k = 1; k < 9; k++) value += (4000 / k) * Math.sin(2 * Math.PI * 55 * k * time + k);
+    value += noise * Math.exp(-hat * 35);
+    out.writeInt16LE(Math.round(value), i * 4);
+    out.writeInt16LE(Math.round(value), i * 4 + 2);
+  }
+  return out;
+}
+test('the sound recovers quickly after a lost packet, at every bitrate', async (t) => {
+  for (const bitrate of [64000, 96000, 192000]) {
+    const stream = new OpusStream(song(Infinity, dance), bitrate),
+      sent = await packets(stream, 1000);
+    stream.destroy();
+    const whole = listen(sent),
+      heard = listen(sent.map((packet, i) => (i % 50 === 25 ? SILENCE : packet))),
+      errors = [1, 2, 3, 4].map((after) => {
+        let error = 0,
+          signal = 0;
+        for (let lost = 25; lost + 10 < sent.length; lost += 50)
+          // The decoder leaves out the first 312 samples.
+          for (let i = 0; i < FRAME_BYTES; i += 2) {
+            const at = (lost + after) * FRAME_BYTES - 312 * 4 + i;
+            error += (heard.readInt16LE(at) - whole.readInt16LE(at)) ** 2;
+            signal += whole.readInt16LE(at) ** 2;
+          }
+        return 10 * Math.log10(error / signal);
+      });
+    t.diagnostic(
+      `${bitrate}: ${errors.map((e) => e.toFixed(1)).join(' ')} dB, ${sent.reduce((n, p) => n + p.length, 0)} bytes`,
+    );
+    // Without an expected loss this is -3 dB, and the damage is heard for twice as long.
+    assert(errors[2] < -16, `60 ms after a lost packet the error is ${errors[2]} dB`);
+  }
+});
