@@ -840,6 +840,7 @@ for (const paused of [false, true]) {
     try {
       const { page } = f;
       await page.locator('.audio-stage iframe').waitFor();
+      await openRoomTab(page);
       await page.getByText('Room settings', { exact: true }).click();
       const retry = page.getByRole('button', { name: 'Reload video', exact: true });
       assert.equal(await retry.isEnabled(), false);
@@ -1768,7 +1769,8 @@ for (const [scheduled, wasPlaying] of [
           .filter({
             hasText: wasPlaying ? 'Following the shared clock' : 'Shared playback is paused',
           })
-          .waitFor();
+          // While all is well a phone shows this line on its Room tab only.
+          .waitFor({ state: 'attached' });
         await page.waitForTimeout(300);
         assert.equal(
           await page.evaluate(() =>
@@ -1872,7 +1874,7 @@ test('native pause, seek and queue-next dispatch without position polling or an 
     await page
       .locator('.player-status')
       .filter({ hasText: 'Following the shared clock' })
-      .waitFor();
+      .waitFor({ state: 'attached' });
     await page.evaluate(() =>
       (window as typeof window & { samplePlayer: () => void }).samplePlayer(),
     );
