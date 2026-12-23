@@ -10,6 +10,7 @@
     disabled,
     active,
     queued,
+    pending,
     copied,
     onPlay,
     onArtist,
@@ -24,19 +25,32 @@
     disabled: boolean;
     active: boolean;
     queued: boolean;
+    /** Sent to the host, who has not said yes. */
+    pending: boolean;
     copied: boolean;
     onPlay: () => void;
     /** Absent when there are no other sets to show. */
     onArtist?: () => void;
     onCopy: () => void;
   } = $props();
-  const label = $derived(`${action} ${set.artist}, ${set.eventName} ${set.year}`);
+  const name = $derived(`${set.artist}, ${set.eventName} ${set.year}`);
+  const label = $derived(
+    queued
+      ? `${name}, is in the queue`
+      : pending
+        ? `${name}, is waiting for the host`
+        : `${action} ${name}`,
+  );
+  const line = $derived(active ? 'One moment…' : pending ? 'Waiting for the host' : where);
 </script>
 
 {#snippet cover()}
   <TrackThumbnail image={`https://i.ytimg.com/vi/${set.videoId}/mqdefault.jpg`} />
   <span class="sign">
-    <Icon name={queued ? 'check' : action === 'Add' ? 'add' : 'play'} size={20} />
+    <Icon
+      name={queued ? 'check' : pending ? 'more' : action === 'Add' ? 'add' : 'play'}
+      size={20}
+    />
   </span>
 {/snippet}
 
@@ -46,9 +60,9 @@
   {:else}
     <button
       class={['cover', { queued }]}
-      aria-label={queued ? `${set.artist}, ${set.eventName} ${set.year}, is in the queue` : label}
+      aria-label={label}
       aria-busy={active}
-      disabled={disabled || queued}
+      disabled={disabled || queued || pending}
       onclick={onPlay}
     >
       {@render cover()}
@@ -69,7 +83,7 @@
       <Icon name={copied ? 'check' : 'link'} size={17} />
     </button>
   </div>
-  {#if active || where}<p>{active ? 'One moment…' : where}</p>{/if}
+  {#if line}<p>{line}</p>{/if}
 </li>
 
 <style>

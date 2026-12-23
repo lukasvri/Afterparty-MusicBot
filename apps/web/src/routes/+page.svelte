@@ -371,10 +371,9 @@
               busy={!client || view.busy || importing || view.connection === 'connecting'}
               capacity={room ? roomQueueCapacity(room.queue.length, room.requests?.length) : 0}
               queuedIds={room
-                ? [room.current, ...room.queue, ...(room.requests ?? [])].flatMap((video) =>
-                    video ? [video.id] : [],
-                  )
+                ? [room.current, ...room.queue].flatMap((video) => (video ? [video.id] : []))
                 : []}
+              pendingIds={room?.requests?.map((video) => video.id) ?? []}
               onChoose={chooseSets}
               onTitle={(title) => (setsTitle = title)}
               onPlay={playSet}

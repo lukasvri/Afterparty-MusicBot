@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { FESTIVALS, concertSets } from '../src/lib/library/set-index.ts';
-import { code, guildId, openRoom, origin, roomName } from './room-fixture.ts';
+import { code, guildId, openRoom, openRoomTab, origin, roomName } from './room-fixture.ts';
 
 const outside = (url: string) => new URL(url).hostname;
 /** Covers are drawn here. Any other host is noted by the fixture. */
@@ -276,6 +276,70 @@ test('the sets fit on small screens, and every press is large enough', async (t)
     assert(await noScroll(page), `${width}px, artists`);
     await browser.close();
   }
+});
+
+const phone = { width: 390, height: 844, touch: true };
+/** Opens the sets from the menu, which waits on the Room tab on a phone. */
+async function openSets(page: Page) {
+  await openRoomTab(page);
+  await page.getByRole('button', { name: 'Sets', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: 'Festival sets' }).waitFor();
+}
+/** Scrolls until this many sets are drawn, as somebody looking through a festival does. */
+async function browseTo(page: Page, count: number) {
+  await page.evaluate(async (wanted) => {
+    const drawn = () => document.querySelectorAll('#set-results .set-card').length;
+    for (let tries = 0; drawn() < wanted && tries < 100; tries++) {
+      scrollTo(0, document.body.scrollHeight);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }, count);
+  assert((await cards(page).count()) >= count, `${count} sets are drawn`);
+}
+/** In view, and with nothing over it. */
+const inView = (locator: Locator) =>
+  locator.evaluate((node) => {
+    const { left, right, top, bottom } = node.getBoundingClientRect();
+    return (
+      [
+        [left + 4, top + 4],
+        [right - 4, bottom - 4],
+      ] as const
+    ).every(([x, y]) => {
+      const seen = document.elementFromPoint(x, y);
+      return seen !== null && (node === seen || node.contains(seen));
+    });
+  });
+
+test('a guest hears that the host has to approve a set first', async (t) => {
+  const { page, state, writes, errors } = await open(t, `/?room=${code}`);
+  state.requests = [];
+  state.version++;
+  await openSets(page);
+  const first = cards(page).first();
+  await first.getByRole('button', { name: /^Add / }).click();
+  await page.getByText('was sent to the host for approval.').waitFor();
+  assert.equal(writes.at(-1)?.action, 'add');
+  assert.equal(await page.getByText('is in the queue.').count(), 0);
+  const waiting = first.getByRole('button', { name: /is waiting for the host$/ });
+  await waiting.waitFor();
+  assert.equal(await waiting.isDisabled(), true);
+  assert.equal(await first.locator('.cover.queued').count(), 0, 'no check mark');
+  await first.getByText('Waiting for the host').waitFor();
+  const id = state.requests![0]!.id;
+  await page.goto(`${origin}/?room=${code}&view=sets&set=${id}`);
+  await page.getByRole('button', { name: 'Waiting for the host', exact: true }).waitFor();
+  // The bot's queue is another one.
+  await page.getByRole('radio', { name: 'Discord' }).check();
+  await first.getByRole('link', { name: /^Play / }).waitFor();
+  assert.equal(await first.getByText('Waiting for the host').count(), 0);
+  await page.getByRole('radio', { name: 'This room' }).check();
+  // The host said yes.
+  state.queue = [...state.queue, ...state.requests!];
+  state.requests = [];
+  state.version++;
+  await page.getByRole('button', { name: 'In the queue', exact: true }).waitFor();
+  assert.deepEqual(errors, []);
 });
 
 test('the title of the page names what it shows', async (t) => {

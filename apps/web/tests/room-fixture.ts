@@ -234,6 +234,10 @@ export async function openRoom(
     gone: false,
     /** An older Core says nothing about the number needed. */
     skip: { skipVotes: 0 } as Pick<Room, 'skipVotes' | 'skipVotesNeeded'>,
+    /** What guests add waits here for the host, when there is such a list. */
+    requests: undefined as Video[] | undefined,
+    /** Nothing can be added, for this reason. */
+    refusal: '',
     reads: 0,
   };
   const snapshot = (): Room => ({
@@ -259,6 +263,7 @@ export async function openRoom(
     voteCounts: { [songs[2].id]: 2 },
     history: [],
     ...state.skip,
+    ...(state.requests && { approvalRequired: true, requests: state.requests }),
     expiresAt: Date.now() + 3600000,
   });
   await page.route('**/*', async (route) => {
@@ -280,10 +285,13 @@ export async function openRoom(
       const body = request.postDataJSON() as Record<string, unknown>;
       writes.push(body);
       if (body.action === 'add') {
+        if (state.refusal) return route.fulfill({ status: 503, json: { error: state.refusal } });
         const id = String(body.videoId);
         assert.match(id, /^[\w-]{11}$/);
         const added = songs.find((item) => item.id === id) ?? { ...songs[0]!, id };
-        state.queue = [...state.queue, { ...added, entryId: `added-${state.version}` }];
+        const entry = { ...added, entryId: `added-${state.version}` };
+        if (state.requests && !host) state.requests = [...state.requests, entry];
+        else state.queue = [...state.queue, entry];
       }
       if (body.action === 'skip-vote') state.skip = { skipVotes: 1, skipVotesNeeded: 2 };
       if (body.action === 'pause') state.playing = false;
@@ -296,6 +304,8 @@ export async function openRoom(
       return route.fulfill({ json: { room: snapshot() } });
     }
     if (path === '/api/realtime/clock') return route.fulfill({ json: { serverTime: Date.now() } });
+    if (path === '/api/rooms' && post)
+      return route.fulfill({ json: { room: snapshot(), token: 'd'.repeat(64) } });
     if (path === '/api/rooms')
       return route.fulfill({
         json: {

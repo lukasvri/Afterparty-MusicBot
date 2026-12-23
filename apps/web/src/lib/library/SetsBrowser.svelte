@@ -25,6 +25,7 @@
     busy,
     capacity = 0,
     queuedIds = [],
+    pendingIds = [],
     onChoose,
     onTitle,
     onPlay,
@@ -35,6 +36,8 @@
     busy: boolean;
     capacity?: number;
     queuedIds?: readonly string[];
+    /** Sent by guests, and waiting for the host's yes. */
+    pendingIds?: readonly string[];
     /** Typing changes the address in place, and a wider choice goes back to it. */
     onChoose: (choice: SetChoice, how: 'open' | 'close' | 'typing') => void;
     /** What is shown, for the title of the page. Empty when that is everything. */
@@ -139,6 +142,7 @@
       : FEATURED_SETS,
   );
   const inQueue = $derived(new Set(queuedIds));
+  const pending = $derived(new Set(pendingIds));
   const full = $derived(Boolean(room) && capacity < 1);
   const action = $derived(place === 'room' && room ? 'Add' : 'Play');
   const discordLink = (set: FestivalSet) => `/discord?set=${set.videoId}`;
@@ -184,7 +188,10 @@
     failed = message = '';
     try {
       await onPlay(set);
-      if (room) message = `${set.artist} is in the queue.`;
+      if (room)
+        message = pendingIds.includes(set.videoId)
+          ? `${set.artist} was sent to the host for approval.`
+          : `${set.artist} is in the queue.`;
     } catch (error) {
       failed = error instanceof Error ? error.message : 'The set could not be added. Try again.';
     } finally {
@@ -247,7 +254,8 @@
     href={place === 'discord' ? discordLink(set) : undefined}
     disabled={busy || Boolean(playing) || full}
     active={playing === set.videoId}
-    queued={inQueue.has(set.videoId)}
+    queued={place === 'room' && inQueue.has(set.videoId)}
+    pending={place === 'room' && pending.has(set.videoId)}
     copied={copied === set.videoId}
     onPlay={() => void play(set)}
     onArtist={moreBy(set)}
@@ -293,14 +301,20 @@
               <Icon name="play" size={18} />Play in Discord
             </a>{:else}<button
               class="button primary"
-              disabled={busy || Boolean(playing) || full || inQueue.has(shared.videoId)}
+              disabled={busy ||
+                Boolean(playing) ||
+                full ||
+                inQueue.has(shared.videoId) ||
+                pending.has(shared.videoId)}
               onclick={() => void play(shared)}
             >
               <Icon name={room ? 'add' : 'play'} size={18} />{inQueue.has(shared.videoId)
                 ? 'In the queue'
-                : room
-                  ? 'Add to this room'
-                  : 'Play in a new room'}
+                : pending.has(shared.videoId)
+                  ? 'Waiting for the host'
+                  : room
+                    ? 'Add to this room'
+                    : 'Play in a new room'}
             </button>{/if}
           <button class="button secondary" onclick={() => void close({ set: '' })}> Close </button>
         </div>
