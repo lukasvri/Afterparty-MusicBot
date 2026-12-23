@@ -185,10 +185,13 @@ nearest artists come from ListenBrainz, and top songs from Apple's public catalo
 usually costs five requests and is remembered for a day. All servers in one Core process share the pace that
 ListenBrainz and MusicBrainz ask for: at most one request a second to each, with a User-Agent that names the
 version and a public contact page (the `/support` page of `PUBLIC_SITE_URL`, or this repository). A lookup that
-would wait more than eight seconds for its turn is given up. A refusal from a catalog rests it for six hours. A
+would wait more than eight seconds for its turn is given up, and no request starts more than twelve seconds after
+its lookup began, because a skip in a website room waits for the answer. Lookups that began first are finished
+first, so in a crowd some get an answer and the rest use the fallbacks below at once. A refusal from a catalog rests it for six hours. A
 busy answer rests it for as long as it asks, or a minute, and so does a web page in place of data. While every
 catalog is away, or finds nothing, radio uses the last good answer for up to 14 days and tries again every five
-minutes. Shared listeners alone favour the biggest pop stars, which is why genre decides first.
+minutes. Shared listeners alone favour the biggest pop stars, which is why genre decides first. When the genre
+tags cannot be read, the lookup counts as failed and nothing from it is kept.
 
 Deezer is the fallback while it exists: its keyless API closes in January 2027. Core first searches it for the original artist and song, and continues only when Deezer lists that exact song by that artist. The [artist radio](https://developers.deezer.com/api/artist) then supplies a mix of the artist and related artists. The artist's top tracks are a bounded fallback. Artist popularity does not establish a relationship to an unrelated artist. Catalog matching must still identify the actual recording, and every playback result passes the same content, style, history and visibility checks. No key or provider account is required. Last.fm was used until December 2026, when its API began to require a paid subscription.
 
@@ -234,8 +237,10 @@ channel, or from our own festival library when the set is in it, and asks the op
 (then Deezer) for related artists. Performers already heard come last. The library answers first:
 the newest unplayed set by each of these artists, then other performers from the same festival and
 year. Without related artists that means the performer's own other sets, but not two of them in a
-row. Core looks up at most four library sets for each pick and spends no search on them. Only when
-none of them can be used does it search YouTube for `<artist> live set`, for at most three artists.
+row. Core looks up at most four library sets for each pick and spends no search on them. A set that is
+gone or fails the content check is tried last from then on. Only when none of the four can be used does
+Core search YouTube for `<artist> live set`, for at most three artists. A pick has four content checks
+in all, so when the library sets used them up, it ends without a set and the next pick tries others.
 A candidate must be a full set by that performer, not played recently, embeddable, not a reaction
 or trailer, and pass the same AI-content check as songs. Discord and rooms run by Core share this;
 the website's own fallback has no concert radio. The pick carries the server's relation token;

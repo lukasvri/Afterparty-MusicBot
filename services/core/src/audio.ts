@@ -377,6 +377,8 @@ export class Mixer extends Readable {
   /** Silent frames at the end of the main song, and whether all of them are found. */
   private silentEnd = 0;
   private endFound = false;
+  /** The first sound of the next song is still being looked for. */
+  private searching = false;
   /** The next song has begun, but it has not been heard yet. */
   private joining = false;
   private quietFrames = 0;
@@ -454,6 +456,7 @@ export class Mixer extends Readable {
     const frames = Math.min(600, Math.max(1, Math.round(this.options.crossfade() * 50)));
     // Somebody who chose a start position wants to hear the song from there.
     let seeking = mayTrim(prepared.track) && !((prepared.track.offset ?? 0) > 0);
+    this.searching = seeking;
     let ready!: () => void;
     this.nextReady = new Promise<void>((resolve) => {
       ready = resolve;
@@ -479,6 +482,7 @@ export class Mixer extends Readable {
           if (!seeking) continue;
           const sound = power(frame) >= SILENT;
           seeking = !sound && !this.fadeFrame && buffered.length < TRIM_START_FRAMES;
+          if (this.nextPrepared === prepared) this.searching = seeking;
           const silent = buffered.length - 1 - LEAD_IN_FRAMES;
           if (sound && silent > 0 && this.nextPrepared === prepared && !this.fadeFrame) {
             buffered.splice(0, silent);
@@ -500,7 +504,10 @@ export class Mixer extends Readable {
       }
     })().finally(() => {
       ready();
-      if (this.nextRead === task) this.nextRead = null;
+      if (this.nextRead === task) {
+        this.nextRead = null;
+        this.searching = false;
+      }
       if (this.mainRead === task) this.mainRead = null;
     });
     this.nextRead = task;
@@ -662,6 +669,7 @@ export class Mixer extends Readable {
       remaining <= 0 &&
       !this.fadeFrame &&
       !this.nextFailed &&
+      !this.searching &&
       this.nextFrames.length > 0;
     let a = over ? null : await this.readMainFrame();
     if (this.disposed) return null;
@@ -687,7 +695,8 @@ export class Mixer extends Readable {
       if (this.disposed || !a) return null;
     }
     let b: Buffer | null = null;
-    // When the end was found late, the fade is as long as the music that is left.
+    // When the end was found late, the fade is as long as the music that is left. With none
+    // left there is nothing to fade, and the next song takes over once it can be heard.
     const fadeLength = Math.round(
       (this.endFound ? Math.min(fadeSeconds, remaining) : fadeSeconds) * 50,
     );
@@ -695,14 +704,15 @@ export class Mixer extends Readable {
       !this.fadeFrame &&
       this.nextPrepared &&
       !this.nextFailed &&
+      !(this.endFound && this.searching) &&
+      fadeLength > 0 &&
       this.nextFrames.length >= fadeLength &&
-      fadeSeconds > 0 &&
       remaining <= fadeSeconds &&
       !this.nextPrepared.track.live &&
       this.nextPrepared.track.duration > fadeSeconds * 3
     ) {
       this.fadeFrame = 1;
-      this.fadeLength = Math.max(1, fadeLength);
+      this.fadeLength = fadeLength;
       this.joining = true;
       this.options.onSegment(
         this.nextPrepared.track,

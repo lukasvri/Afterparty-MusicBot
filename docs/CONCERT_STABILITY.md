@@ -31,13 +31,17 @@ condition instead of pretending that local settings control Discord.
 - Silence between songs is left out of a transition in ordinary Discord music, with or without
   crossfade: at most 15 seconds at the end of a song and 10 at the start of the next, below
   -50 dB. It is found in the audio that is already decoded, so it needs no analysis and no
-  request. An opening that is silent for longer is left alone. Public concerts are never cut,
-  because the website shows the whole video. A change of song that still has more than one second
-  below -45 dB is counted as `quiet-transition` in the diagnostics.
+  request. An opening that is silent for longer is left alone. A song that is added while only
+  the silent end is left takes over at its first sound, once that is found. Public concerts are
+  never cut, because the website shows the whole video. A change of song that still has more than
+  one second below -45 dB is counted as `quiet-transition` in the diagnostics.
 - The loudness scan of a song is a process of its own with low priority, one at a time for all
   servers. It holds only numbers, never audio, and it ends when the song is skipped, stopped or
   closed. Playback never waits for it. The gain is constant within a song, apart from one slow
-  glide when a song starts before it is measured. Public concerts get a gain too, but no cut.
+  glide when a song starts before it is measured. A song whose scan fails, or that starts while
+  scans are paused, stays at the usual gain of measured songs, so a refusal is never heard as a
+  jump. When the disk cannot be written, results stay in memory until a restart. Public concerts
+  get a gain too, but no cut.
 - The decoder's six-second data deadline precedes the sink's seven-second missed-frame limit.
   An unfinished sink source is an interruption, not a natural end. Recovery retries the same
   entry at the consumed position at most twice, then advances. Explicit stop and pause remain

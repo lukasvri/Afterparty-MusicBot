@@ -11,7 +11,7 @@ const GAIN_MIN = -14,
 const PEAK_LIMIT_DB = -1;
 /** The windows do not hear every peak, so a song is only raised with this much more room. */
 const UNHEARD_PEAK_DB = 2;
-/** For a song that nobody has measured, until its own scan is done. */
+/** For a song that nobody has measured, until its own scan is done or for good if that fails. */
 const TYPICAL_GAIN = -4;
 const GLIDE_DB_PER_FRAME = 1.5 / 50;
 const WINDOWS = 6,
@@ -54,6 +54,10 @@ export class SongLevel {
     if (this.playing) return;
     this.db = db;
     this.factor = 10 ** (db / 20);
+  }
+  /** Without a measurement the song stays at the gain it has: any other one could be heard. */
+  hold() {
+    this.settle(this.target);
   }
   /** Gains at the start and the end of the next frame. */
   next(): readonly [number, number] {
@@ -180,7 +184,7 @@ export class ScanLine {
       if (!scan) return;
       this.waiting = this.waiting.filter((other) => other !== scan);
       if (this.paused) {
-        scan.done(null);
+        this.finish(scan, null);
         continue;
       }
       this.running = scan;
@@ -193,7 +197,15 @@ export class ScanLine {
         this.failures = 0;
         this.pausedUntil = this.now() + PAUSE_MS;
       }
+      this.finish(scan, loudness);
+    }
+  }
+  /** Nobody waits for this line, so a fault in one server may not end it for all of them. */
+  private finish(scan: Scan, loudness: Loudness | null) {
+    try {
       scan.done(loudness);
+    } catch {
+      console.warn('The loudness of a song could not be used.');
     }
   }
   private async scan({ duration, source, level, abort: { signal } }: Scan) {
@@ -258,8 +270,12 @@ export class SongLoudness {
       running.current ||= current;
       return running.level;
     }
-    if (!source || this.line.paused) return before;
+    if (!source) return before;
     const level = before ?? new SongLevel(this.typicalGain());
+    if (this.line.paused) {
+      level.hold();
+      return level;
+    }
     const scan: Scan = {
       duration: track.duration,
       source,
@@ -268,9 +284,9 @@ export class SongLoudness {
       abort: new AbortController(),
       done: (loudness) => {
         this.scans.delete(track.entryId);
-        if (loudness) this.remember(key, loudness);
-        // Without a result the song plays as it is, like every song did before.
-        level.settle(loudness ? evenGain(loudness) : 0);
+        if (!loudness) return level.hold();
+        level.settle(evenGain(loudness));
+        this.remember(key, loudness);
       },
     };
     this.scans.set(track.entryId, scan);
@@ -280,9 +296,11 @@ export class SongLoudness {
   private remember(key: string, { lufs, peak }: Loudness) {
     this.known.set(key, { lufs: Math.round(lufs * 10) / 10, peak: Math.round(peak * 10) / 10 });
     while (this.known.size > KEPT_SONGS) this.known.delete(this.known.keys().next().value!);
-    this.store.set(
-      STORE_KEY,
-      Object.fromEntries([...this.known].map(([id, song]) => [id, [song.lufs, song.peak]])),
+    this.store.trySave(() =>
+      this.store.set(
+        STORE_KEY,
+        Object.fromEntries([...this.known].map(([id, song]) => [id, [song.lufs, song.peak]])),
+      ),
     );
   }
   /** Ends every scan except those for these queue entries. */

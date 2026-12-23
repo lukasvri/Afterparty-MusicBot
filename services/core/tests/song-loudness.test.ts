@@ -242,7 +242,10 @@ test('a scan ends with the song and goes on where it was after a skip to it', as
   loudness.keep();
 });
 
-test('after a failure the song plays as it is, and a source that refuses is left alone', async (t) => {
+/** What a song that nobody has measured starts with on a new server. */
+const usual = 10 ** (-4 / 20);
+
+test('after a failure the song keeps the usual gain, and a source that refuses is left alone', async (t) => {
   const { line, asked } = lineFixture(),
     { loudness } = server(t, line),
     failed = count('loudness-scan-failed');
@@ -255,14 +258,78 @@ test('after a failure the song plays as it is, and a source that refuses is left
   for (const id of ['a', 'b', 'c']) {
     const level = loudness.level(track(id, 60), source)!;
     await until(() => level.settled);
-    assert.deepEqual(level.next(), [1, 1]);
+    assert.deepEqual(level.next(), [usual, usual]);
   }
   assert.equal(asked.length, 3, 'one refusal ends the scan');
   assert.equal(count('loudness-scan-failed'), failed + 3);
-  assert.equal(loudness.level(track('d', 60), source), undefined);
+  const during = loudness.level(track('d', 60), source)!;
+  assert(during.settled, 'without a scan the usual gain is final');
+  assert.deepEqual(during.next(), [usual, usual]);
+  assert.equal(asked.length, 3);
   now += 10 * 60_000;
-  assert(loudness.level(track('d', 60), source));
+  assert.equal(loudness.level(track('d', 60), source)!.settled, false);
   loudness.keep();
+});
+
+test('a refused window does not make a loud song louder while it plays', async (t) => {
+  const { line, asked } = lineFixture(),
+    { store } = server(t, line),
+    gain = (level: SongLevel) => 20 * Math.log10(level.next()[1]);
+  store.set(
+    'song-loudness',
+    Object.fromEntries(Array.from({ length: 9 }, (_, n) => ['youtube:known' + n, [-7, -3]])),
+  );
+  const loudness = new SongLoudness(store, line),
+    { listen } = line;
+  line.listen = (from, window, signal) =>
+    asked.length === 3
+      ? Promise.reject(new Error('synthetic refusal'))
+      : listen(from, window, signal);
+  const level = loudness.level(track('a', 200), source, { current: true })!;
+  near(gain(level), -7, 1e-9);
+  for (let n = 0; n < 3; n++) {
+    await until(() => asked.length > n);
+    asked[n].answer(heard(-7));
+  }
+  await until(() => level.settled);
+  for (let frame = 0; frame < 500; frame++) near(gain(level), -7, 1e-9);
+});
+
+test('a full disk does not end the line, and the song still gets its level', async (t) => {
+  const { line, asked } = lineFixture(),
+    { store, loudness } = server(t, line);
+  t.mock.method(console, 'warn', () => {});
+  store.db.exec('PRAGMA query_only=ON');
+  for (const id of ['a', 'b']) {
+    const level = loudness.level(track(id, 10), source)!;
+    await until(() => asked.length);
+    asked.shift()!.answer(heard(-8));
+    await until(() => level.settled);
+    near(20 * Math.log10(level.next()[0]), -6, 1e-9);
+  }
+  assert.equal(store.savingFails, true);
+  assert(loudness.level(track('a', 10), undefined)!.settled, 'remembered until a restart');
+});
+
+test('a fault in one server does not end the line for the others', async (t) => {
+  const { line, asked } = lineFixture(),
+    broken = server(t, line),
+    other = server(t, line),
+    warned = t.mock.method(console, 'warn', () => {});
+  broken.store.trySave = () => {
+    throw new Error('synthetic fault');
+  };
+  const first = broken.loudness.level(track('a', 10), source)!,
+    second = other.loudness.level(track('b', 10), source)!;
+  for (const level of [first, second]) {
+    await until(() => asked.length);
+    asked.shift()!.answer(heard(-8));
+    await until(() => level.settled);
+  }
+  assert.deepEqual(
+    warned.mock.calls.map((call) => call.arguments),
+    [['The loudness of a song could not be used.']],
+  );
 });
 
 test('live streams and songs of unknown length are never scanned', (t) => {
@@ -295,7 +362,7 @@ test('a missing file is a failed scan and not an endless one', async (t) => {
   line.delayMs = 0;
   const level = server(t, line).loudness.level(track('gone'), { url: file('gone'), headers: '' })!;
   await until(() => level.settled);
-  assert.deepEqual(level.next(), [1, 1]);
+  assert.deepEqual(level.next(), [usual, usual]);
 });
 
 test('the gain is the same in the opening and in the loudest part', async () => {

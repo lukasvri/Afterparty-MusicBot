@@ -34,7 +34,7 @@ export type ConcertRadioInput = {
   relatedPerformers: (names: string[]) => Promise<{ artist: string; related: string[] } | null>;
   verifyContent: RadioContentVerifier;
   library?: ConcertLibrary;
-  /** Performers without a fitting set and library sets that are gone, tried after all others. */
+  /** Performers without a fitting set and library sets that are gone or refused, tried after all others. */
   barren?: Set<string>;
 };
 
@@ -142,6 +142,7 @@ export async function selectConcertRadio(input: ConcertRadioInput): Promise<Trac
       }
       const next = await checked(track);
       if (next) return next;
+      input.barren?.add('set:' + id);
     }
   }
 

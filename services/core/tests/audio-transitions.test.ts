@@ -199,6 +199,58 @@ test('a quiet ending that can be heard is not cut', async () => {
   assert.equal(segments[1].startFrame, 800);
 });
 
+for (const crossfade of [0, 6])
+  test(`a song that is added during a silent ending is heard from its first sound, with ${crossfade} s of crossfade`, async (t) => {
+    const first = source('tail', 19.5),
+      next = source('head', 25.5),
+      segments: Segment[] = [];
+    let added = false,
+      allowed = 0,
+      read = 0;
+    const { decoder } = next,
+      decoded = decoder.frame.bind(decoder);
+    // The new source answers late, and then pauses in the middle of its silent opening.
+    decoder.frame = async () => {
+      while (read >= allowed) await new Promise((resolve) => setTimeout(resolve, 1));
+      read++;
+      return decoded();
+    };
+    const mixer = new Mixer({
+      first,
+      offset: 0,
+      volume: () => 100,
+      crossfade: () => crossfade,
+      bitrate: 192000,
+      next: async () => (added ? next : null),
+      onSegment: (t, startFrame, initial) =>
+        segments.push({ track: t, startFrame, offset: initial }),
+    });
+    t.after(() => {
+      mixer.destroy();
+      return Promise.all([first.decoder.closed, decoder.closed]);
+    });
+    for (let n = 0; n < 820; n++) await mixer.produce();
+    while (!first.decoder.ended) await new Promise((resolve) => setTimeout(resolve, 2));
+    added = true;
+    mixer.invalidateNext();
+    for (const step of [0, 20]) {
+      allowed = step;
+      while (read < step) await new Promise((resolve) => setTimeout(resolve, 1));
+      for (let n = 0; n < 20; n++) {
+        await mixer.produce();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(segments.length, 1, `nothing to hear yet after ${step} frames`);
+      }
+    }
+    allowed = Infinity;
+    await mixer.nextRead;
+    const frame = await mixer.produce();
+    assert.equal(segments.length, 2, 'the rest of the silence is left out');
+    assert(Math.abs(segments[1].offset - 1.46) < 0.03, `it starts at ${segments[1].offset}`);
+    assert.equal(frame!.length, FRAME_BYTES);
+    assert.equal(segments[1].startFrame, 860);
+  });
+
 /** Constant samples show the gain itself. */
 function constant(id: string, value: number, frames = Infinity): Prepared {
   const packet = Buffer.alloc(FRAME_BYTES);
