@@ -469,6 +469,62 @@ for (const [width, height, view] of [
     assert.deepEqual(external, []);
   });
 
+for (const [width, height, bars] of [
+  [390, 745, 81],
+  [375, 667, 114],
+  [320, 568, 80],
+  [844, 390, 50],
+] as const)
+  test(`the invitation stays on the screen above a phone's own bars at ${width}x${height - bars}`, async (t) => {
+    const { page, errors } = await openRoom(t, {
+      width,
+      height,
+      touch: true,
+      before: (page) =>
+        page.addInitScript((bars) => {
+          // The bars of a phone's browser take space that 100vh still counts, while fixed
+          // parts end where the bars begin. A transform makes the page do the same here.
+          class Visible extends EventTarget {
+            offsetTop = 0;
+            scale = 1;
+            get height() {
+              return innerHeight - bars;
+            }
+          }
+          Object.defineProperty(window, 'visualViewport', { value: new Visible() });
+          addEventListener('DOMContentLoaded', () =>
+            Object.assign(document.body.style, {
+              transform: 'translateX(0)',
+              height: `${innerHeight - bars}px`,
+              minHeight: '0',
+              overflow: 'hidden',
+            }),
+          );
+        }, bars),
+    });
+    await videoReady(page);
+    await openRoomTab(page);
+    const invite = page.getByRole('button', { name: /^Invite/ });
+    await invite.click();
+    const panel = page.getByRole('region', { name: 'Room invitation' });
+    await panel.getByAltText('QR code to join this listening room').waitFor();
+    const sheet = await page.locator('.invite-panel').boundingBox();
+    const video = await playerBox(page);
+    const close = panel.getByRole('button', { name: 'Close invitation' });
+    const button = await close.boundingBox();
+    assert(sheet && video && button);
+    assert(
+      Math.abs(sheet.y + sheet.height - (height - bars)) < 1,
+      `ends at ${sheet.y + sheet.height}`,
+    );
+    assert(button.y >= 0 && button.y + button.height <= height - bars, `Close is at ${button.y}`);
+    assert.equal(video.covered, 0);
+    assert(sheet.y >= video.bottom || sheet.x >= video.right - 1, 'the sheet is off the video');
+    await close.click();
+    await panel.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+  });
+
 for (const [width, height, host] of [
   [390, 844, false],
   [390, 844, true],

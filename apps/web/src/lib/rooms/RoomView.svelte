@@ -855,12 +855,14 @@
       border-top: 1px solid var(--line);
       border-bottom: 0;
     }
-    /* The invitation covers the tabs, and stops where the video begins. */
+    /* The invitation covers the tabs, and stops where the video begins. Its lower edge is
+       placed from the top, because 100vh also counts what the browser's own bars cover. */
     .regular .invite-panel {
       position: fixed;
       right: 0;
-      bottom: calc(100vh - var(--view-height, 100vh) - var(--view-top, 0px));
+      top: calc(var(--view-top, 0px) + var(--view-height, 100vh));
       left: 0;
+      transform: translateY(-100%);
       z-index: 7;
       max-height: calc(var(--view-height, 100vh) - var(--stage-height) - 12px);
       overflow: auto;
