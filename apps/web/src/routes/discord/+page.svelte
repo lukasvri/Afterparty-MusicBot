@@ -70,6 +70,8 @@
     return client?.playback() ?? { position: 0, playing: false, stale: true, startsIn: 0 };
   });
   let guildId = $state('');
+  /** A festival set that somebody chose to play in Discord. */
+  let chosenSet = $state(/^[\w-]{11}$/.exec(page.url.searchParams.get('set') ?? '')?.[0] ?? '');
   /** A link or a choice named the server, so its concert comes before the form. */
   let chosen = $state(/^\d{14,22}$/.test(page.url.searchParams.get('guildId') ?? ''));
   let choosing = $state(false);
@@ -106,6 +108,7 @@
     const unfollow = followAddress((url) => {
       inviting = false;
       tv = url.searchParams.get('tv') === '1';
+      chosenSet = /^[\w-]{11}$/.exec(url.searchParams.get('set') ?? '')?.[0] ?? '';
     });
     client = createDiscordClient();
     const unsubscribe = client.subscribe((value) => {
@@ -281,6 +284,26 @@
         </p>
       </section>{/if}
 
+    {#if chosenSet && !tvLayout && !view.loading}
+      {#await import('#lib/concert/SetForConcert.svelte') then { default: SetForConcert }}
+        <SetForConcert
+          videoId={chosenSet}
+          server={concert?.guildName}
+          ready={online && Boolean(concert?.connected)}
+          busy={view.busy || view.adding}
+          queued={[concert?.current, ...queue, ...(view.queue?.state.requests ?? [])].some(
+            (video) => video?.id === chosenSet,
+          )}
+          onAdd={() => addTracks([chosenSet], true)}
+          onClose={() => {
+            chosenSet = '';
+            void closeAddress((url) => url.searchParams.delete('set'));
+          }}
+        />
+      {:catch}<p class="error-message" role="alert">
+          The set could not load. Check your connection and open the link again.
+        </p>{/await}
+    {/if}
     {#if view.loading}<p class="empty-stage" role="status">Connecting to the stage…</p>
     {:else}
       <section class={['concert-content', { 'tv-grid': tvLayout }]} aria-label="Concert state">

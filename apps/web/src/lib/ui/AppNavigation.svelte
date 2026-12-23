@@ -6,12 +6,14 @@
     guildId,
     onMusic,
     onRooms,
+    onSets,
   }: {
-    active: 'music' | 'rooms' | 'concerts' | 'admin' | 'games';
+    active: 'music' | 'rooms' | 'sets' | 'concerts' | 'admin' | 'games';
     roomCode?: string;
     guildId?: string;
     onMusic?: (event: MouseEvent) => void;
     onRooms?: () => void;
+    onSets?: () => void;
   } = $props();
   const roomLink = $derived(roomCode ? `/?room=${encodeURIComponent(roomCode)}` : '/');
   const serverQuery = $derived(guildId ? `?guildId=${encodeURIComponent(guildId)}` : '');
@@ -37,6 +39,18 @@
     </button>
   {:else}
     <a class="nav-link" href="/?view=rooms"><Icon name="users" size={18} />Open rooms</a>
+  {/if}
+  {#if onSets}
+    <button
+      class={['nav-link', { active: active === 'sets' }]}
+      aria-current={active === 'sets' ? 'page' : undefined}
+      aria-pressed={active === 'sets'}
+      onclick={onSets}
+    >
+      <Icon name="play" size={18} />Sets
+    </button>
+  {:else}
+    <a class="nav-link" href="/?view=sets"><Icon name="play" size={18} />Sets</a>
   {/if}
   <a
     class={['nav-link', { active: active === 'concerts' }]}
@@ -120,6 +134,19 @@
     }
     .nav-link :global(svg) {
       display: none;
+    }
+  }
+  @media (max-width: 440px) {
+    .site-navigation {
+      gap: 0;
+    }
+    .nav-link {
+      padding-inline: 2px;
+    }
+  }
+  @media (max-width: 350px) {
+    .nav-link {
+      font-size: 11px;
     }
   }
   @media (min-width: 2400px) {

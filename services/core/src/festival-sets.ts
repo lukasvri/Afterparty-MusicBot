@@ -1,17 +1,7 @@
 import data from './festival-sets.json' with { type: 'json' };
 import type { ConcertLibrary } from './concert-radio.ts';
 import { normalized } from './matching.ts';
-import { closestWords, hasWord, setRequest, setWords } from './set-words.ts';
-
-/** Everybody on a shared set can be followed or found on their own as well. */
-function performersOf(artist: string) {
-  const members = artist
-    .replace(/\s*\([^)]*\)/g, '')
-    .split(/\s+(?:b[2-9]b|x|presents|feat\.?)\s+/i)
-    .map((name) => name.trim())
-    .filter(Boolean);
-  return [...new Set([artist, ...members])];
-}
+import { closestWords, hasWord, performersOf, setRequest, setWords } from './set-words.ts';
 
 const SETS = Object.entries(data as Record<string, Record<string, Record<string, string>>>)
   .flatMap(([event, years]) =>

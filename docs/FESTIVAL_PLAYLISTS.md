@@ -6,6 +6,14 @@ concerts**, then select the festival and performance year. Search by artist,
 recording title or stage, and browse 20 sets per page. Every indexed set remains
 reachable; the page limit is not an inventory limit.
 
+**Sets** in the menu (`/sets` for sharing) has the same recordings on a page of their own, by
+festival, year and artist. A set plays in a new private room, joins the queue of the open room, or
+opens [the concert page](../apps/web/src/routes/discord/+page.svelte) with one press left to add it
+in Discord. Opening a link never changes a queue. The page and the front page read
+[a compact index](../lib/set-index.json) without sources and evidence. After changing the catalog,
+run `npm run festival:sync`; `scripts/festival-sets.test.ts` fails while the index differs, and
+`apps/web/tests/set-index.test.ts` checks that both find the same sets.
+
 [The canonical catalog](../lib/concert-catalog.ts) owns recording links,
 performance years, attribution and evidence. This document records source
 coverage instead of duplicating the full recording inventory.

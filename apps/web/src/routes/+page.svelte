@@ -14,9 +14,16 @@
   import RoomDirectory from '#lib/rooms/RoomDirectory.svelte';
   import RecentRooms from '#lib/rooms/RecentRooms.svelte';
   import { forgetRoom, noteRoom } from '#lib/rooms/recent-rooms.ts';
-  import { closeAddress, followAddress, openAddress } from '#lib/ui/address.ts';
+  import { closeAddress, followAddress, openAddress, replaceAddress } from '#lib/ui/address.ts';
   import { browserStorage } from '../../../../lib/browser-storage.ts';
-  import type { ConcertRecording } from '../../../../lib/concert-catalog.ts';
+  import { roomQueueCapacity } from '../../../../services/core/src/protocol.ts';
+  import {
+    EVERY_SET,
+    readSetChoice,
+    writeSetChoice,
+    type SetChoice,
+  } from '#lib/library/set-address.ts';
+  import type { FestivalSet } from '#lib/library/set-search.ts';
 
   // The server knows from the address what is being opened, so a shared link never
   // shows the welcome page while its room loads.
@@ -41,8 +48,15 @@
     roomCode = $state(/^[A-Z0-9]{8}$/.test(openedRoom) ? openedRoom : '');
   let panel = $state<'queue' | 'discover' | 'library'>('queue');
   let opening = $state(Boolean(openedRoom));
-  let directory = $state(opened.get('view') === 'rooms'),
-    publicRoom = $state(false);
+  /** A list that opens over the room, which plays on beneath it. */
+  const listIn = (search: Pick<URLSearchParams, 'get'>) => {
+    const view = search.get('view');
+    return view === 'rooms' || view === 'sets' ? view : '';
+  };
+  let list = $state<'' | 'rooms' | 'sets'>(listIn(opened));
+  const directory = $derived(list !== '');
+  let sets = $state<SetChoice>(readSetChoice(opened));
+  let publicRoom = $state(false);
   let importing = $state(false);
   let theater = $state(false);
   let tv = $state(opened.get('tv') === '1');
@@ -53,11 +67,18 @@
   // Decided from the address already, so a TV never flashes the menu while opening.
   const tvLayout = $derived(tv && !directory && (Boolean(room) || opening));
   // A link preview is public. It says what the link is for, never which room it opens.
+  let { data } = $props();
   const startTitle = 'Your music. Your people.';
-  const sharedTitle = openedRoom ? 'You’re invited to listen together' : startTitle;
-  const sharedText = openedRoom
-    ? 'Open the room and hear the same song at the same moment. No account needed.'
-    : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.';
+  const preview = $derived(data.preview);
+  const sharedTitle = $derived(
+    preview?.title ?? (openedRoom ? 'You’re invited to listen together' : startTitle),
+  );
+  const sharedText = $derived(
+    preview?.description ??
+      (openedRoom
+        ? 'Open the room and hear the same song at the same moment. No account needed.'
+        : 'A listening room for your people. Find a song, build a queue and listen together with Afterparty.'),
+  );
   /** A press before the page works would be lost without a trace. */
   let ready = $state(false);
   let answered = false;
@@ -77,7 +98,9 @@
   /** Back and Forward show what the address says. The player of the same room plays on. */
   function follow({ searchParams }: URL) {
     const code = searchParams.get('room')?.toUpperCase() ?? '';
-    directory = searchParams.get('view') === 'rooms';
+    clearTimeout(typed);
+    list = listIn(searchParams);
+    sets = readSetChoice(searchParams);
     tv = searchParams.get('tv') === '1';
     if (code === room?.code) return;
     if (room || opening) closeRoom();
@@ -117,6 +140,7 @@
     if (initial) void openRoom(initial, invitation);
     const unfollow = followAddress(follow);
     return () => {
+      clearTimeout(typed);
       unfollow();
       unsubscribe();
       client?.destroy();
@@ -133,17 +157,17 @@
       rememberRoom();
     }
   }
-  // A set chosen on the front page that could not be added to its new room yet.
-  let waiting = $state<{ set: ConcertRecording; code: string }>();
+  // A set chosen without a room that could not be added to its new room yet.
+  let waiting = $state<{ set: FestivalSet; code: string }>();
   const waitingSet = $derived(waiting && waiting.code === room?.code ? waiting.set : undefined);
-  async function startSet(set: ConcertRecording) {
+  async function startSet(set: FestivalSet) {
     setRemote(false);
     if (!(await client?.create(`${set.artist} · ${set.eventName}`.slice(0, 48)))) return;
     panel = 'queue';
     rememberRoom();
     await addSet(set);
   }
-  async function addSet(set: ConcertRecording) {
+  async function addSet(set: FestivalSet) {
     waiting = undefined;
     const code = view.room?.code;
     try {
@@ -154,12 +178,12 @@
   }
   function rememberRoom() {
     if (!view.room) return;
-    directory = false;
+    list = '';
     const { code } = view.room;
     // Coming from the start page, Back leads there again.
     const change = new URL(location.href).searchParams.has('room') ? closeAddress : openAddress;
     void change((url) => {
-      url.searchParams.delete('view');
+      leaveList(url);
       url.searchParams.set('room', code);
       if (!remote) url.searchParams.delete('remote');
     });
@@ -216,10 +240,38 @@
     event.preventDefault();
     showRoom();
   }
-  function toggleDirectory() {
-    directory = !directory;
-    if (directory) void openAddress((url) => url.searchParams.set('view', 'rooms'));
-    else void closeAddress((url) => url.searchParams.delete('view'));
+  function leaveList(url: URL) {
+    clearTimeout(typed);
+    url.searchParams.delete('view');
+    writeSetChoice(url.searchParams, null);
+  }
+  function toggleList(name: 'rooms' | 'sets') {
+    list = list === name ? '' : name;
+    sets = EVERY_SET;
+    if (!list) return void closeAddress(leaveList);
+    void openAddress((url) => {
+      leaveList(url);
+      url.searchParams.set('view', name);
+    });
+    scrollTo(0, 0);
+  }
+  const toggleRooms = () => toggleList('rooms');
+  const toggleSets = () => toggleList('sets');
+  let typed: ReturnType<typeof setTimeout> | undefined;
+  function chooseSets(choice: SetChoice, how: 'open' | 'close' | 'typing') {
+    clearTimeout(typed);
+    sets = choice;
+    const change = (url: URL) => {
+      if (url.searchParams.get('view') === 'sets') writeSetChoice(url.searchParams, choice);
+    };
+    // Browsers limit how often an address may change.
+    if (how === 'typing') typed = setTimeout(() => void replaceAddress(change), 400);
+    else void (how === 'open' ? openAddress : closeAddress)(change);
+  }
+  async function playSet(set: FestivalSet) {
+    if (room) return addTracks([set.videoId]);
+    await startSet(set);
+    if (!room) throw new Error(view.error || 'The room could not open. Try again.');
   }
 </script>
 
@@ -227,7 +279,7 @@
   <title>
     {room
       ? `${room.current?.title ?? room.name} · ${room.current ? room.name : 'Afterparty'}`
-      : `${opening ? sharedTitle : startTitle} · Afterparty`}
+      : `${list === 'sets' ? (preview?.title ?? 'Festival sets') : opening ? sharedTitle : startTitle} · Afterparty`}
   </title>
   <meta name="description" content={sharedText} />
   <meta property="og:title" content={sharedTitle} />
@@ -279,23 +331,47 @@
 >
   {#if room?.current && !directory}<Ambience image={room.current.image} />{/if}
   <AppHeader
-    active={directory ? 'rooms' : 'music'}
+    active={list || 'music'}
     roomCode={room?.code}
     onMusic={goListening}
-    onRooms={toggleDirectory}
+    onRooms={toggleRooms}
+    onSets={toggleSets}
     onHome={goHome}
     hidden={tvLayout}
   />
 
   <div class={['workspace', { 'with-dock': directory && room, silent: !room?.current }]}>
     <main class={['app-main', { 'directory-open': directory }]} id="main">
-      {#if directory}
+      {#if list === 'sets'}
+        <div class="directory-panel">
+          {#await import('#lib/library/SetsBrowser.svelte')}
+            <PageToolbar title="Festival sets" description="Getting the line-up." />
+            <div class="list-space"></div>
+          {:then { default: SetsBrowser }}
+            <SetsBrowser
+              choice={sets}
+              room={room?.name}
+              busy={!client || view.busy || importing || view.connection === 'connecting'}
+              capacity={room ? roomQueueCapacity(room.queue.length, room.requests?.length) : 0}
+              queuedIds={room
+                ? [room.current, ...room.queue, ...(room.requests ?? [])].flatMap((video) =>
+                    video ? [video.id] : [],
+                  )
+                : []}
+              onChoose={chooseSets}
+              onPlay={playSet}
+            />
+          {:catch}<p class="error-message" role="alert">
+              The sets could not load. Check your connection and open the page again.
+            </p>{/await}
+        </div>
+      {:else if list === 'rooms'}
         <div class="directory-panel">
           <RoomDirectory
             busy={view.busy || view.connection === 'connecting'}
             onJoin={join}
             onCreate={() => {
-              directory = false;
+              list = '';
               leave();
             }}
           />
@@ -394,6 +470,7 @@
                   <FestivalShelf
                     busy={!client || view.busy || view.connection === 'connecting'}
                     onStart={startSet}
+                    onAll={toggleSets}
                   />
                 {:catch}
                   <!-- The forms above work without it. -->
@@ -426,14 +503,15 @@
                 active="music"
                 roomCode={room.code}
                 onMusic={goListening}
-                onRooms={toggleDirectory}
+                onRooms={toggleRooms}
+                onSets={toggleSets}
               />
               <AppFooter />
             {/snippet}
           </RoomView>
         {/key}
       {/if}
-      {#if !room}{@render problems()}{/if}
+      {#if !room && list !== 'sets'}{@render problems()}{/if}
     </main>
     <AppFooter hidden={tvLayout} />
   </div>
@@ -441,7 +519,7 @@
 
 <style>
   /* The room waits behind the list. Its player stays, see RoomView. */
-  .directory-open > :global(:not(.directory-panel, .room-view)) {
+  .directory-open > :global(:not(.directory-panel, .room-view, .error-message)) {
     display: none;
   }
   .workspace.with-dock {
@@ -455,6 +533,9 @@
     scroll-margin-block: 24px var(--dock-space);
   }
 
+  .list-space {
+    min-height: 90vh;
+  }
   .opening-room .record {
     color: var(--text);
   }

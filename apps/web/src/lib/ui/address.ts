@@ -52,6 +52,13 @@ export function openAddress(change: Change) {
     if (address !== current()) return write(address, false);
   });
 }
+/** Keeps the address of the present view up to date, such as with what is typed there. */
+export function replaceAddress(change: Change) {
+  return enqueue(() => {
+    const address = changed(change);
+    if (address !== current()) return write(address, true);
+  });
+}
 /** Closes a view: back to the entry beneath when that is the address, otherwise in place. */
 export function closeAddress(change: Change) {
   return enqueue(() => {

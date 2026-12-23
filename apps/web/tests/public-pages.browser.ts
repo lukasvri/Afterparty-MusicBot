@@ -41,9 +41,10 @@ for (const [width, height] of [
       let frame:
         | { brand: number; menu: number; headingX: number; headingY: number; titleSize: string }
         | undefined;
-      for (const [path, active] of [
+      for (const [path, active, title = active] of [
         ['/', 'Music'],
         ['/?view=rooms', 'Open rooms'],
+        ['/?view=sets', 'Sets', 'Festival sets'],
         ['/discord', 'Concerts'],
         ['/admin', 'DJ tools'],
         ['/games', 'Games'],
@@ -57,7 +58,7 @@ for (const [width, height] of [
         assert.match(headers['content-security-policy'], /connect-src 'self'/);
         const navigation = page.getByRole('navigation', { name: 'Main navigation', exact: true });
         await navigation.waitFor();
-        await page.getByRole('heading', { level: 1, name: active, exact: true }).waitFor();
+        await page.getByRole('heading', { level: 1, name: title, exact: true }).waitFor();
         await page.evaluate(() => document.fonts.ready);
         const geometry = await page.evaluate(() => {
           const header = document.querySelector('.site-header')!;
@@ -74,7 +75,7 @@ for (const [width, height] of [
         assert.deepEqual(
           geometry,
           frame,
-          'all five sections share the same header and page-heading geometry',
+          'all sections share the same header and page-heading geometry',
         );
         assert.equal(await page.locator('.site-header').count(), 1);
         assert.equal(await page.locator('.site-footer').count(), 1);
@@ -82,7 +83,7 @@ for (const [width, height] of [
 
         assert.deepEqual(
           (await navigation.locator('.nav-link').allTextContents()).map((text) => text.trim()),
-          ['Music', 'Open rooms', 'Concerts', 'DJ tools', 'Games'],
+          ['Music', 'Open rooms', 'Sets', 'Concerts', 'DJ tools', 'Games'],
         );
         assert.equal(
           (await navigation.locator('[aria-current="page"]').innerText()).trim(),

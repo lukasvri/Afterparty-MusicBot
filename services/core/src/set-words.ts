@@ -17,6 +17,16 @@ export const setWords = (value: string) =>
     .split(' ')
     .filter((word) => word && !SILENT.has(word));
 
+/** Everybody on a shared set can be followed or found on their own as well. */
+export function performersOf(artist: string) {
+  const members = artist
+    .replace(/\s*\([^)]*\)/g, '')
+    .split(/\s+(?:b[2-9]b|x|presents|feat\.?)\s+/i)
+    .map((name) => name.trim())
+    .filter(Boolean);
+  return [...new Set([artist, ...members])];
+}
+
 /** Whether the words name a festival, and whether they ask for a set in any other way. */
 export function setRequest(query: string) {
   const text = normalized(query),

@@ -1,20 +1,23 @@
 <script lang="ts">
   import Icon from '#lib/ui/Icon.svelte';
   import TrackThumbnail from '#lib/ui/TrackThumbnail.svelte';
-  import type { ConcertRecording } from '../../../../../lib/concert-catalog.ts';
-  import { FEATURED_SETS, featuredSets } from '#lib/library/concert-search.ts';
+  import { FEATURED_SETS, type FestivalSet } from '#lib/library/set-search.ts';
+  import { concertSets, featuredSets } from '#lib/library/set-index.ts';
   let {
     busy,
     onStart,
+    onAll,
   }: {
     busy: boolean;
-    onStart: (set: ConcertRecording) => Promise<void> | void;
+    onStart: (set: FestivalSet) => Promise<void> | void;
+    onAll: () => void;
   } = $props();
+  const total = concertSets().length.toLocaleString('en');
   // Another selection every day, and on request.
   let turn = $state(Math.floor(Date.now() / 86_400_000));
   let starting = $state('');
   const sets = $derived(featuredSets(turn));
-  async function start(set: ConcertRecording) {
+  async function start(set: FestivalSet) {
     starting = set.videoId;
     try {
       await onStart(set);
@@ -30,9 +33,14 @@
       <h2 id="shelf-title">Start with a festival set</h2>
       <p>Opens a private room and plays the full set. Invite your people when it is on.</p>
     </div>
-    <button class="button secondary" onclick={() => turn++}>
-      <Icon name="shuffle" size={16} />Show others
-    </button>
+    <div class="shelf-actions">
+      <button class="button secondary" onclick={() => turn++}>
+        <Icon name="shuffle" size={16} />Show others
+      </button>
+      <button class="button secondary" onclick={onAll}>
+        All {total} sets <Icon name="arrow" size={16} />
+      </button>
+    </div>
   </div>
   <ul style:--sets={FEATURED_SETS / 2}>
     {#each sets as set (set.videoId)}
@@ -76,8 +84,12 @@
     font-size: var(--body-size);
     line-height: 1.55;
   }
-  .shelf-heading .button {
+  .shelf-actions {
     flex-shrink: 0;
+    display: flex;
+    gap: 10px;
+  }
+  .shelf-actions .button {
     gap: 8px;
   }
   ul {
