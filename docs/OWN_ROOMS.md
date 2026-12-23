@@ -74,8 +74,8 @@ requests still require host approval. If your browser blocks automatic sound,
 choose **Enable audio**. Saved local volume and mute preferences still apply.
 The player's own controls handle playback, volume, quality, captions and fullscreen.
 YouTube keeps them in the corners of the video, with the quality behind the gear in the
-top right one. In theater mode the video is as large as the window allows, and the colours
-of the video fill what is left. With a mouse, a small button to leave stands on the video,
+top right one. In theater mode the video is as large as the window allows, and
+what is left is black. With a mouse, a small button to leave stands on the video,
 next to the volume, with a button for the reactions beside it. **Video only** has its way out
 there too, which leaves after six seconds, and a key brings it back. Escape always works. On a
 touch screen the buttons stand beside the video or above it. Together with the reactions these

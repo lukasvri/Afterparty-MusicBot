@@ -4,6 +4,12 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
+## v3.0.0-alpha.11: Black edges in theater mode
+
+2026-12-23
+
+- What the video leaves of the window in theater mode is black again. The room keeps its light around the video. This remains a preview release.
+
 ## v3.0.0-alpha.10: Theater mode fills the window again
 
 2026-12-23

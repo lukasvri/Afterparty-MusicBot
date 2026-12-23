@@ -85,13 +85,11 @@
     target.globalAlpha = strength;
     target.drawImage(middle, 0, 0, canvas.width, canvas.height);
   }
-  /** A phone has no light around its video, and a video in the whole window covers the page. */
+  /** A phone has no light around its video, and a video in the whole window covers both. */
   const seen = () =>
     canvas.getClientRects().length > 0 &&
     !document.fullscreenElement?.closest('.audio-stage') &&
-    !document.querySelector(
-      halo ? '.audio-stage.fullscreen' : '.theater-mode, .audio-stage.fullscreen',
-    );
+    !document.querySelector('.theater-mode, .audio-stage.fullscreen');
   let drawn = false;
   // Without movement only a new picture or a new part of the song is drawn.
   const part = $derived(Math.round(share * 100));
@@ -171,22 +169,6 @@
       position: absolute;
       inset: 0;
       filter: saturate(1.7) brightness(0.8);
-    }
-    /* In theater mode it fills what the video leaves of the window, instead of black. */
-    :global(.theater-mode) .halo.halo {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 100;
-      overflow: hidden;
-      background: black;
-      mask-image: none;
-    }
-    :global(.theater-mode) .halo.halo canvas {
-      filter: saturate(1.6) brightness(0.4);
-    }
-    :global(.theater-mode) .halo + :global(.audio-stage) {
-      --stage: transparent;
     }
   }
 </style>

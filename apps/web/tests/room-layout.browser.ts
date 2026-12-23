@@ -1024,3 +1024,47 @@ for (const own of [true, false])
     assert.equal(await sky.evaluate((node) => getComputedStyle(node).zIndex), '-1');
     assert.deepEqual(errors, []);
   });
+
+for (const [width, height, touch] of [
+  [1500, 820, false],
+  [1920, 945, false],
+  [1280, 900, false],
+  [390, 844, true],
+] as const)
+  test(`theater mode is black around the video at ${width}x${height}`, async (t) => {
+    const { page, errors } = await openRoom(t, { width, height, host: true, touch });
+    await videoReady(page);
+    if (touch) await openRoomTab(page);
+    await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+    await page.waitForTimeout(1500);
+    const video = (await page.locator('.audio-stage .player-mount').boundingBox())!;
+    const shot = (await page.screenshot()).toString('base64');
+    const brightest = await page.evaluate(
+      async ([data, box]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        // The space before the video, and the space after it.
+        const parts =
+          box.x > 1
+            ? [
+                [0, 0, box.x - 1, image.height],
+                [box.x + box.width + 1, 0, box.x - 1, image.height],
+              ]
+            : [[0, box.y + box.height + 1, image.width, image.height - box.y - box.height - 1]];
+        return parts.map(([x, y, w, h]) =>
+          context
+            .getImageData(Math.ceil(x!), Math.ceil(y!), Math.floor(w!), Math.floor(h!))
+            .data.reduce((most, value, i) => (i % 4 === 3 ? most : Math.max(most, value)), 0),
+        );
+      },
+      [shot, video] as const,
+    );
+    assert(
+      brightest.every((value) => value === 0),
+      `only black beside the video (${brightest})`,
+    );
+    assert.deepEqual(errors, []);
+  });
