@@ -230,6 +230,8 @@ const altered: [CatalogSong, Track][] = [
   [by('Marshmello', 'Alone', 273), video('Marshmello - Alone type beat', 'Beats', 270)],
   [by('Avicii', 'Levels', 338), video('Avicii - Levels (Drake AI Version)', 'AI Songs', 338)],
   [by('Avicii', 'Levels', 338), video('Avicii - Levels REACTION', 'Reacts', 338)],
+  [by('Avicii', 'Levels', 338), video('Avicii - Levels (Dub)', 'Avicii', 338)],
+  [by('Oasis', 'Wonderwall', 258), video('Oasis - Wonderwall (MTV Unplugged)', 'Oasis', 258)],
   [by('Billy Joel', 'Piano Man', 339), video('Billy Joel - Piano Man (Piano Version)', 'x', 339)],
   // The other way round the plain song is not the arrangement that was asked for.
   [
@@ -256,6 +258,15 @@ test('a song, artist or album that is only called that still matches', () => {
       by('Dub Pistols, Rodney P', 'Mucky Weekend', 230),
       video('Dub Pistols feat. Rodney P - Mucky Weekend', 'x', 230),
     ],
+    [
+      by('Nirvana', 'About A Girl - Live', 217),
+      video('Nirvana - About A Girl (Live On MTV Unplugged, 1993 / Unedited)', 'NirvanaVEVO', 217),
+    ],
+    [
+      by('Eric Clapton', 'Layla - Live', 280),
+      video('Eric Clapton - Layla (Live) [MTV Unplugged]', 'Eric Clapton', 282),
+    ],
+    [by('Rusko', 'Woo Boost', 225), video('Rusko - Woo Boost [Dub Police]', 'Dub Police', 225)],
     [
       by('Alan Walker', 'Faded - Restrung', 215),
       video('Alan Walker - Faded (Restrung)', 'Alan Walker', 215),

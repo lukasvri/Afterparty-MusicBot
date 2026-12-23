@@ -44,9 +44,12 @@ const versions = [
   'covered',
   'akustisk',
 ];
-/** An upload that says this about itself is another arrangement or no song at all. */
+/**
+ * An upload that says this about itself is another arrangement or no song at all. Dub Police is a
+ * label that writes its name in the titles.
+ */
 const altered = new RegExp(
-  String.raw`\b(?:a ?cap+el+a|demo|orchestral|piano|restrung|unplugged|stripped|8 ?bit|launchpad|rework(?:ed)?|remake|flip|dub|megamix|minimix|type beat|backing track|lo ?fi version|ai (?:version|cover)|reactions?|reacts)\b`,
+  String.raw`\b(?:a ?cap+el+a|demo|orchestral|piano|restrung|unplugged|stripped|8 ?bit|launchpad|rework(?:ed)?|remake|flip|dub(?! police)|megamix|minimix|type beat|backing track|lo ?fi version|ai (?:version|cover)|reactions?|reacts)\b`,
   'g',
 );
 const count = (value: string, pattern: RegExp) => value.match(pattern)?.length ?? 0;
@@ -154,8 +157,11 @@ export function scoreMatch(song: CatalogSong, upload: Track): number {
       return 0;
   }
   const credited = normalized([source.artist, ...(source.artists ?? [])].join(' '));
+  // A catalog often only says Live or Acoustic about a song from an unplugged concert.
+  const concert = /\b(?:live|acoustic)\b/.test(wanted),
+    arrangement = concert ? title.replace(/\bunplugged\b/g, '') : title;
   const missing = count(wanted, altered) - count(`${title} ${artist}`, altered),
-    added = count(title, altered) - count(normalized(source.title), altered);
+    added = count(arrangement, altered) - count(normalized(source.title), altered);
   if (missing > 0 || (added > 0 && added > count(credited, altered))) return 0;
   if (
     source.duration > 0 &&
