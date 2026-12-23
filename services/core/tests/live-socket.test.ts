@@ -21,7 +21,7 @@ const sink: Sink = {
   buffering: () => false,
 };
 
-test('a broken live connection closes alone and Core keeps answering', async () => {
+test('Core refuses every connection upgrade and keeps answering', async () => {
   const store = new Store(':memory:');
   const engine = new Engine(store, new Providers(store, {}), sink);
   clearInterval(engine.timer);
@@ -33,16 +33,23 @@ test('a broken live connection closes alone and Core keeps answering', async () 
   });
   const { port } = servers.publicServer.address() as { port: number };
   try {
-    for (const bytes of ['ffffffffffff', '818200000000fffe', '81fe100000000000']) {
+    for (const [path, bytes] of [
+      ['/live', 'ffffffffffff'],
+      ['/live', '818200000000fffe'],
+      ['/events', '81fe100000000000'],
+      ['/health', ''],
+    ]) {
       const socket = connect(port, '127.0.0.1');
       socket.on('error', () => {});
+      socket.setTimeout(5000, () => socket.destroy());
       socket.write(
-        'GET /live HTTP/1.1\r\nHost: core.example\r\nOrigin: https://site.example\r\n' +
+        `GET ${path} HTTP/1.1\r\nHost: core.example\r\nOrigin: https://site.example\r\n` +
           'Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n' +
           'Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n',
       );
-      await once(socket, 'data');
-      const closed = once(socket, 'close');
+      const closed = new Promise((resolve) => socket.once('close', resolve));
+      const [answer] = await once(socket, 'data');
+      assert.match(String(answer), /^HTTP\/1\.1 400 /);
       socket.write(Buffer.from(bytes, 'hex'));
       socket.resume();
       await closed;

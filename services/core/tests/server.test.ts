@@ -5,9 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHmac, randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';
-import WebSocket from 'ws';
 import { Store } from '../src/store.ts';
 import { Recommendations } from '../src/recommendations.ts';
 import { Providers } from '../src/providers.ts';
@@ -104,8 +102,8 @@ test('disconnecting a catalog client cancels only its subscription to shared pro
     store.close();
   }
 });
-test('malformed WebSocket upgrade targets cannot crash Core before origin validation', () => {
-  // A child isolates an uncaught upgrade-listener exception from the test runner.
+test('malformed upgrade targets cannot crash Core before origin validation', () => {
+  // A child isolates an uncaught listener exception from the test runner.
   const source = new URL('../src/', import.meta.url).href;
   const probe = spawnSync(
     process.execPath,
@@ -115,8 +113,6 @@ test('malformed WebSocket upgrade targets cannot crash Core before origin valida
       `
   import assert from 'node:assert/strict';
   import net from 'node:net';
-  import {once} from 'node:events';
-  import WebSocket from ${JSON.stringify(import.meta.resolve('ws'))};
   import {Store} from ${JSON.stringify(source + 'store.ts')};
   import {Providers} from ${JSON.stringify(source + 'providers.ts')};
   import {Engine} from ${JSON.stringify(source + 'engine.ts')};
@@ -138,10 +134,11 @@ test('malformed WebSocket upgrade targets cannot crash Core before origin valida
     assert(response.startsWith('HTTP/1.1 400 '));
    }
    assert.equal((await fetch('http://127.0.0.1:'+port+'/v1/jobs')).status,403);
-   const ws=new WebSocket('ws://127.0.0.1:'+port+'/live',{origin:'https://site.example'});
+   const stream=await fetch('http://127.0.0.1:'+port+'/events',{headers:{Origin:'https://site.example'}});
+   const reader=stream.body.getReader();
    try {
-    const [message]=await once(ws,'message');assert.equal(JSON.parse(String(message)).type,'state');
-   } finally {ws.terminate();await once(ws,'close');}
+    const {value}=await reader.read();assert.equal(JSON.parse(Buffer.from(value).toString().slice(6)).type,'state');
+   } finally {await reader.cancel();}
   } finally {await servers.close();commands.close();engine.close();store.close();}
  `,
     ],
@@ -366,39 +363,6 @@ test('public transport is read only, admin stays private, commands are acknowled
     const clock = await fetch(base + '/v1/clock', { headers: { Origin: 'https://site.example' } });
     assert.equal(clock.status, 200);
     assert(Number.isFinite(((await clock.json()) as { serverTime: number }).serverTime));
-    const ws = new WebSocket(`ws://127.0.0.1:${publicPort}/live`, {
-      origin: 'https://site.example',
-    });
-    const [message] = await once(ws, 'message');
-    const frame = JSON.parse(String(message));
-    assert.equal(frame.type, 'state');
-    assert(!String(message).includes('private-id'));
-    const pong = new Promise<[unknown]>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        ws.off('message', receive);
-        reject(new Error('Timed out waiting for pong'));
-      }, 3000);
-      const receive = (raw: unknown) => {
-        if (JSON.parse(String(raw)).type === 'pong') {
-          clearTimeout(timer);
-          ws.off('message', receive);
-          resolve([raw]);
-        }
-      };
-      ws.on('message', receive);
-    });
-    ws.send(JSON.stringify({ type: 'ping', sent: 123 }));
-    const [raw] = await pong;
-    assert.equal(JSON.parse(String(raw)).sent, 123);
-    const close = once(ws, 'close');
-    ws.close();
-    await close;
-    const wrong = new WebSocket(`ws://127.0.0.1:${publicPort}/live`, {
-      origin: 'https://evil.example',
-    });
-    await once(wrong, 'error');
-    if (wrong.readyState !== WebSocket.CLOSED) await once(wrong, 'close');
-    assert.equal(wrong.readyState, WebSocket.CLOSED);
   } finally {
     await servers.close();
     commands.close();
@@ -635,16 +599,6 @@ test('reconciliation quarantine masks only the selected public guild, rejects au
     assert(frame.includes('"online":false'));
     assert(frame.includes('"playing":false'));
     await reader.cancel();
-    const ws = new WebSocket(base.replace('http:', 'ws:') + '/live?guildId=' + guildA, {
-      origin: 'https://site.example',
-    });
-    const [message] = await once(ws, 'message');
-    const event = JSON.parse(String(message));
-    assert.equal(event.state.online, false);
-    assert.equal(event.state.ready, false);
-    assert.equal(event.state.playing, false);
-    ws.close();
-    await once(ws, 'close');
     assert.equal(sessions[0].engine.paused, false);
     assert.equal(sessions[0].pauses(), 0);
     assert.equal(sessions[0].store.get('bridge-reconciliation-block', false), true);

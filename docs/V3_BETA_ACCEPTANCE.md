@@ -41,9 +41,11 @@ establish these results:
   concurrently, including revoked roles, expired sign-in and reconnects.
 - Representative network loss, Core restart, database backup/restore and matching
   website/Core rollback on the intended host, with active playback protected.
-- A representative audience/load rehearsal behind the actual proxy. Core still
-  limits shared socket peers to 600 requests/minute; arbitrary forwarding headers
-  are not trusted. Synthetic ceilings are not production capacity guarantees.
+- A representative audience/load rehearsal behind the actual proxy. Core allows the
+  website's signed calls 6000 requests/minute, with another 6000 for signed streams and
+  clock samples. Unsigned callers share 600 for each kind (streams and clock, valid
+  command tickets, `/health`, everything else) and at most 64 of the 128 live
+  connections; arbitrary forwarding headers are not trusted. Synthetic ceilings are not production capacity guarantees.
 - Remaining public-live acceptance in [issue #37](https://github.com/lukasvri/Afterparty-MusicBot/issues/37), music rights/licensing and operator launch approval.
 
 These gates require separate authorization and suitable test participants. They

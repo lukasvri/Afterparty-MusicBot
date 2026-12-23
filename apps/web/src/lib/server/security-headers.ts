@@ -11,7 +11,7 @@ export function browserConnections(
     const url = new URL(coreOrigin);
     if (url.protocol !== 'https:' || url.username || url.password)
       throw new Error('Invalid Core browser origin.');
-    sources.push(url.origin, url.origin.replace(/^https:/, 'wss:'));
+    sources.push(url.origin);
   }
   if (validErrorDsn(sentryDsn)) sources.push(new URL(sentryDsn).origin);
   if (spotify) sources.push('https://accounts.spotify.com', 'https://api.spotify.com');

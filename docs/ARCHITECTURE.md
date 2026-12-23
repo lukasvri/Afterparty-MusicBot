@@ -73,7 +73,7 @@ The native SvelteKit website in `apps/web` is the only interface. Shared API han
 | Guess the Song in a voice channel | `services/core/src/` | `voice-quiz.ts` owns the rules, rounds and song choice; `discord-quiz.ts` owns `/guess`, the card, its buttons and the sound; `quiz-http.ts` and `quiz-view.ts` own what the website may see and do; `voice-quiz-songs.json` is the collection. `engine.ts` lends the voice channel and takes it back (`lend`, `takeBack`); the engine never learns the song. See [Guess the Song in Discord](GUESS_IN_DISCORD.md) |
 | Core rooms, games and social authority | `services/core/src/` | `rooms.ts`, `guess-game.ts`, `social.ts`; `guess-year.ts` finds the videos for [Guess the Year](GUESS_THE_YEAR.md) |
 | Website schema and migrations | `db/`, `drizzle/` | Existing D1 migration sequence |
-| Core schema and data | `services/core/src/` | `store.ts`, `migrate.ts`; private data stays outside Git |
+| Core schema and data | `services/core/src/` | `store.ts` (`trySave` is only for playback's automatic saves, which a full disk may not turn into a stop), `migrate.ts`; private data stays outside Git |
 | Local checks, builds and browser fixtures | `scripts/`, `apps/web/scripts/`, `apps/web/tests/`, `services/core/tests/` | `npm run check:all` plus browser suites; `apps/web/scripts/browser-ci.ts` owns conservative PR selection from the canonical browser command |
 | Host update and recovery | `operations/`, `services/core/` | [Operations](../services/core/PUBLIC_RELEASE.md) |
 
@@ -121,7 +121,7 @@ Each browser plays video through the official YouTube embed and applies the shar
 
 ## Commands and live state
 
-Browser APIs and clients live in `lib/api/`, `lib/` and `apps/web/src/lib/`. The website authorizes commands before forwarding them to Core. Direct live transport uses short-lived tickets. WebSocket and continuous HTTP updates carry live state; polling and queued bridge jobs provide fallback paths.
+Browser APIs and clients live in `lib/api/`, `lib/` and `apps/web/src/lib/`. The website authorizes commands before forwarding them to Core. Direct live transport uses short-lived tickets. A continuous HTTP stream (`/events` in Core) carries live state; polling and queued bridge jobs provide fallback paths.
 
 Queue revisions reject stale edits. Clock sampling accounts for transport delay, while each client compensates for its own buffering. The website displays playback state; it does not independently advance Discord audio.
 

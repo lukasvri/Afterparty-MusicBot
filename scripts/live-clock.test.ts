@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import { LiveClock } from "../lib/live-clock.ts";
 
 test("clock estimates use low-latency samples and ignore wall-clock changes", () => {
@@ -119,5 +122,39 @@ test("a Core epoch change starts a fresh sample immediately without releasing a 
     releaseOld(Response.json({ serverTime: 90000 }));
     releaseNew?.(Response.json({ serverTime: 50000 }));
     await Promise.all([old, current]);
+  }
+});
+
+test("live routes sign their Core calls, follow no redirect and keep the key in the Worker", async () => {
+  const key = "synthetic-bridge-key", calls: { url: string; init: RequestInit }[] = [];
+  const env: Record<string, string> = { GUTTA_CORE_PUBLIC_URL: "https://core.example", GUTTA_CORE_SITE_ORIGIN: "https://site.example", ADMIN_BRIDGE_KEY: key };
+  const load = (path: string, modules: Record<string, unknown>) => {
+    const code = ts.transpileModule(readFileSync(new URL("../" + path, import.meta.url), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText;
+    const exports: Record<string, unknown> = {};
+    runInNewContext(code, { exports, URL, Response, AbortController, AbortSignal, setTimeout, clearTimeout,
+      require: (name: string) => modules[name] ?? {},
+      fetch: async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return url.endsWith("/v1/clock") ? Response.json({ serverTime: 1 }) : new Response("data: {}\n\n");
+      } });
+    return exports;
+  };
+  const core = load("lib/core-server.ts", { "cloudflare:workers": { env } });
+  const routes = { "@/lib/core-server": core, "@/services/core/src/protocol": { readRoomLead: () => null } };
+  for (const name of ["clock", "stream"]) {
+    const { GET } = load(`lib/api/realtime/${name}/route.ts`, routes) as { GET: (request: Request) => Promise<Response> };
+    const ask = () => GET(new Request(`https://site.example/api/realtime/${name}?room=TESTROOM`, { headers: { Authorization: "Bearer browser" } }));
+    const response = await ask(), { init } = calls.at(-1)!;
+    assert.equal(response.status, 200);
+    assert.deepEqual({ ...(init.headers as Record<string, string>) }, { Origin: "https://site.example", Authorization: "Bearer " + key });
+    assert.equal(init.redirect, "manual");
+    assert(!(JSON.stringify([...response.headers]) + await response.text()).includes(key));
+    // A website without the key still reads what is public.
+    delete env.ADMIN_BRIDGE_KEY;
+    await ask();
+    assert.deepEqual({ ...(calls.at(-1)!.init.headers as Record<string, string>) }, { Origin: "https://site.example" });
+    env.ADMIN_BRIDGE_KEY = key;
   }
 });

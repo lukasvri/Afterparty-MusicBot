@@ -385,12 +385,15 @@ export class DiscordBot {
       return;
     }
     // Someone moved the bot. A later return or restart belongs in the new channel.
-    if (after.id === this.client.user?.id && after.channelId)
-      this.engine.store.set('voice-channel', after.channelId);
+    if (after.id === this.client.user?.id && after.channelId) this.saveChannel(after.channelId);
     const channel = channelId ? after.guild.channels.cache.get(channelId) : undefined;
     if (this.testing || !channel?.isVoiceBased()) return;
     if (channel.members.some((m) => !m.user.bot)) this.listenerReturned();
     else if (this.engine.settings.leaveIfNoListeners) this.waitForListener(after.guild);
+  }
+  /** Where to return after a restart. Nobody asked for it, so a full disk may not end a call. */
+  private saveChannel(id: string) {
+    this.engine.store.trySave(() => this.engine.store.set('voice-channel', id));
   }
   /** Pauses for an empty channel and leaves only if nobody comes back within a minute. */
   private waitForListener(guild: Guild) {
@@ -592,7 +595,7 @@ export class DiscordBot {
     }
     if (this.connection !== connection)
       throw new UserError('The voice connection was interrupted. Try again.');
-    this.engine.store.set('voice-channel', channel.id);
+    this.saveChannel(channel.id);
     this.connection.subscribe(this.sink.player);
     this.engine.channelBitrate = channel.bitrate;
     this.engine.setConnection(true);

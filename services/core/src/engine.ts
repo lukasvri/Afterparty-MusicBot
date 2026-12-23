@@ -45,6 +45,10 @@ export function positionFromSegments(segments: Segment[], duration: number) {
 /** A game that plays in the voice channel instead of the music. */
 type Guest = { stop(): void };
 type Recovery = { track: Track; position: number; paused: boolean };
+/** How the interrupted song was heard. Records from before 3.0 have none of this. */
+type Sound = { volume: number; loop: boolean; loopQueue: boolean };
+const validVolume = (level: unknown): level is number =>
+  Number.isFinite(level) && Number(level) >= 0 && Number(level) <= 100;
 /** The same song again. A start position counts once, so this begins at the beginning. */
 export function playAgain(track: Track): Track {
   const again = { ...track, entryId: randomUUID() };
@@ -138,8 +142,15 @@ export class Engine extends EventEmitter {
     this.volume = this.settings.defaultVolume;
     this.queue = store.get<Track[]>('queue', []);
     this.radioSeed = store.get<Track | null>('radio-seed', null);
-    const recovery = store.get<Recovery | null>('recovery', null);
-    if (recovery?.track) this.requeue(recovery);
+    store.onSaveFailed = () => this.diagnostics.note('save-failed');
+    const recovery = store.get<(Recovery & Partial<Sound>) | null>('recovery', null);
+    if (recovery?.track) {
+      this.requeue(recovery);
+      // The same song goes on, so it must not come back louder than it was.
+      if (validVolume(recovery.volume)) this.volume = recovery.volume;
+      this.loop = recovery.loop === true;
+      this.loopQueue = recovery.loopQueue === true;
+    }
     sink.onUnderrun = (durationMs) => this.diagnostics.note('voice-underrun', durationMs);
     sink.onIdle = (id) => {
       if (id === this.runId) {
@@ -210,10 +221,12 @@ export class Engine extends EventEmitter {
       this.historyEntries = this.historyEntries.slice(-50);
       const video = publicTrack(track);
       if (video)
-        this.store.transaction(() => {
-          this.store.record('core:' + track.entryId, video);
-          this.providers.rememberRadioTrack(track);
-        });
+        this.store.trySave(() =>
+          this.store.transaction(() => {
+            this.store.record('core:' + track.entryId, video);
+            this.providers.rememberRadioTrack(track);
+          }),
+        );
       this.changed();
     }
     const second = Math.floor(position);
@@ -317,8 +330,7 @@ export class Engine extends EventEmitter {
       this.queue.some((entry) => entry.entryId === this.restoringEntry)
     )
       return;
-    this.store.set(
-      'recovery',
+    this.saveRecovery(
       track
         ? {
             track,
@@ -328,6 +340,16 @@ export class Engine extends EventEmitter {
         : null,
     );
   }
+  private saveRecovery(recovery: Recovery | null) {
+    const { volume, loop, loopQueue } = this,
+      sound: Sound = { volume, loop, loopQueue };
+    this.store.trySave(() => this.store.set('recovery', recovery && { ...recovery, ...sound }));
+  }
+  /** A new volume or repeat, also for a song that is paused or held for a voice channel. */
+  saveSound() {
+    const recovery = this.store.get<Recovery | null>('recovery', null);
+    if (recovery?.track) this.saveRecovery(recovery);
+  }
   private playbackClock(duration?: number) {
     // Extraction can take seconds after a seek. Its intended offset is already
     // authoritative, but must not advance until an audible segment exists.
@@ -336,11 +358,13 @@ export class Engine extends EventEmitter {
       : positionFromSegments(this.segments, duration ?? this.sink.duration());
   }
   persist() {
-    this.store.setMany({
-      queue: this.queue,
-      current: this.current,
-      'radio-seed': this.radioSeed,
-    });
+    this.store.trySave(() =>
+      this.store.setMany({
+        queue: this.queue,
+        current: this.current,
+        'radio-seed': this.radioSeed,
+      }),
+    );
   }
   private anchorRadio(track: Track) {
     if (
@@ -942,6 +966,13 @@ export class Engine extends EventEmitter {
   rejectRadio(tracks: Track[], disliked = true) {
     const rejected = tracks.filter((track) => track.radio);
     if (!rejected.length) return;
+    // A skip must work although the list of skipped songs cannot be saved.
+    this.store.trySave(() => this.rememberRejected(rejected, disliked));
+    this.radioGeneration++;
+    this.radioAttempts = 0;
+    this.radioRetryAt = 0;
+  }
+  private rememberRejected(rejected: Track[], disliked: boolean) {
     const now = Date.now();
     const skipped = this.store.get<Record<string, number>>('radio-skips', {});
     for (const track of rejected) skipped[track.id] = now;
@@ -967,9 +998,6 @@ export class Engine extends EventEmitter {
         ].slice(-200),
       );
     }
-    this.radioGeneration++;
-    this.radioAttempts = 0;
-    this.radioRetryAt = 0;
   }
   restoreRadio(tracks: Track[]) {
     const restored = tracks.filter((track) => track.radio);
@@ -1113,11 +1141,11 @@ export class Engine extends EventEmitter {
     const held = this.interrupted();
     if (this.queue.some((t) => !t.radio)) {
       if (held && !held.track.radio) this.requeue(held);
-      else this.store.set('recovery', null);
+      else this.saveRecovery(null);
     } else {
       this.rememberCleared();
       this.queue = [];
-      this.store.set('recovery', null);
+      this.saveRecovery(null);
     }
     this.suspension = null;
   }
@@ -1189,7 +1217,7 @@ export class Engine extends EventEmitter {
       this.radioSeed = null;
       this.queue = [];
       this.historyEntries = [];
-      this.store.set('recovery', null);
+      this.saveRecovery(null);
     }
     this.persist();
     this.changed();
@@ -1245,9 +1273,9 @@ export class Engine extends EventEmitter {
     this.changed();
   }
   setVolume(level: number) {
-    if (!Number.isFinite(level) || level < 0 || level > 100)
-      throw new UserError('Volume must be between 0 and 100.');
+    if (!validVolume(level)) throw new UserError('Volume must be between 0 and 100.');
     this.volume = level;
+    this.saveSound();
     this.changed();
   }
   close() {

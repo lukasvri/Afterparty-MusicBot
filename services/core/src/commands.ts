@@ -207,7 +207,8 @@ export class Commands {
     this.sleep = null;
     if (this.sleepUntil === null) return;
     this.sleepUntil = null;
-    this.engine.store.set('sleep-until', null);
+    // The music has to stop at this moment, whether or not the disk takes the note.
+    this.engine.store.trySave(() => this.engine.store.set('sleep-until', null));
   }
   /** Call before saved playback continues. A moment that has passed stops it here. */
   restoreSleep() {
@@ -341,11 +342,13 @@ export class Commands {
       case 'loop-sang':
       case 'loop':
         e.loop = typeof input.value === 'boolean' ? input.value : !e.loop;
+        e.saveSound();
         e.mixer?.invalidateNext();
         e.changed();
         break;
       case 'loop-queue':
         e.loopQueue = typeof input.value === 'boolean' ? input.value : !e.loopQueue;
+        e.saveSound();
         e.changed();
         break;
       case 'sleep-timer':

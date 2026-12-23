@@ -23,15 +23,11 @@ export class Places {
     if (!Number.isFinite(position) || position < EDGE_SECONDS) return;
     const others = this.list(now).filter((place) => place.id !== track.id),
       { id, artist, title } = track;
-    this.store.set(
-      'places',
+    const places =
       position > track.duration - EDGE_SECONDS
         ? others
-        : [{ id, artist, title, position: Math.floor(position), at: now }, ...others].slice(
-            0,
-            KEPT,
-          ),
-    );
+        : [{ id, artist, title, position: Math.floor(position), at: now }, ...others];
+    this.store.trySave(() => this.store.set('places', places.slice(0, KEPT)));
   }
 }
 

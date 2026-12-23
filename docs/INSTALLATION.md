@@ -127,7 +127,7 @@ Open the URL printed by the development server, normally `http://localhost:5173`
 
 ### Core endpoint
 
-Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering and WebSocket upgrades if you use WebSockets.
+Configure an HTTPS reverse proxy or tunnel on your host to forward to `http://127.0.0.1:3990`. Keep the Compose loopback binding. Configure the proxy to support streaming responses without buffering. WebSocket upgrades are not used.
 
 Check your own endpoint:
 
@@ -244,6 +244,8 @@ registration on an existing deployment.
 | Container exits immediately | Check the required values and bot token in `services/core/.env`; read the recent Core logs. |
 | `/health` returns 503 | Discord is not ready yet. Check token validity, connectivity and startup logs. |
 | Slash commands do not appear | Install the bot with `applications.commands` on the intended server; check startup logs for registration errors. |
+| `A Discord server could not be started.` in the logs | Discord refused that server, often for missing access. The other servers play on, and Core tries it again every five minutes. |
+| `Core cannot save.` in the logs or in administration | Free disk space on the host. Music goes on meanwhile, but a restart would bring back an older queue and position. |
 | Bot cannot join or stays silent | Join a voice channel; verify Connect/Speak permissions, channel overrides, media availability and host networking. |
 | Website reports missing tables | Apply the D1 migrations to the database actually bound as `DB`. |
 | Duplicate table or column error | Initial migrations were rerun. Do not delete a populated database; inspect its schema and apply only missing changes. |

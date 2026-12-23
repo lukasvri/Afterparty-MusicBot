@@ -251,6 +251,10 @@
               {label}
             </button>{/each}
         </nav>
+        {#if detail?.audio?.savingFails}<p class="notice error" role="alert">
+            Core cannot save, so the disk on its host may be full. The music goes on, but a restart
+            would bring back an older queue and position.
+          </p>{/if}
         {#if !detail}<p role="status">Loading {selected?.name}…</p>
           <button
             class="button secondary"

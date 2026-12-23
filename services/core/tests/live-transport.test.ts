@@ -1,8 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import type { ServerResponse } from 'node:http';
-import WebSocket from 'ws';
 import { Store } from '../src/store.ts';
 import { Providers } from '../src/providers.ts';
 import { Engine } from '../src/engine.ts';
@@ -12,7 +10,7 @@ import { ROOM_LEASE_MS } from '../src/protocol.ts';
 import type { Sink } from '../src/audio.ts';
 import type { PublicState, Track } from '../src/types.ts';
 
-test('live transports send five periodic snapshots in five seconds and publish controls immediately', async (t) => {
+test('live streams send five periodic snapshots in five seconds and publish controls immediately', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   let elapsed = 0;
   t.mock.method(performance, 'now', () => elapsed);
@@ -61,8 +59,7 @@ test('live transports send five periodic snapshots in five seconds and publish c
       headers: { Authorization: 'Bearer synthetic-key', 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
     });
-  let socket: WebSocket | undefined;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
   try {
     const imported = await request({
       operation: 'import',
@@ -76,24 +73,26 @@ test('live transports send five periodic snapshots in five seconds and publish c
     });
     assert.equal(imported.status, 200);
     await imported.json();
-    const streamResponse: { current?: ServerResponse } = {};
-    servers.publicServer.on('request', (req, res) => {
-      if (req.url === '/events?room=TESTROOM') streamResponse.current = res;
-    });
-    const stream = await fetch(`http://127.0.0.1:${port}/events?room=TESTROOM`, {
-      headers: { Origin: 'https://site.example' },
-    });
-    assert.equal(stream.status, 200);
-    reader = stream.body!.getReader();
-    await reader.read();
-    assert(streamResponse.current);
-    const write = t.mock.method(streamResponse.current, 'write');
-    socket = new WebSocket(`ws://127.0.0.1:${port}/live`, { origin: 'https://site.example' });
-    await once(socket, 'message');
-    const peer = [...servers.wss.clients][0];
-    const send = t.mock.method(peer, 'send');
-    const sentState = () =>
-      JSON.parse(String(send.mock.calls.at(-1)!.arguments[0])).state as PublicState;
+    const responses = new Map<string, ServerResponse>();
+    servers.publicServer.on('request', (req, res) => responses.set(req.url!, res));
+    const open = async (path: string) => {
+      const stream = await fetch(`http://127.0.0.1:${port}${path}`, {
+        headers: { Origin: 'https://site.example' },
+      });
+      assert.equal(stream.status, 200);
+      const reader = stream.body!.getReader();
+      readers.push(reader);
+      const first = Buffer.from((await reader.read()).value!).toString();
+      const response = responses.get(path);
+      assert(response);
+      return { first, write: t.mock.method(response, 'write') };
+    };
+    const { write } = await open('/events?room=TESTROOM');
+    const { first, write: send } = await open('/events');
+    assert.doesNotMatch(first, /private-test-identity/);
+    const frame = (call: { arguments: unknown[] }) =>
+      JSON.parse(String(call.arguments[0]).slice(6));
+    const sentState = () => frame(send.mock.calls.at(-1)!).state as PublicState;
 
     // Count actual transport writes while simulating the same ten engine ticks
     // per second as production. This excludes initial connection snapshots.
@@ -138,8 +137,7 @@ test('live transports send five periodic snapshots in five seconds and publish c
     assert.equal(payload.room.startsAt, Date.now() + 1500);
     assert.equal(payload.room.serverTime, Date.now());
   } finally {
-    await reader?.cancel();
-    socket?.terminate();
+    for (const reader of readers) await reader.cancel();
     await servers.close();
     commands.close();
     engine.close();

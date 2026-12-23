@@ -5,7 +5,6 @@ import http from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { WebSocketServer } from 'ws';
 import type { Sink } from '../src/audio.ts';
 import { Commands } from '../src/commands.ts';
 import { Engine } from '../src/engine.ts';
@@ -71,9 +70,7 @@ async function startupProbe(failed: Failure, withGuilds: boolean) {
   const originalInterval = globalThis.setInterval;
   const originalClear = globalThis.clearInterval;
   const originalDispose = Rooms.prototype.dispose;
-  const originalWsClose = WebSocketServer.prototype.close;
-  let disposed = 0,
-    websocketClosed = 0;
+  let disposed = 0;
   http.createServer = ((...args: Parameters<typeof http.createServer>) => {
     const server = originalCreateServer(...args);
     servers.push(server);
@@ -92,10 +89,6 @@ async function startupProbe(failed: Failure, withGuilds: boolean) {
   Rooms.prototype.dispose = function () {
     disposed++;
     return originalDispose.call(this);
-  };
-  WebSocketServer.prototype.close = function (...args: Parameters<typeof originalWsClose>) {
-    websocketClosed++;
-    return originalWsClose.apply(this, args);
   };
   let recovered: Awaited<ReturnType<typeof createServers>> | undefined;
   try {
@@ -121,7 +114,6 @@ async function startupProbe(failed: Failure, withGuilds: boolean) {
       created: servers.length,
       intervals: intervals.size,
       disposed,
-      websocketClosed,
       listening: servers.filter((server) => server.listening).length,
       errorListeners: servers.reduce((sum, server) => sum + server.listenerCount('error'), 0),
       state: engine.listenerCount('state') - baseline.state,
@@ -181,7 +173,6 @@ async function startupProbe(failed: Failure, withGuilds: boolean) {
     http.createServer = originalCreateServer;
     syncBuiltinESMExports();
     Rooms.prototype.dispose = originalDispose;
-    WebSocketServer.prototype.close = originalWsClose;
     commands.close();
     engine.close();
     store.close();
@@ -217,7 +208,6 @@ if (process.argv[2] === '--startup-probe') {
           created: 1,
           intervals: 0,
           disposed: 1,
-          websocketClosed: 1,
           listening: 0,
           errorListeners: 0,
           state: 0,

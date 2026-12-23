@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
     ducking: false,
     settings: { turnDownVolumeWhenPeopleSpeak: false },
     diagnostics: new AudioDiagnostics(),
-    store: { set() {} },
+    store: { set() {}, trySave: (save: () => void) => save() },
     changed() {},
     setConnection(connected: boolean) {
       this.connected = connected;
