@@ -1,6 +1,6 @@
 import { CONCERT_CATALOG, type ConcertRecording } from '../../../../../lib/concert-catalog.ts';
 import { normalized } from '../../../../../services/core/src/matching.ts';
-import { hasWord, setWords } from '../../../../../services/core/src/set-words.ts';
+import { closestWords, hasWord, setWords } from '../../../../../services/core/src/set-words.ts';
 
 const words = new Map(
   CONCERT_CATALOG.map((entry) => [
@@ -42,6 +42,37 @@ export function searchSets(sets: readonly ConcertRecording[], query: string): Co
     .map((entry) => ({ entry, rank: rank(entry) }))
     .sort((a, b) => a.rank - b.rank)
     .map(({ entry }) => entry);
+}
+
+const vocabulary = [...new Set([...words.values()].flat())];
+const festivalWords = new Set(CONCERT_CATALOG.flatMap((entry) => setWords(entry.eventName)));
+
+export type FoundSets = {
+  sets: ConcertRecording[];
+  /** What was searched for instead, when nothing fits the words as they were typed. */
+  corrected?: string;
+  /** The artist, when these are other sets than the festival or year that was asked for. */
+  others?: string;
+};
+/** Like searchSets, and when that finds nothing, what somebody most likely meant. */
+export function findSets(sets: readonly ConcertRecording[], query: string): FoundSets {
+  const exact = searchSets(sets, query);
+  if (exact.length) return { sets: exact };
+  const typed = setWords(query),
+    meant = closestWords(typed, vocabulary),
+    corrected = meant?.join(' ');
+  const near = corrected ? searchSets(sets, corrected) : [];
+  if (near.length) return { sets: near, corrected };
+  const others = (meant ?? typed)
+    .filter((word) => !festivalWords.has(word) && !/\d/.test(word))
+    .join(' ');
+  const elsewhere =
+    others && others !== (corrected ?? typed.join(' '))
+      ? searchSets(sets, others).filter((entry) =>
+          setWords(entry.artist).join(' ').includes(others),
+        )
+      : [];
+  return elsewhere.length ? { sets: elsewhere, others } : { sets: [] };
 }
 
 const USUAL =

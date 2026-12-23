@@ -1,4 +1,5 @@
 import { selectConcertRadio } from './concert-radio.ts';
+import { festivalLibrary } from './festival-sets.ts';
 import type { YouTubeResponses, ExtractedMedia } from './external-types.ts';
 import {
   metadataGenres,
@@ -38,7 +39,8 @@ import { deezerRef, deezerShareUrl, expandDeezerLink, loadDeezer } from './deeze
 import { resolveSoundcloud, soundcloudUrl } from './soundcloud.ts';
 import { Audius, audiusStream, audiusUrl } from './audius.ts';
 import { appleRef, isAppleMusic, loadApple } from './apple-music.ts';
-import { OpenCatalog } from './open-catalog.ts';
+import { contactAgent, OpenCatalog } from './open-catalog.ts';
+import { packageVersion } from './guess-source-config.ts';
 import type { ListedSong } from './playlist-songs.ts';
 import { Recommendations } from './recommendations.ts';
 import {
@@ -341,7 +343,13 @@ export class Providers {
     this.deezerMetadata = env.DEEZER_METADATA === '1';
     this.fastYouTubeStartup = env.AFTERPARTY_FAST_YOUTUBE_STARTUP !== '0';
     this.spotifyCatalog = new SpotifyCatalog(this.spotifyId, this.spotifySecret);
-    this.recommendations = new Recommendations(store, undefined, new OpenCatalog());
+    this.recommendations = new Recommendations(
+      store,
+      undefined,
+      new OpenCatalog(undefined, {
+        agent: contactAgent(env.PUBLIC_SITE_URL ?? '', packageVersion),
+      }),
+    );
   }
   async youtube<K extends keyof YouTubeResponses>(
     path: K,
@@ -1427,6 +1435,11 @@ export class Providers {
           recent,
           excluded,
           search: (query) => this.search(query, 10, false),
+          library: {
+            ...festivalLibrary,
+            load: (ids) =>
+              this.video(ids, true, AbortSignal.timeout(RADIO_MIX_DETAILS_DEADLINE_MS), true),
+          },
           relatedPerformers: (names) => this.recommendations.relatedPerformers(names),
           verifyContent: this.verifyRadioContent,
           barren: this.barrenPerformers,
@@ -1513,7 +1526,7 @@ export class Providers {
     // allowance and time, so in a list only a song that was not found by name is looked up.
     if (use !== 'list') await enrich();
     const key =
-      (forRadio ? 'radio-match:v2:' : 'match:v3:') +
+      (forRadio ? 'radio-match:v3:' : 'match:v4:') +
       JSON.stringify([song.id ?? song.isrc ?? '', song.artist, song.title, song.duration]);
     const score = (track: Track) =>
       scoreMatch(song, track) || (forRadio ? 0 : scoreRadioEdit(song, track));
@@ -1537,6 +1550,7 @@ export class Providers {
         .sort(
           (a, b) =>
             a.prefer.ai - b.prefer.ai ||
+            a.prefer.other - b.prefer.other ||
             Number(b.named) - Number(a.named) ||
             b.prefer.own - a.prefer.own ||
             a.prefer.extra - b.prefer.extra ||

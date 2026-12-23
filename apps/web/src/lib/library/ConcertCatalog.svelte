@@ -7,7 +7,7 @@
     CONCERT_SOURCES,
     CONCERT_PLAYLISTS,
   } from '../../../../../lib/concert-catalog.ts';
-  import { concertSets, searchSets, titleDetail } from '#lib/library/concert-search.ts';
+  import { concertSets, findSets, titleDetail } from '#lib/library/concert-search.ts';
   let {
     busy,
     capacity = ROOM_QUEUE_LIMIT,
@@ -44,7 +44,19 @@
   const playlist = $derived(
     CONCERT_PLAYLISTS.find((source) => source.eventId === eventId && source.year === year),
   );
-  const filtered = $derived(searchSets(selected, query));
+  const found = $derived(findSets(selected, query));
+  const filtered = $derived(found.sets);
+  const instead = $derived(
+    (found.corrected ?? found.others)?.replace(/(?:^| )\p{L}/gu, (start) => start.toUpperCase()),
+  );
+  const count = $derived(filtered.length === 1 ? 'set' : 'sets');
+  const summary = $derived(
+    found.corrected
+      ? `Nothing matches “${query.trim()}”. Showing ${filtered.length} ${count} for`
+      : found.others
+        ? `No set matches all of “${query.trim()}”. Showing ${filtered.length} other ${count} by`
+        : `${filtered.length} matching ${count}`,
+  );
   const pages = $derived(Math.max(1, Math.ceil(filtered.length / 20)));
   const currentPage = $derived(Math.min(page, pages - 1));
   const shown = $derived(filtered.slice(currentPage * 20, (currentPage + 1) * 20));
@@ -128,9 +140,7 @@
     </div>
     <div class="year-summary">
       {#if query.trim()}<p role="status">
-          {filtered.length} matching {filtered.length === 1 ? 'set' : 'sets'}{scope
-            ? ` in ${scope}`
-            : ''}
+          {summary}{#if instead}{' '}<strong>{instead}</strong>{/if}{scope ? ` in ${scope}` : ''}
         </p>{:else}<p role="status" aria-live="polite" aria-atomic="true">
           {selected.length} festival sets{year ? ` from ${year}` : ''}
         </p>{/if}
@@ -377,6 +387,10 @@
     color: #dddde5;
     font-weight: 550;
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .year-summary strong {
+    color: #fff;
   }
   ol {
     list-style: none;

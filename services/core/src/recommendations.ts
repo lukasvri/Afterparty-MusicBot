@@ -9,11 +9,14 @@ import type { OpenCatalog } from './open-catalog.ts';
 import type { Store } from './store.ts';
 
 const POSITIVE_CACHE_MS = 86400000;
+/** Who belongs together hardly changes, so an old answer beats silence while the catalogs are away. */
+const OUTAGE_CACHE_MS = 14 * POSITIVE_CACHE_MS;
 const NEGATIVE_RADIO_CACHE_MS = 60000;
 const EXHAUSTED_REFRESH_INTERVAL_MS = 300_000;
 // Deezer's artist radio holds up to 100 songs; 50 keeps a long session varied.
 const CATALOG_LIMIT = 50;
 type Method = 'similar' | 'top';
+type Performers = { artist: string; related: string[] };
 type CatalogCache = { at: number; songs: CatalogSong[]; refreshAt?: number };
 type DeezerTrack = {
   id?: unknown;
@@ -52,19 +55,29 @@ export class Recommendations {
    * The first of the given names that a catalog knows as an artist, with up to 20
    * related artists. Used to follow a DJ set with sets by similar performers.
    */
-  async relatedPerformers(names: string[]): Promise<{ artist: string; related: string[] } | null> {
+  async relatedPerformers(names: string[]): Promise<Performers | null> {
     const cacheKey = 'radio-performers:v2:' + JSON.stringify(names);
     const cached = this.store.get<{
       at: number;
-      value: { artist: string; related: string[] } | null;
+      value: Performers | null;
+      refreshAt?: number;
     } | null>(cacheKey, null);
-    if (cached && Date.now() - cached.at < POSITIVE_CACHE_MS) return cached.value;
-    let value: { artist: string; related: string[] } | null = null,
-      outage: unknown;
+    const now = Date.now(),
+      age = cached ? now - cached.at : Infinity;
+    if (cached && age < POSITIVE_CACHE_MS) return cached.value;
+    const kept = cached?.value?.related.length && age < OUTAGE_CACHE_MS ? cached.value : null;
+    if (kept && now - (cached?.refreshAt ?? 0) < EXHAUSTED_REFRESH_INTERVAL_MS) return kept;
+    let value: Performers | null = null,
+      outage: unknown,
+      openAway = false;
     for (const name of names.slice(0, 4)) {
       const wanted = normalized(name);
       if (!wanted) continue;
-      value = (await this.open?.related(name).catch(() => null)) ?? null;
+      value =
+        (await this.open?.related(name).catch(() => {
+          openAway = true;
+          return null;
+        })) ?? null;
       if (value?.related.length) break;
       try {
         const found = (await this.deezer('search/artist', { q: name, limit: '5' })).find(
@@ -81,8 +94,13 @@ export class Recommendations {
         outage ??= error;
       }
     }
+    if (!value?.related.length && kept) {
+      this.store.set(cacheKey, { at: cached!.at, value: kept, refreshAt: now });
+      return kept;
+    }
     if (!value && outage) throw outage;
-    this.store.set(cacheKey, { at: Date.now(), value });
+    // Nothing found while a catalog was away says nothing about tomorrow.
+    if (value || !openAway) this.store.set(cacheKey, { at: now, value });
     return value;
   }
   private async discover(
@@ -97,13 +115,15 @@ export class Recommendations {
       'radio-catalog:v5:' + JSON.stringify([method, artist, method === 'similar' ? title : '']);
     const cached = this.store.get<CatalogCache | null>(cacheKey, null);
     const now = Date.now();
-    if (
+    const usable =
       cached &&
       Number.isFinite(cached.at) &&
       cached.at <= now &&
       Array.isArray(cached.songs) &&
       cached.songs.length <= CATALOG_LIMIT &&
-      cached.songs.every((song) => copyRadioDescriptor(song) !== null) &&
+      cached.songs.every((song) => copyRadioDescriptor(song) !== null);
+    if (
+      usable &&
       now - cached.at < (cached.songs.length ? POSITIVE_CACHE_MS : NEGATIVE_RADIO_CACHE_MS)
     ) {
       const songs = cached.songs.map((song) => copyRadioDescriptor(song)!);
@@ -137,7 +157,22 @@ export class Recommendations {
       }
       return songs;
     }
-    const songs = await this.fetchCatalog(method, artist, title);
+    const kept =
+      usable && cached.songs.length && now - cached.at < OUTAGE_CACHE_MS
+        ? cached.songs.map((song) => copyRadioDescriptor(song)!)
+        : null;
+    if (kept && now - (cached?.refreshAt ?? 0) < EXHAUSTED_REFRESH_INTERVAL_MS) return kept;
+    let songs: CatalogSong[];
+    try {
+      songs = await this.fetchCatalog(method, artist, title);
+    } catch (error) {
+      if (!kept) throw error;
+      songs = [];
+    }
+    if (!songs.length && kept) {
+      this.store.set(cacheKey, { at: cached!.at, songs: kept, refreshAt: now });
+      return kept;
+    }
     this.store.set(cacheKey, { at: Date.now(), songs });
     return songs;
   }
