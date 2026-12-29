@@ -13,6 +13,7 @@ See [release policy](docs/RELEASING.md).
 - Connect Spotify in the library to bring your liked songs, your top songs, what you played last or are playing now, saved albums and the playlists you follow, with their covers.
 - Save the songs of an evening as a private playlist in your Spotify. Sets and live videos are left out, and the songs that were not found are listed.
 - The plus beside the song that is playing puts it in your Liked Songs, and takes it out again.
+- Sets and Open rooms in the menu now work while a slow page is still loading.
 - You stay connected as long as the page is open. Nothing in your Spotify changes unless you press one of these buttons. This remains a preview release.
 
 ## v3.0.0-alpha.11: Black edges in theater mode
