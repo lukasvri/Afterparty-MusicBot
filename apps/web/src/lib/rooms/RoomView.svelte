@@ -9,6 +9,7 @@
   import MusicWorkspace, { type WorkspaceTab } from '#lib/ui/MusicWorkspace.svelte';
   import Ambience from '#lib/ui/Ambience.svelte';
   import TvUpNext from './TvUpNext.svelte';
+  import SpotifyLike from '#lib/library/SpotifyLike.svelte';
   import ReactionBar from '#lib/social/ReactionBar.svelte';
   import ReactionSky from '#lib/social/ReactionSky.svelte';
   import RoomSocial from '#lib/social/RoomSocial.svelte';
@@ -258,6 +259,7 @@
                     >
                       <Icon name={room.playing ? 'pause' : 'play'} />
                     </button>{/if}
+                  <SpotifyLike video={room.current} />
                   {@render nextTrack()}
                 </div>{/if}
               <div class="progress">

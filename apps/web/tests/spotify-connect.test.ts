@@ -30,34 +30,32 @@ test('the sign-in address carries a challenge and never the secret behind it', a
   assert.notEqual(asked.state, (await spotifyRequest(id, 'https://site.example')).state);
 });
 
-test('own lists and their songs are read, and lists of others are left out', async () => {
-  let status = 200;
+type Answer = (url: URL, init: RequestInit | undefined, times: number) => unknown;
+/** A Spotify that answers by path. A number is a status, and a function sees the request. */
+async function connect(paths: Record<string, unknown>, tokens: unknown[] = []) {
+  const asked: string[] = [];
   const request = (async (input: string | URL, init?: RequestInit) => {
-    const url = new URL(String(input));
+    const url = new URL(String(input)),
+      name = `${init?.method ?? 'GET'} ${url.pathname.replace('/v1/', '')}`;
+    asked.push(name);
     if (url.pathname === '/api/token') {
       const sent = init?.body as URLSearchParams;
-      assert.equal(sent.get('code'), 'once');
       assert.equal(sent.get('client_secret'), null);
-      return Response.json({ access_token: 'synthetic', expires_in: 3600 });
+      const next = tokens.length ? tokens.shift() : { access_token: 'synthetic', expires_in: 3600 };
+      return typeof next === 'number'
+        ? new Response('{}', { status: next })
+        : Response.json({ ...(next as object), sent: sent.get('grant_type') });
     }
     assert.equal(url.origin, 'https://api.spotify.com');
-    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer synthetic');
-    if (status !== 200) return new Response('{}', { status });
-    if (url.pathname === '/v1/me') return Response.json({ id: 'me' });
-    if (url.pathname === '/v1/me/playlists')
-      return Response.json({
-        items: [
-          { id: 'mine', name: 'Mine', owner: { id: 'me' }, items: { total: 3 } },
-          { id: 'theirs', name: 'Theirs', owner: { id: 'you' } },
-          { id: 'ours', name: 'Ours', owner: { id: 'you' }, collaborative: true },
-        ],
-      });
-    if (url.searchParams.get('offset'))
-      return Response.json({ items: [{ item: entry('Second page') }] });
-    return Response.json({
-      items: [{ item: entry('First') }, null, { item: entry('Local', { is_local: true }) }],
-      next: 'https://api.spotify.com/v1/playlists/mine/items?offset=50',
-    });
+    const known = paths[name];
+    const answer =
+      typeof known === 'function'
+        ? (known as Answer)(url, init, asked.filter((one) => one === name).length)
+        : known;
+    assert.notEqual(answer, undefined, name);
+    return typeof answer === 'number'
+      ? new Response(answer === 204 ? null : '{}', { status: answer })
+      : Response.json(answer);
   }) as typeof fetch;
   const account = await SpotifyAccount.open(
     id,
@@ -65,19 +63,173 @@ test('own lists and their songs are read, and lists of others are left out', asy
     'once',
     request,
   );
-  assert.deepEqual(
-    (await account.lists()).map((list) => [list.id, list.count]),
+  return { account, asked };
+}
+
+test('own and followed lists are read, and the closed ones Spotify makes are left out', async () => {
+  const { account } = await connect({
+    'GET me': { id: 'me' },
+    'GET me/playlists': {
+      items: [
+        {
+          id: 'mine',
+          name: 'Mine',
+          owner: { id: 'me' },
+          items: { total: 3 },
+          images: [
+            { url: 'https://i.scdn.co/image/large', width: 640 },
+            { url: 'https://i.scdn.co/image/middle', width: 300 },
+            { url: 'https://i.scdn.co/image/small', width: 60 },
+          ],
+        },
+        null,
+        { id: 'theirs', name: 'Theirs', owner: { id: 'you' }, images: null },
+        { id: 'closed', name: 'Discover', owner: { id: 'spotify' } },
+        {
+          id: 'odd',
+          name: 'Odd',
+          owner: { id: 'you' },
+          images: [{ url: 'https://evil.example/x' }],
+        },
+      ],
+    },
+    'GET me/albums': {
+      items: [{ album: { id: 'record', name: 'Record', artists: [{ name: 'Aster' }] } }],
+    },
+  });
+  assert.deepEqual(await account.lists(), [
+    {
+      kind: 'playlist',
+      id: 'mine',
+      name: 'Mine',
+      note: '3 songs',
+      mine: true,
+      image: 'https://i.scdn.co/image/middle',
+    },
+    { kind: 'playlist', id: 'theirs', name: 'Theirs', note: 'Playlist', mine: false },
+    { kind: 'playlist', id: 'odd', name: 'Odd', note: 'Playlist', mine: false },
+  ]);
+  assert.deepEqual(await account.albums(), [
+    { kind: 'album', id: 'record', name: 'Record', note: 'Aster', mine: true },
+  ]);
+});
+
+test('songs come from lists, albums, favorites and what was played', async () => {
+  const same = 'C'.repeat(22);
+  let range = '';
+  const { account } = await connect({
+    'GET playlists/mine/items': (url: URL) =>
+      url.searchParams.get('offset')
+        ? { items: [{ item: entry('Second page') }] }
+        : {
+            items: [{ item: entry('First') }, null, { item: entry('Local', { is_local: true }) }],
+            next: 'https://api.spotify.com/v1/playlists/mine/items?offset=50',
+          },
+    'GET albums/record/tracks': { items: [entry('Opening', { external_ids: undefined })] },
+    'GET me/top/tracks': (url: URL) => {
+      range = url.searchParams.get('time_range') ?? '';
+      return { items: [entry('Favorite')] };
+    },
+    'GET me/player/recently-played': {
+      items: [
+        { track: entry('Again') },
+        { track: entry('Other', { id: same }) },
+        { track: entry('Again') },
+      ],
+    },
+    'GET me/player/currently-playing': (_: URL, __: RequestInit, times: number) =>
+      times === 1 ? 204 : { item: entry('Right now') },
+  });
+  const titles = async (source: Parameters<typeof account.songs>[0]) =>
+    (await account.songs(source)).map((song) => song.title);
+  assert.deepEqual(await titles({ kind: 'playlist', id: 'mine' }), ['First', 'Second page']);
+  assert.deepEqual(await titles({ kind: 'album', id: 'record' }), ['Opening']);
+  assert.deepEqual(await titles({ kind: 'month' }), ['Favorite']);
+  assert.equal(range, 'short_term');
+  await titles({ kind: 'year' });
+  assert.equal(range, 'long_term');
+  assert.deepEqual(await titles({ kind: 'recent' }), ['Again', 'Other']);
+  assert.deepEqual(await titles({ kind: 'now' }), []);
+  assert.deepEqual(await titles({ kind: 'now' }), ['Right now']);
+});
+
+test('an ended access is renewed once for all, and a refused renewal ends the sign-in', async () => {
+  let valid = 'second';
+  const { account, asked } = await connect(
+    {
+      'GET me/tracks': (_: URL, init: RequestInit) =>
+        new Headers(init.headers).get('authorization') === `Bearer ${valid}`
+          ? { items: [{ track: entry('Liked') }] }
+          : 401,
+    },
     [
-      ['mine', 3],
-      ['ours', 0],
+      { access_token: 'first', expires_in: 3600, refresh_token: 'one' },
+      { access_token: 'second', expires_in: 3600 },
+      503,
+      400,
     ],
   );
+  const both = await Promise.all([
+    account.songs({ kind: 'liked' }),
+    account.songs({ kind: 'liked' }),
+  ]);
   assert.deepEqual(
-    (await account.songs('mine')).map((song) => song.title),
-    ['First', 'Second page'],
+    both.map((songs) => songs.length),
+    [1, 1],
   );
-  status = 401;
-  await assert.rejects(account.lists(), SpotifyExpired);
+  assert.equal(asked.filter((name) => name.endsWith('/api/token')).length, 2);
+  valid = 'none';
+  await assert.rejects(account.songs({ kind: 'liked' }), /could not be reached/);
+  await assert.rejects(account.songs({ kind: 'liked' }), SpotifyExpired);
+});
+
+test('a used-up allowance and a closed account are told as they are, without asking again', async () => {
+  const { account, asked } = await connect({ 'GET me/tracks': 429, 'GET search': 403 });
+  await assert.rejects(account.songs({ kind: 'liked' }), /takes no more requests/);
+  await assert.rejects(account.search('x'), /Ask the owner/);
+  assert.equal(asked.length, 3);
+});
+
+test('an evening is saved as a private list, a hundred songs at a time', async () => {
+  const sent: { [key: string]: unknown }[] = [];
+  const keep = (answer: unknown) => (_: URL, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return answer;
+  };
+  const { account } = await connect({
+    'POST me/playlists': keep({ id: 'fresh' }),
+    'POST playlists/fresh/items': keep({ snapshot_id: 'x' }),
+  });
+  const ids = Array.from({ length: 101 }, (_, at) => String(at).padStart(22, 'D'));
+  assert.equal(await account.makeList('Friday', ids), 'https://open.spotify.com/playlist/fresh');
+  assert.equal(sent[0].name, 'Friday');
+  assert.equal(sent[0].public, false);
+  assert.deepEqual(
+    sent.slice(1).map((body) => (body.uris as string[]).length),
+    [100, 1],
+  );
+  assert.equal((sent[1].uris as string[])[0], `spotify:track:${ids[0]}`);
+});
+
+test('a song is liked and taken out again by its own address', async () => {
+  const seen: string[] = [];
+  const note = (answer: unknown) => (url: URL, init: RequestInit) => {
+    seen.push(`${init.method} ${url.searchParams.get('uris')}`);
+    return answer;
+  };
+  const { account } = await connect({
+    'PUT me/library': note(200),
+    'DELETE me/library': note(200),
+    'GET me/library/contains': note([true]),
+  });
+  const song = 'E'.repeat(22);
+  await account.like(song, true);
+  await account.like(song, false);
+  assert.equal(await account.isLiked(song), true);
+  assert.deepEqual(
+    seen,
+    ['PUT', 'DELETE', 'GET'].map((method) => `${method} spotify:track:${song}`),
+  );
 });
 
 test('a chosen list goes to the importer as names only', async () => {

@@ -1,7 +1,9 @@
 <script lang="ts">
   import { ROOM_QUEUE_LIMIT } from '../../../../../services/core/src/protocol.ts';
   import { onMount } from 'svelte';
+  import { page as site } from '$app/state';
   import PlaylistImport from '#lib/library/PlaylistImport.svelte';
+  import SpotifySave from '#lib/library/SpotifySave.svelte';
   import ConcertCatalog from '#lib/library/ConcertCatalog.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   import {
@@ -200,6 +202,14 @@
         </button>
       </div>
     </form>
+    {#if site.data.spotifyClientId}
+      <SpotifySave
+        clientId={site.data.spotifyClientId}
+        {name}
+        videos={available.slice(0, 100)}
+        label="Save played and queued songs to Spotify"
+      />
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
     <details class="transfer">
@@ -265,6 +275,13 @@
             Delete evening
           </button>
         </div>
+        {#if site.data.spotifyClientId}
+          <SpotifySave
+            clientId={site.data.spotifyClientId}
+            name={evening.name}
+            videos={evening.tracks}
+          />
+        {/if}
         <ol>
           {#each evening.tracks as video, index (`${video.id}:${index}`)}<li>
               <span class="track-title">{video.title}<small>{video.artist}</small></span>

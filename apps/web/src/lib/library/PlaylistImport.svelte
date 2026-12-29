@@ -4,6 +4,8 @@
   import { onMount } from 'svelte';
   import { page as site } from '$app/state';
   import SpotifyConnect from './SpotifyConnect.svelte';
+  import { spotify } from './spotify-session.svelte.ts';
+  import { normalizePlaylistUrl } from '../../../../../services/core/src/playlist-url.ts';
   import { createPlaylistImport, type PlaylistState } from '#lib/library/playlist-import-client.ts';
   let {
     busy,
@@ -29,6 +31,8 @@
   let selected = $state<string[]>([]);
   let page = $state(0);
   let adding = $state(false);
+  let reading = $state(false);
+  let asked = 0;
   let addError = $state('');
   const limit = $derived(
     Math.max(0, Math.min(ROOM_QUEUE_LIMIT, Number.isFinite(capacity) ? Math.floor(capacity) : 0)),
@@ -43,6 +47,7 @@
   );
   const available = $derived(videos.filter((video) => !queuedIds.includes(video.id)));
   const pendingSelected = $derived(selected.filter((id) => !queuedIds.includes(id)));
+  const fromSpotify = $derived(view.sourceUrl.startsWith('https://open.spotify.com/'));
   const pages = $derived(Math.max(1, Math.ceil(videos.length / 20)));
   const currentPage = $derived(Math.min(page, pages - 1));
   const shown = $derived(videos.slice(currentPage * 20, (currentPage + 1) * 20));
@@ -67,7 +72,36 @@
     addError = '';
     input?.focus();
     input?.scrollIntoView({ block: 'center' });
-    void client?.load(url);
+    void load(url);
+  }
+  /** Your own sign-in also reads private lists, and whole ones where a link shows only a part. */
+  async function load(url: string) {
+    stop();
+    if (spotify.connected) {
+      const [, kind, id] =
+        /^https:\/\/open\.spotify\.com\/(playlist|album)\/(\w+)$/.exec(address(url)) ?? [];
+      if (kind === 'playlist' || kind === 'album') {
+        const own = ++asked;
+        reading = true;
+        const songs = await spotify.songs({ kind, id }).catch(() => []);
+        if (own !== asked) return;
+        reading = false;
+        if (songs.length) return client?.loadSongs(songs, address(url));
+      }
+    }
+    return client?.load(url);
+  }
+  /** A list that is still being read from Spotify no longer counts. */
+  function stop() {
+    asked++;
+    reading = false;
+  }
+  function address(url: string) {
+    try {
+      return normalizePlaylistUrl(url.trim()).url;
+    } catch {
+      return '';
+    }
   }
   async function add() {
     if (busy || adding || !pendingSelected.length || pendingSelected.length > limit) return;
@@ -84,7 +118,11 @@
   }
 </script>
 
-<section class="playlist" aria-label="Import a playlist" aria-busy={view.loading || adding}>
+<section
+  class="playlist"
+  aria-label="Import a playlist"
+  aria-busy={view.loading || reading || adding}
+>
   <h2 id="playlist-import-title">Bring your playlist</h2>
   <p>
     Load a YouTube or Spotify playlist, or an Apple Music album, then choose the songs for this
@@ -96,7 +134,7 @@
       selected = [];
       page = 0;
       addError = '';
-      void client?.load(query);
+      void load(query);
     }}
   >
     <label for="playlist-link">Playlist link</label>
@@ -110,6 +148,7 @@
         required
         placeholder="https://www.youtube.com/playlist?list=…"
         oninput={() => {
+          stop();
           client?.reset();
           selected = [];
           page = 0;
@@ -117,14 +156,23 @@
         }}
       />
       <button type="submit" disabled={!query.trim() || adding}>Load playlist</button>
-      {#if view.loading}<button type="button" onclick={() => client?.cancel()}>Cancel</button>{/if}
+      {#if view.loading || reading}<button
+          type="button"
+          onclick={() => {
+            stop();
+            client?.cancel();
+          }}
+        >
+          Cancel
+        </button>{/if}
     </div>
   </form>
   {#if site.data.spotifyClientId}
     <SpotifyConnect
       clientId={site.data.spotifyClientId}
-      disabled={adding || view.loading}
+      disabled={adding || view.loading || reading}
       onSongs={(songs, url) => {
+        stop();
         query = '';
         selected = [];
         page = 0;
@@ -136,7 +184,7 @@
   <p class="note">
     Spotify metadata is matched to available playback sources. Spotify audio is not streamed.
   </p>
-  {#if view.loading}<p role="status">Loading playlist…</p>{/if}
+  {#if view.loading || reading}<p role="status">Loading playlist…</p>{/if}
   {#if view.error || addError}<p role="alert" class="error">{view.error || addError}</p>{/if}
   {#if view.notice}<p role="status">{view.notice}</p>{/if}
   {#if view.job?.status === 'done'}
@@ -150,9 +198,10 @@
           href={view.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Open original playlist ↗"
+          aria-label={fromSpotify ? 'Open Spotify ↗' : 'Open original playlist ↗'}
         >
-          Open original playlist <Icon name="external" size={15} />
+          {fromSpotify ? 'Open Spotify' : 'Open original playlist'}
+          <Icon name="external" size={15} />
         </a>{/if}
     </div>
     {#if view.job.skipped}<p>

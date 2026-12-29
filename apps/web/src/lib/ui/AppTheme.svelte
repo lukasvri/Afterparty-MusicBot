@@ -821,6 +821,7 @@
       clip-path: inset(50%);
     }
     .transport {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 13px;
