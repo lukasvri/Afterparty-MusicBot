@@ -29,6 +29,10 @@ Ordinary queue additions append after existing entries, including eligible radio
 
 YouTube video uses the official embedded player. SoundCloud and Audius provide audio; Spotify and Apple Music links are matched to a playable source. Core can optionally match canonical Deezer track, album and playlist metadata through existing sources with `DEEZER_METADATA=1`; this does not stream Deezer audio or fill the quiz catalog. See the [source investigation](docs/MUSIC_SOURCE_INVESTIGATION.md). Provider availability and browser autoplay rules still apply.
 
+## Bring your Spotify
+
+**Connect Spotify** in the library brings in your liked songs, top songs, recent songs, saved albums and playlists. Each song is matched to a source the room can play. You can save an evening as a private playlist, and the plus beside the song that is playing puts it in your Liked Songs. The operator sets this up with their own Spotify app. See [how it works](docs/PLAYLIST_IMPORT.md#connect-spotify).
+
 ## Built for the big screen. Ready for your pocket.
 
 <a href="docs/assets/afterparty-desktop.png"><img src="docs/assets/afterparty-desktop.png" alt="Afterparty desktop welcome screen with ap branding, room controls and an illustrated concert stage" width="100%" /></a>
@@ -52,10 +56,9 @@ Open **Games**, press **Host a game** and share the link. The songs play on the 
 
 ## Synthetic game preview
 
-The `2.3.0-alpha.1` source adds **Games / Guess the Song** for existing private
-rooms and authorized Discord servers. It is a focused preview, independent of
-concert extras and Discord Activities. Deployment remains a separate operator
-action. Its own song catalog is empty by default.
+The source also holds a test version of **Guess the Song** for existing private
+rooms and authorized Discord servers. It is independent of concert extras and
+Discord Activities. Its own song catalog is empty by default.
 
 An operator may explicitly enable `GUESS_SYNTHETIC_TEST=1` on Core to test the
 shared game using five locally generated tones with fictional **Test Tone One**
@@ -91,7 +94,7 @@ Use `main` for ordinary bot/web updates. The separate `beta` branch retains v3 a
 
 ## Reactions and shared moments
 
-A row of reactions sits under the video in rooms and concerts. They rise around the video for everybody at once, also on a TV, and over it in theater mode and full screen, and the page takes its light from the video. **Shared moments** on the **Room** tab holds timestamp bookmarks. Both need matching website and Core source. Open **Games** in the main navigation for Guess the Song.
+A row of reactions sits under the video in rooms and concerts. They rise around the video for everybody at once, also on a TV, and over it in theater mode and full screen, and the page takes its light from the video. In theater mode and full screen the buttons on the video leave together with YouTube's when the mouse is still. **Shared moments** on the **Room** tab holds timestamp bookmarks. Both need matching website and Core source. Open **Games** in the main navigation for Guess the Song.
 
 ## Run your own Afterparty
 
