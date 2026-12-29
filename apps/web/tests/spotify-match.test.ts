@@ -55,6 +55,38 @@ test('a music video with film around the song still finds it, when nothing fits 
   assert.equal(sameSong({ ...upload, duration: 420 }, [short]), null);
 });
 
+test('film around a song is no excuse for another edit, part, place or song', () => {
+  const plain = [song('Night Bus', 'Aster', 200)];
+  for (const title of [
+    'Aster - Night Bus (Birch Edit)',
+    'Aster - Night Bus (Tropical House Version)',
+    'Aster - Night Bus (Hardstyle Edit)',
+    'Aster - Night Bus @ Tomorrowland 2015',
+    'Aster - Seven Hills / Night Bus (Tomorrowland 2015)',
+    'Aster - Night Bus Guitar Lesson',
+    'Aster - Night Bus, Pt. II',
+    'Aster - Hello, Night Bus',
+  ])
+    assert.equal(sameSong(video(title, 'Aster', 240), plain), null, title);
+  assert.equal(sameSong(video('Aster - Night Bus (Birch Edit)', 'Aster', 200), plain), null);
+});
+
+test('the closest title wins, whatever Spotify lists first', () => {
+  const old = song('Love Story', 'Aster', 235),
+    own = song("Love Story (Aster's Version)", 'Aster', 235),
+    first = song('Alone', 'Aster', 161),
+    second = song('Alone, Pt. II', 'Aster', 179);
+  const version = video("Aster - Love Story (Aster's Version)", 'Aster', 236),
+    part = video('Aster - Alone, Pt. II (Official Music Video)', 'Aster', 200);
+  for (const [a, b] of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    assert.equal(sameSong(version, [[old, own][a], [old, own][b]]), own);
+    assert.equal(sameSong(part, [[first, second][a], [first, second][b]]), second);
+  }
+});
+
 test('sets and live videos are never looked up, and an error is not asked about twice', async () => {
   const asked: string[] = [];
   let broken = true;

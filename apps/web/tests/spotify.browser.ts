@@ -32,7 +32,7 @@ const lists = Array.from({ length: 14 }, (_, at) => ({
 /** Turns the connection on in the page, as the owner's setting does, and answers as Spotify. */
 async function withSpotify(page: Page) {
   const calls: { call: string; body: Record<string, unknown> | null }[] = [];
-  const state = { ended: false };
+  const state = { ended: false, liked: false };
   await page.addInitScript(() => {
     window.open = ((address: string) => {
       const channel = new BroadcastChannel('afterparty-spotify');
@@ -90,7 +90,7 @@ async function withSpotify(page: Page) {
       'GET search': {
         tracks: { items: catalog.filter((song) => words.includes(song.name.toLowerCase())) },
       },
-      'GET me/library/contains': [false],
+      'GET me/library/contains': [state.liked],
       'PUT me/library': '',
       'DELETE me/library': '',
       'POST me/playlists': { id: 'fresh' },
@@ -194,6 +194,15 @@ for (const [width, height] of [
     await page.getByText('Removed from Liked Songs: Opening the night').waitFor();
     assert.deepEqual([made('PUT me/library').length, made('DELETE me/library').length], [1, 1]);
     assert.equal(made('GET search').length, searches, 'a song that was found is not asked again');
+
+    // Another account on the same page: what was true of the first one is not used, and a song
+    // that was liked long ago is left alone.
+    await area.getByRole('button', { name: 'Disconnect', exact: true }).click();
+    spotify.state.liked = true;
+    await area.getByRole('button', { name: 'Connect Spotify', exact: true }).click();
+    await like.click();
+    await page.getByText('Already in Liked Songs: Opening the night').waitFor();
+    assert.deepEqual([made('PUT me/library').length, made('DELETE me/library').length], [1, 1]);
 
     spotify.state.ended = true;
     await area.getByRole('button', { name: 'Liked songs', exact: true }).click();

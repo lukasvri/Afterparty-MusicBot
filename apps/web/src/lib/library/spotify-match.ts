@@ -2,6 +2,7 @@ import {
   catalogTitle,
   channelName,
   normalized,
+  preferMatch,
   scoreMatch,
   scoreRadioEdit,
 } from '../../../../../services/core/src/matching.ts';
@@ -31,21 +32,27 @@ export function songWords(video: Pick<Video, 'title' | 'artist'>) {
   return named || /\s[-\u2013\u2014]\s/.test(title) ? title : `${artist} ${title}`;
 }
 
-/** The same recording on Spotify, or null when none is sure enough. */
+/**
+ * The same recording on Spotify, or null when none is sure enough. This one ends up in somebody's
+ * account, so an edit that only one of the two names is refused even when the length is right.
+ */
 export function sameSong(video: Video, songs: readonly SpotifySong[]) {
   if (video.live || video.duration > LONGEST) return null;
   const upload = { ...video, entryId: '' };
-  let best: { song: SpotifySong; score: number } | null = null;
-  for (const song of songs) {
-    if (!song.id) continue;
-    let score = Math.max(scoreMatch(song, upload), scoreRadioEdit(song, upload));
-    const film = video.duration - song.duration;
-    // Below every match with the right length, so it is chosen only when there is none.
-    if (score < SURE && song.duration > 0 && film > 0 && film <= FILM)
-      score = scoreMatch({ ...song, duration: 0 }, upload) - 0.05;
-    if (score >= SURE && score > (best?.score ?? 0)) best = { song, score };
-  }
-  return best?.song ?? null;
+  const fits = songs.flatMap((song) => {
+    if (!song.id) return [];
+    const { other, extra } = preferMatch(song, upload);
+    if (other) return [];
+    const score = Math.max(scoreMatch(song, upload), scoreRadioEdit(song, upload));
+    if (score >= SURE) return [{ song, film: 0, extra, score }];
+    // Without the length to go by, the upload may not say anything that the song does not.
+    const longer = video.duration - song.duration;
+    if (extra || !(song.duration > 0 && longer > 0 && longer <= FILM)) return [];
+    const named = scoreMatch({ ...song, duration: 0 }, upload);
+    return named >= SURE ? [{ song, film: longer, extra, score: named }] : [];
+  });
+  fits.sort((a, b) => a.film - b.film || a.extra - b.extra || b.score - a.score);
+  return fits[0]?.song ?? null;
 }
 
 type Search = { search(words: string): Promise<SpotifySong[]> };

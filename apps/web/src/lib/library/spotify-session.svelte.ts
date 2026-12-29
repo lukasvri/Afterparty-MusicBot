@@ -21,6 +21,8 @@ export type SavedList = { url: string; saved: number; missing: string[] };
 class SpotifySession {
   connected = $state(false);
   connecting = $state(false);
+  /** Another number for every sign-in: what was learned about one account is not true of the next. */
+  visit = $state(0);
   /** Browsers only allow a window right after a click, so the address must be ready before it. */
   ready = $state(false);
   error = $state('');
@@ -67,6 +69,7 @@ class SpotifySession {
       this.account = account;
       this.playlists = playlists;
       this.albums = albums;
+      this.visit++;
       this.connected = true;
     } catch (failure) {
       this.error = message(failure);
@@ -76,6 +79,7 @@ class SpotifySession {
     }
   }
   disconnect() {
+    this.account?.close();
     this.account = null;
     this.connected = false;
     this.playlists = [];

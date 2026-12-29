@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { SPOTIFY_SONGS, spotifyAddress } from './spotify-connect.ts';
-  import type { SpotifyList, SpotifySong, SpotifySource } from './spotify-connect.ts';
-  import { message, spotify } from './spotify-session.svelte.ts';
+  import { SPOTIFY_SONGS } from './spotify-connect.ts';
+  import type { SpotifyList, SpotifySource } from './spotify-connect.ts';
+  import { spotify } from './spotify-session.svelte.ts';
   let {
     clientId,
     disabled,
-    onSongs,
+    onChoose,
   }: {
     clientId: string;
     disabled: boolean;
-    onSongs: (songs: SpotifySong[], url: string) => void;
+    onChoose: (source: SpotifySource) => void;
   } = $props();
   type Shelf = 'mine' | 'followed' | 'albums';
   const picks: { kind: 'now' | 'liked' | 'month' | 'year' | 'recent'; name: string }[] = [
@@ -20,12 +20,6 @@
     { kind: 'month', name: 'Top this month' },
     { kind: 'year', name: 'Top this year' },
   ];
-  const nothing: Partial<Record<SpotifySource['kind'], string>> = {
-    now: 'Nothing is playing on your Spotify right now.',
-    recent: 'Spotify has no songs you played last.',
-  };
-  let working = $state(false);
-  let error = $state('');
   let filter = $state('');
   let wanted = $state<Shelf>('mine');
   const shelves = $derived(
@@ -43,25 +37,10 @@
       `${list.name} ${list.note}`.toLowerCase().includes(filter.trim().toLowerCase()),
     ),
   );
-  async function choose(source: SpotifySource) {
-    if (working) return;
-    working = true;
-    error = '';
-    try {
-      const songs = await spotify.songs(source);
-      if (songs.length) onSongs(songs, spotifyAddress(source));
-      else error = nothing[source.kind] ?? 'There are no songs to play here.';
-    } catch (failure) {
-      // An ended sign-in is told by the session, which outlives this list.
-      if (spotify.connected) error = message(failure);
-    } finally {
-      working = false;
-    }
-  }
   onMount(() => spotify.start(clientId));
 </script>
 
-<section class="connect" aria-label="Spotify" aria-busy={working || spotify.connecting}>
+<section class="connect" aria-label="Spotify" aria-busy={spotify.connecting}>
   <div class="head">
     <img src="/spotify-logo.svg" alt="Spotify" width="90" height="27" />
     {#if spotify.connected}
@@ -81,9 +60,9 @@
       {#each picks as pick (pick.kind)}
         <button
           type="button"
-          disabled={working || disabled}
+          {disabled}
           title={pick.kind === 'liked' ? `The newest ${SPOTIFY_SONGS}` : undefined}
-          onclick={() => choose({ kind: pick.kind })}
+          onclick={() => onChoose({ kind: pick.kind })}
         >
           {pick.name}
         </button>
@@ -113,8 +92,8 @@
             <button
               type="button"
               title={list.name}
-              disabled={working || disabled}
-              onclick={() => choose({ kind: list.kind, id: list.id })}
+              {disabled}
+              onclick={() => onChoose({ kind: list.kind, id: list.id })}
             >
               {#if list.image}
                 <img src={list.image} alt="" loading="lazy" referrerpolicy="no-referrer" />
@@ -130,10 +109,11 @@
   {:else}
     <p>
       Bring your playlists, favorites and saved albums, and save an evening back as a playlist. The
-      sign-in stays in this page, and nothing in your Spotify changes unless you press save.
+      sign-in stays in this page. Your Spotify changes only when you press save, or the plus beside
+      a song.
     </p>
   {/if}
-  {#if error || spotify.error}<p role="alert" class="error">{error || spotify.error}</p>{/if}
+  {#if spotify.error}<p role="alert" class="error">{spotify.error}</p>{/if}
 </section>
 
 <style>

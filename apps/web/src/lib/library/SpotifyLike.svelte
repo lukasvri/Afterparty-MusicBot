@@ -5,20 +5,23 @@
   import { message, spotify } from './spotify-session.svelte.ts';
   let { video }: { video: Video } = $props();
   type Found = { song: SpotifySong; liked: boolean };
-  let found = $state.raw<(Found & { video: string }) | null>(null);
+  let found = $state.raw<(Found & { video: string; visit: number }) | null>(null);
   let working = $state(false);
-  let notice = $state.raw({ video: '', text: '' });
-  const current = $derived(found?.video === video.id ? found : null);
-  const text = $derived(notice.video === video.id ? notice.text : '');
+  let text = $state('');
+  const current = $derived(
+    found?.video === video.id && found.visit === spotify.visit ? found : null,
+  );
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function press() {
     if (working) return;
     working = true;
-    const { id } = video;
+    const { id } = video,
+      { visit } = spotify;
+    // It names the song, so it also stays when the next one has started meanwhile.
     const tell = (words: string) => {
-      notice = { video: id, text: words };
+      text = words;
       clearTimeout(timer);
-      timer = setTimeout(() => (notice = { video: '', text: '' }), 6000);
+      timer = setTimeout(() => (text = ''), 6000);
     };
     try {
       const first = !current;
@@ -28,7 +31,7 @@
       const already = first && match.liked;
       const liked = already || !match.liked;
       if (!already) await spotify.like(match.song.id, liked);
-      found = { song: match.song, liked, video: id };
+      found = { song: match.song, liked, video: id, visit };
       // The name on Spotify, so a wrong match is seen at once.
       tell(
         `${already ? 'Already in' : liked ? 'Added to' : 'Removed from'} Liked Songs: ` +
@@ -81,5 +84,12 @@
   }
   p.empty {
     padding: 0;
+  }
+  /* A phone on its side has no room under the buttons. */
+  @media (max-width: 960px) and (max-height: 500px) {
+    p {
+      top: auto;
+      bottom: calc(100% + 6px);
+    }
   }
 </style>

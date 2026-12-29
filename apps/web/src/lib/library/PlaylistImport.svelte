@@ -4,7 +4,8 @@
   import { onMount } from 'svelte';
   import { page as site } from '$app/state';
   import SpotifyConnect from './SpotifyConnect.svelte';
-  import { spotify } from './spotify-session.svelte.ts';
+  import { message, spotify } from './spotify-session.svelte.ts';
+  import { spotifyAddress, type SpotifySource } from './spotify-connect.ts';
   import { normalizePlaylistUrl } from '../../../../../services/core/src/playlist-url.ts';
   import { createPlaylistImport, type PlaylistState } from '#lib/library/playlist-import-client.ts';
   let {
@@ -33,6 +34,11 @@
   let adding = $state(false);
   let reading = $state(false);
   let asked = 0;
+  let cut = $state('');
+  const nothing: Partial<Record<SpotifySource['kind'], string>> = {
+    now: 'Nothing is playing on your Spotify right now.',
+    recent: 'Spotify has no songs you played last.',
+  };
   let addError = $state('');
   const limit = $derived(
     Math.max(0, Math.min(ROOM_QUEUE_LIMIT, Number.isFinite(capacity) ? Math.floor(capacity) : 0)),
@@ -74,27 +80,47 @@
     input?.scrollIntoView({ block: 'center' });
     void load(url);
   }
-  /** Your own sign-in also reads private lists, and whole ones where a link shows only a part. */
+  /** Your own sign-in also opens private lists. */
   async function load(url: string) {
+    const [, kind, id] =
+      /^https:\/\/open\.spotify\.com\/(playlist|album)\/(\w+)$/.exec(address(url)) ?? [];
+    if (spotify.connected && (kind === 'playlist' || kind === 'album'))
+      return read({ kind, id }, url);
     stop();
-    if (spotify.connected) {
-      const [, kind, id] =
-        /^https:\/\/open\.spotify\.com\/(playlist|album)\/(\w+)$/.exec(address(url)) ?? [];
-      if (kind === 'playlist' || kind === 'album') {
-        const own = ++asked;
-        reading = true;
-        const songs = await spotify.songs({ kind, id }).catch(() => []);
-        if (own !== asked) return;
-        reading = false;
-        if (songs.length) return client?.loadSongs(songs, address(url));
-      }
-    }
     return client?.load(url);
+  }
+  /** One at a time: a newer choice, typing or Cancel takes the place of the one before. */
+  async function read(source: SpotifySource, link = '') {
+    stop();
+    client?.reset();
+    selected = [];
+    page = 0;
+    addError = '';
+    if (!link) query = '';
+    const own = asked;
+    reading = true;
+    let list: Awaited<ReturnType<typeof spotify.songs>> | undefined, problem: unknown;
+    try {
+      list = await spotify.songs(source);
+    } catch (failure) {
+      problem = failure;
+    }
+    if (own !== asked) return;
+    reading = false;
+    if (list?.songs.length) {
+      if (list.more) cut = `The list is longer. These are its first ${list.songs.length} songs.`;
+      return client?.loadSongs(list.songs, spotifyAddress(source));
+    }
+    if (link) return client?.load(link);
+    if (!problem) addError = nothing[source.kind] ?? 'There are no songs to play here.';
+    // An ended sign-in is told beside the button that starts a new one.
+    else if (spotify.connected) addError = message(problem);
   }
   /** A list that is still being read from Spotify no longer counts. */
   function stop() {
     asked++;
     reading = false;
+    cut = '';
   }
   function address(url: string) {
     try {
@@ -171,14 +197,7 @@
     <SpotifyConnect
       clientId={site.data.spotifyClientId}
       disabled={adding || view.loading || reading}
-      onSongs={(songs, url) => {
-        stop();
-        query = '';
-        selected = [];
-        page = 0;
-        addError = '';
-        void client?.loadSongs(songs, url);
-      }}
+      onChoose={(source) => void read(source)}
     />
   {/if}
   <p class="note">
@@ -207,6 +226,7 @@
     {#if view.job.skipped}<p>
         {view.job.skipped} unavailable or unmatched entries were skipped.
       </p>{/if}
+    {#if cut}<p>{cut}</p>{/if}
     {#if view.job.limited}<p>
         This is a partial preview. Source or import limits may exclude entries.
       </p>{/if}

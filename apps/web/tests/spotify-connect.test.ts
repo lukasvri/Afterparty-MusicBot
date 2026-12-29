@@ -53,6 +53,8 @@ async function connect(paths: Record<string, unknown>, tokens: unknown[] = []) {
         ? (known as Answer)(url, init, asked.filter((one) => one === name).length)
         : known;
     assert.notEqual(answer, undefined, name);
+    const status = (answer as { status?: number }).status;
+    if (status) return new Response(JSON.stringify(answer), { status });
     return typeof answer === 'number'
       ? new Response(answer === 204 ? null : '{}', { status: answer })
       : Response.json(answer);
@@ -62,6 +64,7 @@ async function connect(paths: Record<string, unknown>, tokens: unknown[] = []) {
     await spotifyRequest(id, 'https://s.example'),
     'once',
     request,
+    1,
   );
   return { account, asked };
 }
@@ -141,7 +144,7 @@ test('songs come from lists, albums, favorites and what was played', async () =>
       times === 1 ? 204 : { item: entry('Right now') },
   });
   const titles = async (source: Parameters<typeof account.songs>[0]) =>
-    (await account.songs(source)).map((song) => song.title);
+    (await account.songs(source)).songs.map((song) => song.title);
   assert.deepEqual(await titles({ kind: 'playlist', id: 'mine' }), ['First', 'Second page']);
   assert.deepEqual(await titles({ kind: 'album', id: 'record' }), ['Opening']);
   assert.deepEqual(await titles({ kind: 'month' }), ['Favorite']);
@@ -174,7 +177,7 @@ test('an ended access is renewed once for all, and a refused renewal ends the si
     account.songs({ kind: 'liked' }),
   ]);
   assert.deepEqual(
-    both.map((songs) => songs.length),
+    both.map(({ songs }) => songs.length),
     [1, 1],
   );
   assert.equal(asked.filter((name) => name.endsWith('/api/token')).length, 2);
@@ -183,11 +186,39 @@ test('an ended access is renewed once for all, and a refused renewal ends the si
   await assert.rejects(account.songs({ kind: 'liked' }), SpotifyExpired);
 });
 
-test('a used-up allowance and a closed account are told as they are, without asking again', async () => {
-  const { account, asked } = await connect({ 'GET me/tracks': 429, 'GET search': 403 });
-  await assert.rejects(account.songs({ kind: 'liked' }), /takes no more requests/);
-  await assert.rejects(account.search('x'), /Ask the owner/);
-  assert.equal(asked.length, 3);
+test('too many at once waits a little, and a used-up allowance is not asked again', async () => {
+  const { account, asked } = await connect({
+    'GET me/tracks': (_: URL, __: RequestInit, times: number) =>
+      times < 3 ? 429 : { items: [{ track: entry('Liked') }] },
+    'GET me/albums': 429,
+    'GET search': { error: { status: 429, reason: 'QUOTA_EXCEEDED' }, status: 429 },
+    'GET me/top/tracks': 403,
+  });
+  const count = (name: string) => asked.filter((one) => one === name).length;
+  assert.equal((await account.songs({ kind: 'liked' })).songs.length, 1);
+  await assert.rejects(account.albums(), /takes no more requests/);
+  assert.equal(count('GET me/albums'), 4);
+  await assert.rejects(account.search('x'), /takes no more requests/);
+  assert.equal(count('GET search'), 1);
+  await assert.rejects(account.songs({ kind: 'month' }), /Ask the owner/);
+});
+
+test('a list that is longer than can be sent on says so', async () => {
+  const { account } = await connect({
+    'GET playlists/long/items': {
+      items: Array.from({ length: 50 }, () => ({ item: entry('One of many') })),
+      next: 'https://api.spotify.com/v1/playlists/long/items?offset=50',
+    },
+  });
+  const { songs, more } = await account.songs({ kind: 'playlist', id: 'long' });
+  assert.deepEqual([songs.length, more], [200, true]);
+});
+
+test('nothing more is asked or written after the account is closed', async () => {
+  const { account, asked } = await connect({ 'POST me/playlists': { id: 'fresh' } });
+  account.close();
+  await assert.rejects(account.makeList('Friday', ['F'.repeat(22)]), SpotifyExpired);
+  assert.equal(asked.length, 1);
 });
 
 test('an evening is saved as a private list, a hundred songs at a time', async () => {

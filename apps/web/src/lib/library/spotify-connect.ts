@@ -153,17 +153,22 @@ export class SpotifyAccount {
   private until = 0;
   private refresh = '';
   private renewing: Promise<void> | null = null;
+  private closed = false;
   private readonly clientId: string;
   private readonly request: typeof fetch;
-  private constructor(clientId: string, request: typeof fetch) {
+  private readonly rest: number;
+  private constructor(clientId: string, request: typeof fetch, rest: number) {
     this.clientId = clientId;
     this.request = request;
+    this.rest = rest;
   }
   static async open(
     clientId: string,
     asked: SpotifyRequest,
     code: string,
     request: typeof fetch = (...args) => fetch(...args),
+    /** The first wait after too many requests at once, in milliseconds. */
+    rest = 1000,
   ) {
     const { token } = await askToken(request, {
       grant_type: 'authorization_code',
@@ -173,7 +178,7 @@ export class SpotifyAccount {
       code_verifier: asked.verifier,
     });
     if (!token?.access_token) throw new Error('Spotify did not finish the sign-in. Try again.');
-    const account = new SpotifyAccount(clientId, request);
+    const account = new SpotifyAccount(clientId, request, rest);
     account.keep(token);
     return account;
   }
@@ -182,6 +187,11 @@ export class SpotifyAccount {
     this.until = Date.now() + (token.expires_in ?? 3600) * 1000 - 30_000;
     // A new one replaces the old one, but Spotify does not always send it.
     this.refresh = token.refresh_token ?? this.refresh;
+  }
+  /** Work that is under way asks for nothing more, and so writes nothing more. */
+  close() {
+    this.closed = true;
+    this.token = this.refresh = '';
   }
   /** One renewal at a time: the second of two would use a key that the first has replaced. */
   private renew() {
@@ -203,7 +213,10 @@ export class SpotifyAccount {
     const url = new URL(path, API);
     if (url.origin !== 'https://api.spotify.com') throw new Error('Spotify sent an unknown page.');
     if (Date.now() >= this.until) await this.renew();
-    for (let attempt = 0; ; attempt++) {
+    let renewed = false,
+      busy = 0;
+    for (;;) {
+      if (this.closed) throw new SpotifyExpired();
       const used = this.token;
       const response = await this.request(url, {
         method,
@@ -215,21 +228,36 @@ export class SpotifyAccount {
         signal: timeoutSignal(15000),
       }).catch(() => null);
       if (response?.status === 401) {
-        if (attempt) throw new SpotifyExpired();
+        if (renewed) throw new SpotifyExpired();
+        renewed = true;
         if (used === this.token) await this.renew();
         continue;
       }
       if (response?.status === 403)
         throw new Error('Spotify has not opened this for your account. Ask the owner to add you.');
-      // A used-up allowance lasts long, and asking again makes it no shorter.
-      if (response?.status === 429)
+      if (response?.status === 429) {
+        const { error } = ((await response.json().catch(() => null)) ?? {}) as {
+          error?: { reason?: string };
+        };
+        const wait = Number(response.headers.get('retry-after')) || 0;
+        // Too many at once passes in seconds. A used-up allowance does not, so it is not asked again.
+        if (error?.reason !== 'QUOTA_EXCEEDED' && wait <= 10 && busy < 3) {
+          const pause = Math.max(wait * 1000, this.rest * 2 ** busy++);
+          await new Promise((done) => setTimeout(done, pause));
+          continue;
+        }
         throw new Error('Spotify takes no more requests right now. Try again later.');
+      }
       if (!response?.ok) throw unreachable();
       const text = response.status === 204 ? '' : await response.text();
       return text.startsWith('{') || text.startsWith('[') ? (JSON.parse(text) as T) : null;
     }
   }
   private async pages<T>(first: string, limit: number): Promise<T[]> {
+    return (await this.some<T>(first, limit)).found;
+  }
+  /** Up to this many, and whether there were more. */
+  private async some<T>(first: string, limit: number) {
     const found: T[] = [];
     let path: string | null = first;
     while (path && found.length < limit) {
@@ -237,7 +265,7 @@ export class SpotifyAccount {
       found.push(...(page?.items ?? []).filter((item) => item !== null));
       path = page?.next ?? null;
     }
-    return found.slice(0, limit);
+    return { found: found.slice(0, limit), more: found.length > limit || path !== null };
   }
   /** Lists this account made or follows. Spotify keeps the songs in its own lists closed. */
   async lists(): Promise<SpotifyList[]> {
@@ -277,11 +305,11 @@ export class SpotifyAccount {
         : [],
     );
   }
-  async songs(source: SpotifySource): Promise<SpotifySong[]> {
+  async songs(source: SpotifySource): Promise<{ songs: SpotifySong[]; more: boolean }> {
     if (source.kind === 'now') {
       const now = await this.ask<{ item?: Song }>('me/player/currently-playing');
       const song = songOf(now?.item);
-      return song ? [song] : [];
+      return { songs: song ? [song] : [], more: false };
     }
     const [path, limit] =
       source.kind === 'playlist'
@@ -296,11 +324,14 @@ export class SpotifyAccount {
                   `me/top/tracks?limit=50&time_range=${source.kind === 'month' ? 'short_term' : 'long_term'}`,
                   PAGE,
                 ];
-    const items = await this.pages<Song & { item?: Song; track?: Song }>(path, limit);
-    const songs = items.flatMap((entry) => songOf(entry.item ?? entry.track ?? entry) ?? []);
-    if (source.kind !== 'recent') return songs;
+    const { found, more } = await this.some<Song & { item?: Song; track?: Song }>(path, limit);
+    const songs = found.flatMap((entry) => songOf(entry.item ?? entry.track ?? entry) ?? []);
+    if (source.kind !== 'recent') return { songs, more: more && limit === SPOTIFY_SONGS };
     // The same song is there once for every time it was played.
-    return songs.filter((song, at) => songs.findIndex((other) => other.id === song.id) === at);
+    return {
+      songs: songs.filter((song, at) => songs.findIndex((other) => other.id === song.id) === at),
+      more: false,
+    };
   }
   async search(words: string): Promise<SpotifySong[]> {
     const query = new URLSearchParams({ q: words.slice(0, 250), type: 'track', limit: '10' });
