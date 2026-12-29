@@ -73,7 +73,7 @@
     background: var(--surface);
   }
   li:hover {
-    border-color: #4a3038;
+    border-color: var(--tint-line);
   }
   .return {
     flex: 1;

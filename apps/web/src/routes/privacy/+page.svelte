@@ -3,7 +3,7 @@
 </script>
 
 <PublicPage title="Privacy Policy">
-  <p class="service-date">Effective: 23 December 2026</p>
+  <p class="service-date">Effective: 29 December 2026</p>
   <p>
     This policy describes the hosted Afterparty Discord bot and Afterparty website. The service is
     operated by Discord user <strong>lukasvri</strong>, who handles privacy requests through the
@@ -81,14 +81,20 @@
     to the media or metadata providers needed for that feature, including YouTube/Google, Spotify,
     SoundCloud, Apple Music and Audius. Radio asks ListenBrainz, MusicBrainz, Apple and Deezer about
     artists and songs, never about people. If you connect Spotify in the library, your browser reads
-    your own playlists directly from Spotify and keeps the access only in the open page. The names
-    of the songs you choose are sent to us to find them. Embedded YouTube players and thumbnails
-    make requests from your browser, including the festival pictures on the front page. Music rooms
-    load the YouTube player automatically when a video is available, including when you join using a
-    room link or add the first song. The code on a TV opens the room without the player. Guess the
-    Year on the Games page loads it when a round starts, unless you chose to listen on another
-    screen. Your browser may require a further tap to allow sound. Display fonts are served by the
-    website. Media providers may process connection data under their own policies.
+    your playlists, saved albums, liked songs, favorites, recently played songs and the song you are
+    playing directly from Spotify, and keeps the access and what it reads only in the open page. The
+    names of the songs you choose are sent to us to find them. When you press save or the plus
+    beside a song, your browser searches Spotify for the names of those songs and then makes a
+    private playlist or changes your Liked Songs. <b>Disconnect</b> ends this in the page, and you
+    can remove the access in
+    <a href="https://www.spotify.com/account/apps/">your Spotify account</a>. Embedded YouTube
+    players and thumbnails make requests from your browser, including the festival pictures on the
+    front page. Music rooms load the YouTube player automatically when a video is available,
+    including when you join using a room link or add the first song. The code on a TV opens the room
+    without the player. Guess the Year on the Games page loads it when a round starts, unless you
+    chose to listen on another screen. Your browser may require a further tap to allow sound.
+    Display fonts are served by the website. Media providers may process connection data under their
+    own policies.
   </p>
   <p>
     We do not sell personal data or use Discord API data for advertising or training AI models. Data

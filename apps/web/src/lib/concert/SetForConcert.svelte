@@ -94,13 +94,13 @@
     gap: 16px clamp(18px, 1.6vw, 32px);
     margin-bottom: 22px;
     padding: var(--panel-space);
-    border: 1px solid #55202b;
+    border: 1px solid var(--tint-line);
     border-radius: var(--panel-radius);
-    background: linear-gradient(120deg, #24121a, var(--surface) 65%);
+    background: linear-gradient(120deg, var(--tint), var(--surface) 65%);
   }
   .set-for-concert > :global(.track-thumbnail) {
     width: 100%;
-    border-radius: 12px;
+    border-radius: var(--control-radius);
   }
   .about {
     min-width: 0;
@@ -121,15 +121,15 @@
     display: block;
     margin-top: 8px;
     padding: 10px 12px;
-    border-radius: 8px;
-    background: #0d0e11;
+    border-radius: var(--radius-small);
+    background: var(--surface);
     font-size: 13px;
     line-height: 1.5;
     overflow-wrap: anywhere;
     user-select: all;
   }
   .failed {
-    color: #ff9cab;
+    color: var(--red-bright);
   }
   .actions {
     display: flex;

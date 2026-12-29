@@ -28,6 +28,33 @@ another listener changes the queue. Queue additions are sequential; an unavailab
 track can leave a reported partial addition. Leaving or switching the room stops
 further additions. Existing music and saved evenings are preserved.
 
+## Connect Spotify
+
+With `SPOTIFY_CONNECT_CLIENT_ID` set, the library offers **Connect Spotify**. The
+listener signs in at Spotify (authorization code with PKCE), and the browser talks
+to Spotify itself. The access is renewed while the page is open and is gone when it
+closes. No Afterparty server receives it. Once connected, the listener can:
+
+- load what is playing now, liked songs (newest 200), recent songs, the top 50 of the
+  last four weeks or of about a year, and any of their own or followed playlists and
+  saved albums. The songs go through the same preview as a pasted link;
+- paste a playlist or album link and have it read with their own access, which also
+  opens private lists. If that fails, the link is loaded as before;
+- save the played and queued songs, or a saved evening, as a new private playlist.
+  Every song is searched for by name and compared more strictly than for an import: another edit, part or live version is left out.
+  Sets over 15 minutes and live videos are left out, and what was not found is listed;
+- press **+** beside the song that is playing to put it in Liked Songs, or take it out
+  again. The answer names the song that was matched.
+
+Spotify sets the limits. A Personal app serves its owner, who needs Premium, and up
+to five others added under **User Management**. All its requests share one unpublished
+allowance, so answers are kept in the page and a refusal is shown instead of asked
+again. Playlists that Spotify makes itself are closed to apps and are not listed.
+
+Spotify's [Developer Policy](https://developer.spotify.com/policy) decides what is not
+built here: no Spotify audio in a room, no use in games, no combined taste profiles,
+and nothing from Spotify goes into an AI model.
+
 ## Source and resource behavior
 
 The connected Core handles metadata preparation through `/v1/playlists`, behind

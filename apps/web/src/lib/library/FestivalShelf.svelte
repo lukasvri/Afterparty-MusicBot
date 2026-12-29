@@ -133,7 +133,7 @@
     height: 40px;
     border-radius: 50%;
     background: #0b0b0ecc;
-    color: #fff;
+    color: var(--text);
     transition: background 0.2s ease;
   }
   .set:hover:not(:disabled) .play,

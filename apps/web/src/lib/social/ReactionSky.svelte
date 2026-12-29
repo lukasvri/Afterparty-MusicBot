@@ -52,7 +52,8 @@
   function pathOf(id: string): Path {
     const across = ((parseInt(id.slice(0, 4), 16) || 0) % 101) / 100,
       lane = (parseInt(id.slice(4, 8), 16) || 0) % 5;
-    const size = parseFloat(getComputedStyle(sky).fontSize) * 1.3;
+    // A little more than the emoji takes, which is up to 1.39 times the font.
+    const size = parseFloat(getComputedStyle(sky).fontSize) * 1.4;
     if (over) {
       const { left, right, top, bottom } =
         (!alone() && covered()?.getBoundingClientRect()) ||

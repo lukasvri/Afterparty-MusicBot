@@ -342,6 +342,7 @@
               {#key view.guildId}<RoomAudio
                   bind:this={player}
                   room={view.audioRoom}
+                  {theater}
                   position={target.position}
                   playing={target.playing}
                   clock={() => client?.playback() ?? target}
@@ -707,7 +708,7 @@
     margin-top: 16px;
     padding: 16px;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--control-radius);
   }
   .concert-recovery summary {
     cursor: pointer;
@@ -732,13 +733,13 @@
     max-height: calc(100dvh - 48px);
     overflow: auto;
     scrollbar-width: thin;
-    scrollbar-color: #525662 transparent;
+    scrollbar-color: #ffffff2e transparent;
     position: sticky;
     top: 24px;
   }
   .concert-search {
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border-radius: var(--panel-radius);
     padding: clamp(18px, 1.5vw, 26px);
     background: var(--surface);
   }
@@ -838,7 +839,7 @@
     aspect-ratio: 16/9;
     overflow: hidden;
     border-radius: var(--radius);
-    background: #19191d;
+    background: var(--surface);
   }
   .concert-art img {
     width: 100%;

@@ -118,7 +118,7 @@
     height: 40px;
     border-radius: 50%;
     background: #0b0b0ecc;
-    color: #fff;
+    color: var(--text);
     transition: background 0.2s ease;
   }
   .cover:hover:not(:disabled) .sign,
@@ -200,9 +200,9 @@
     margin: -5px -8px -8px 0;
     padding: 0;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
     background: none;
-    color: #8e909d;
+    color: var(--muted);
   }
   .copy:hover {
     background: var(--surface-raised);

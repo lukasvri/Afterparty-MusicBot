@@ -4,6 +4,9 @@
   import { onMount } from 'svelte';
   import { page as site } from '$app/state';
   import SpotifyConnect from './SpotifyConnect.svelte';
+  import { message, spotify } from './spotify-session.svelte.ts';
+  import { spotifyAddress, type SpotifySource } from './spotify-connect.ts';
+  import { normalizePlaylistUrl } from '../../../../../services/core/src/playlist-url.ts';
   import { createPlaylistImport, type PlaylistState } from '#lib/library/playlist-import-client.ts';
   let {
     busy,
@@ -29,6 +32,13 @@
   let selected = $state<string[]>([]);
   let page = $state(0);
   let adding = $state(false);
+  let reading = $state(false);
+  let asked = 0;
+  let cut = $state('');
+  const nothing: Partial<Record<SpotifySource['kind'], string>> = {
+    now: 'Nothing is playing on your Spotify right now.',
+    recent: 'Spotify has no songs you played last.',
+  };
   let addError = $state('');
   const limit = $derived(
     Math.max(0, Math.min(ROOM_QUEUE_LIMIT, Number.isFinite(capacity) ? Math.floor(capacity) : 0)),
@@ -43,6 +53,7 @@
   );
   const available = $derived(videos.filter((video) => !queuedIds.includes(video.id)));
   const pendingSelected = $derived(selected.filter((id) => !queuedIds.includes(id)));
+  const fromSpotify = $derived(view.sourceUrl.startsWith('https://open.spotify.com/'));
   const pages = $derived(Math.max(1, Math.ceil(videos.length / 20)));
   const currentPage = $derived(Math.min(page, pages - 1));
   const shown = $derived(videos.slice(currentPage * 20, (currentPage + 1) * 20));
@@ -67,7 +78,56 @@
     addError = '';
     input?.focus();
     input?.scrollIntoView({ block: 'center' });
-    void client?.load(url);
+    void load(url);
+  }
+  /** Your own sign-in also opens private lists. */
+  async function load(url: string) {
+    const [, kind, id] =
+      /^https:\/\/open\.spotify\.com\/(playlist|album)\/(\w+)$/.exec(address(url)) ?? [];
+    if (spotify.connected && (kind === 'playlist' || kind === 'album'))
+      return read({ kind, id }, url);
+    stop();
+    return client?.load(url);
+  }
+  /** One at a time: a newer choice, typing or Cancel takes the place of the one before. */
+  async function read(source: SpotifySource, link = '') {
+    stop();
+    client?.reset();
+    selected = [];
+    page = 0;
+    addError = '';
+    if (!link) query = '';
+    const own = asked;
+    reading = true;
+    let list: Awaited<ReturnType<typeof spotify.songs>> | undefined, problem: unknown;
+    try {
+      list = await spotify.songs(source);
+    } catch (failure) {
+      problem = failure;
+    }
+    if (own !== asked) return;
+    reading = false;
+    if (list?.songs.length) {
+      if (list.more) cut = `The list is longer. These are its first ${list.songs.length} songs.`;
+      return client?.loadSongs(list.songs, spotifyAddress(source));
+    }
+    if (link) return client?.load(link);
+    if (!problem) addError = nothing[source.kind] ?? 'There are no songs to play here.';
+    // An ended sign-in is told beside the button that starts a new one.
+    else if (spotify.connected) addError = message(problem);
+  }
+  /** A list that is still being read from Spotify no longer counts. */
+  function stop() {
+    asked++;
+    reading = false;
+    cut = '';
+  }
+  function address(url: string) {
+    try {
+      return normalizePlaylistUrl(url.trim()).url;
+    } catch {
+      return '';
+    }
   }
   async function add() {
     if (busy || adding || !pendingSelected.length || pendingSelected.length > limit) return;
@@ -84,7 +144,11 @@
   }
 </script>
 
-<section class="playlist" aria-label="Import a playlist" aria-busy={view.loading || adding}>
+<section
+  class="playlist"
+  aria-label="Import a playlist"
+  aria-busy={view.loading || reading || adding}
+>
   <h2 id="playlist-import-title">Bring your playlist</h2>
   <p>
     Load a YouTube or Spotify playlist, or an Apple Music album, then choose the songs for this
@@ -96,7 +160,7 @@
       selected = [];
       page = 0;
       addError = '';
-      void client?.load(query);
+      void load(query);
     }}
   >
     <label for="playlist-link">Playlist link</label>
@@ -110,6 +174,7 @@
         required
         placeholder="https://www.youtube.com/playlist?list=…"
         oninput={() => {
+          stop();
           client?.reset();
           selected = [];
           page = 0;
@@ -117,26 +182,28 @@
         }}
       />
       <button type="submit" disabled={!query.trim() || adding}>Load playlist</button>
-      {#if view.loading}<button type="button" onclick={() => client?.cancel()}>Cancel</button>{/if}
+      {#if view.loading || reading}<button
+          type="button"
+          onclick={() => {
+            stop();
+            client?.cancel();
+          }}
+        >
+          Cancel
+        </button>{/if}
     </div>
   </form>
   {#if site.data.spotifyClientId}
     <SpotifyConnect
       clientId={site.data.spotifyClientId}
-      disabled={adding || view.loading}
-      onSongs={(songs, url) => {
-        query = '';
-        selected = [];
-        page = 0;
-        addError = '';
-        void client?.loadSongs(songs, url);
-      }}
+      disabled={adding || view.loading || reading}
+      onChoose={(source) => void read(source)}
     />
   {/if}
   <p class="note">
     Spotify metadata is matched to available playback sources. Spotify audio is not streamed.
   </p>
-  {#if view.loading}<p role="status">Loading playlist…</p>{/if}
+  {#if view.loading || reading}<p role="status">Loading playlist…</p>{/if}
   {#if view.error || addError}<p role="alert" class="error">{view.error || addError}</p>{/if}
   {#if view.notice}<p role="status">{view.notice}</p>{/if}
   {#if view.job?.status === 'done'}
@@ -150,14 +217,16 @@
           href={view.sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label="Open original playlist ↗"
+          aria-label={fromSpotify ? 'Open Spotify ↗' : 'Open original playlist ↗'}
         >
-          Open original playlist <Icon name="external" size={15} />
+          {fromSpotify ? 'Open Spotify' : 'Open original playlist'}
+          <Icon name="external" size={15} />
         </a>{/if}
     </div>
     {#if view.job.skipped}<p>
         {view.job.skipped} unavailable or unmatched entries were skipped.
       </p>{/if}
+    {#if cut}<p>{cut}</p>{/if}
     {#if view.job.limited}<p>
         This is a partial preview. Source or import limits may exclude entries.
       </p>{/if}
@@ -254,7 +323,7 @@
     min-width: 0;
   }
   h2 {
-    font-size: clamp(23px, 1.5vw, 28px);
+    font-size: var(--panel-title);
     letter-spacing: -0.045em;
     line-height: 1.2;
     margin-bottom: 14px;
@@ -272,7 +341,7 @@
   }
   label {
     font-size: 13px;
-    color: #dedee6;
+    color: var(--text-soft);
     font-weight: 550;
     display: block;
     margin-bottom: 10px;
@@ -291,16 +360,16 @@
   input {
     padding: 12px 14px;
     color: inherit;
-    background: #101216;
-    border: 1px solid #424753;
-    border-radius: 10px;
+    background: var(--field);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     min-height: 48px;
     font-size: 16px;
   }
   button {
     min-height: 46px;
-    border: 1px solid #3b404c;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     padding: 11px 15px;
     background: var(--surface-raised);
     color: inherit;
@@ -310,16 +379,16 @@
   }
   button:hover:not(:disabled) {
     background: var(--surface-hover);
-    border-color: #656571;
+    border-color: var(--line-strong);
   }
   .primary {
     background: var(--red);
-    color: #100b0e;
+    color: var(--on-red);
     border-color: var(--red);
     font-weight: 700;
   }
   .primary:hover:not(:disabled) {
-    background: #ff6578;
+    background: var(--red-bright);
   }
   .note,
   .row span,
@@ -332,7 +401,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    color: #eed0d5;
+    color: var(--text-soft);
     text-decoration: underline;
     text-underline-offset: 4px;
     padding: 10px 0;
@@ -343,10 +412,10 @@
     justify-content: space-between;
   }
   .error {
-    color: #ff9cab;
-    border: 1px solid #713a4a;
-    border-radius: 10px;
-    background: #2a171f;
+    color: var(--red-bright);
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
+    background: var(--tint);
     padding: 12px 16px;
   }
   ol {
@@ -355,7 +424,7 @@
     max-height: min(65vh, 600px);
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: #555a68 transparent;
+    scrollbar-color: #ffffff2e transparent;
     scrollbar-gutter: stable;
   }
   li {
@@ -363,7 +432,7 @@
     border-bottom: 1px solid var(--line);
   }
   li::marker {
-    color: #7e8493;
+    color: var(--muted);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }

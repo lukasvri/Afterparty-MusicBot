@@ -25,7 +25,7 @@
   }
   .rows {
     border: 1px solid var(--line);
-    border-radius: 14px;
+    border-radius: var(--radius);
     background: var(--surface);
   }
   .rows > :global(*) {

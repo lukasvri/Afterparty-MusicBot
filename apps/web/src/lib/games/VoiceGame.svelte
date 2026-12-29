@@ -332,7 +332,7 @@
     grid-column: 1 / -1;
     margin-top: 40px;
     padding: var(--panel-space);
-    border: 1px solid var(--red);
+    border: 1px solid var(--line);
     border-radius: var(--panel-radius);
     background: var(--surface);
   }
@@ -372,7 +372,7 @@
     line-height: 1.7;
   }
   .step {
-    font-size: clamp(12px, 0.48vw, 18px);
+    font-size: var(--small-size);
     letter-spacing: 1.8px;
     font-weight: 650;
     line-height: 1.7;
@@ -403,14 +403,14 @@
   .chips label {
     padding: 8px 14px;
     border: 1px solid var(--line);
-    border-radius: 999px;
+    border-radius: 99px;
     font-size: var(--control-font);
   }
   code {
     padding: 2px 7px;
-    border-radius: 6px;
+    border-radius: var(--radius-small);
     background: var(--surface-raised);
-    color: #f2eff5;
+    color: var(--text);
     white-space: nowrap;
   }
   .actions {
@@ -430,7 +430,7 @@
     border: 0;
     border-radius: var(--control-radius);
     background: var(--red);
-    color: #0c0d10;
+    color: var(--on-red);
     font: inherit;
     font-size: var(--control-font);
     font-weight: 650;
@@ -466,9 +466,10 @@
   .problem {
     margin: 0 0 16px;
     padding: 12px 16px;
-    border-left: 3px solid var(--red);
-    background: var(--surface-raised);
-    color: #f2eff5;
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
+    background: var(--tint);
+    color: var(--text);
   }
   .pitch .problem {
     margin-top: 16px;
@@ -489,7 +490,7 @@
     align-items: center;
     gap: 10px;
     margin-top: 12px;
-    color: #f2eff5;
+    color: var(--text);
   }
   .listening i {
     width: 10px;
@@ -561,7 +562,7 @@
   .clock span {
     position: absolute;
     inset: 0 auto 0 0;
-    background: #4b1a24;
+    background: var(--tint);
     transition: width 0.1s linear;
   }
   .clock.late span {
@@ -589,7 +590,7 @@
     border: 1px solid var(--line);
     border-radius: var(--control-radius);
     background: var(--surface-raised);
-    color: #f2eff5;
+    color: var(--text);
     font: inherit;
     text-align: left;
     cursor: pointer;
@@ -604,20 +605,20 @@
   }
   .choices button:disabled {
     opacity: 1;
-    color: #aaa5b1;
+    color: var(--muted);
   }
   .choices button.mine {
-    border-color: #f2eff5;
-    color: #f2eff5;
+    border-color: var(--text);
+    color: var(--text);
   }
   .choices button.right {
-    border-color: #38c172;
-    background: #10301f;
-    color: #fff;
+    border-color: var(--online);
+    background: #6fd6a426;
+    color: var(--text);
   }
   .choices button.wrong {
     border-color: var(--red);
-    background: #33131a;
+    background: var(--tint);
   }
   .choices strong,
   .choices small {
@@ -640,16 +641,16 @@
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: #0c0d10;
+    background: var(--surface);
     font-weight: 750;
   }
   .right .letter {
-    background: #38c172;
-    color: #0c0d10;
+    background: var(--online);
+    color: var(--on-red);
   }
   .wrong .letter {
     background: var(--red);
-    color: #0c0d10;
+    color: var(--on-red);
   }
   .reveal {
     display: flex;
@@ -663,7 +664,7 @@
     border-radius: var(--control-radius);
   }
   .artist {
-    color: #f2eff5;
+    color: var(--text);
     font-weight: 650;
   }
   .moment {

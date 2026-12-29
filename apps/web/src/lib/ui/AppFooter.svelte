@@ -9,7 +9,7 @@
     <nav aria-label="Help and information">
       <a href="/install">Add to Discord</a><a href="/support">Support</a><a href="/patch-notes">
         Patch notes
-      </a><a href="/privacy"> Privacy </a>
+      </a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/copyright">Copyright</a>
     </nav>
     <MotionPreference />
   </div>

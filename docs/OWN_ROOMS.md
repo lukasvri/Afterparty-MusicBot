@@ -77,8 +77,9 @@ YouTube keeps them in the corners of the video, with the quality behind the gear
 top right one. In theater mode the video is as large as the window allows, and
 what is left is black. With a mouse, a small button to leave stands on the video,
 next to the volume, with a button for the reactions beside it. **Video only** has its way out
-there too, which leaves after six seconds, and a key brings it back. Escape always works. On a
-touch screen the buttons stand beside the video or above it. Together with the reactions these
+there too. These buttons leave together with YouTube's when the mouse has been still for three
+seconds, and moving it or pressing a key brings them back (`VideoIdle.svelte`). They stay while the
+video is paused. Escape always works. On a touch screen the buttons stand beside the video or above it. Together with the reactions these
 are the only things of ours on the player. YouTube's ordinary terms allow nothing there. The owner
 says that YouTube has given permission, so keep these few and never cover YouTube's own buttons.
 **Next track** remains a queue action. Browsing Open rooms keeps the

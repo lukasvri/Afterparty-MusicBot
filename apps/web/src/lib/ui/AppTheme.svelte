@@ -17,8 +17,8 @@
     }
     :root {
       font-family: Inter, 'Inter Fallback', Arial, sans-serif;
-      color: #f4f3ef;
-      background: #0c0d10;
+      color: var(--text);
+      background: var(--app-background);
       font-synthesis: none;
       text-rendering: optimizeLegibility;
       -webkit-font-smoothing: antialiased;
@@ -28,22 +28,40 @@
       --app-space: clamp(20px, 2.5vw, 64px);
       --page-title: clamp(30px, 2.6vw, 52px);
       --control-height: 48px;
-      --control-radius: 12px;
       --control-font: clamp(14px, 0.55vw, 18px);
-      --panel-radius: 20px;
       --panel-space: clamp(20px, 1.5vw, 32px);
       --panel-title: clamp(22px, 1.2vw, 30px);
       --body-size: clamp(14px, 0.65vw, 18px);
-      --red: #ff263e;
-      --online: #6fd6a4;
-      --muted: #b0b1bd;
-      --line: #2b2e37;
-      --surface: #14161a;
-      --surface-raised: #1b1e24;
-      --surface-hover: #242832;
+      --small-size: clamp(12px, 0.48vw, 18px);
+      /* The design language comes from the room with a video, see docs/BRANDING.md. A surface is a
+         shade in the light behind it, so it fits on every background. Only what lies over
+         something else is solid. */
       --text: #f4f3ef;
+      --text-soft: #d4d5de;
+      --muted: #b0b1bd;
+      --line: #ffffff14;
+      --line-strong: #ffffff2e;
+      --surface: #ffffff09;
+      --surface-raised: #ffffff12;
+      --surface-hover: #ffffff1f;
+      --field: #0000004d;
+      --solid: #15161b;
+      --solid-raised: #3a3c45;
+      /* Red is what to press, what is chosen and what went wrong. */
+      --red: #ff263e;
+      --red-bright: #ff7a8b;
+      /* A slightly lighter red makes browsers draw the rest of a slider dark. */
+      --red-slider: #ff4058;
+      --on-red: #0c0b0d;
+      --tint: #ff263e1f;
+      --tint-line: #ff263e66;
+      --online: #6fd6a4;
+      --radius-small: 8px;
+      --control-radius: 12px;
       --radius: 16px;
-      --radius-lg: 24px;
+      --panel-radius: 20px;
+      /* The light of a page without a video. */
+      --page-light: radial-gradient(120% 620px at 50% -140px, #6d102447, transparent) no-repeat;
       --page-space: clamp(20px, 2.3vw, 64px);
       --ease: cubic-bezier(0.23, 1, 0.32, 1);
       color-scheme: dark;
@@ -94,9 +112,9 @@
     ) {
       min-height: var(--control-height);
       padding: 10px 12px;
-      border: 1px solid #414550;
+      border: 1px solid var(--line-strong);
       border-radius: var(--control-radius);
-      background: #101115;
+      background: var(--field);
       color: var(--text);
       line-height: 1.5;
       max-width: 100%;
@@ -108,9 +126,8 @@
     :where(summary) {
       cursor: pointer;
     }
-    /* A slightly lighter red makes browsers draw the rest of the slider dark. */
     :where(input[type='range']) {
-      accent-color: #ff4058;
+      accent-color: var(--red-slider);
     }
     /* The repeated selector outranks the text field styles inside single components. */
     input[type='checkbox'][type='checkbox'] {
@@ -125,7 +142,7 @@
       flex: none;
       border: 1.5px solid #747a88;
       border-radius: 6px;
-      background: #101115;
+      background: var(--field);
       cursor: pointer;
     }
     input[type='checkbox']::before {
@@ -170,7 +187,7 @@
     }
     @media (hover: hover) and (pointer: fine) {
       .vote-button:hover:enabled {
-        border-color: #686572;
+        border-color: var(--line-strong);
         background: var(--surface-hover);
       }
     }
@@ -189,7 +206,7 @@
     }
     button,
     input {
-      border-radius: 10px;
+      border-radius: var(--control-radius);
     }
     h1,
     h2,
@@ -228,9 +245,9 @@
       padding: 12px 14px;
       font-size: 14px;
       font-weight: 550;
-      color: #bfc0cb;
+      color: var(--text-soft);
       margin-bottom: 7px;
-      border-radius: 12px;
+      border-radius: var(--control-radius);
       transition:
         color 160ms var(--ease),
         background 160ms var(--ease);
@@ -248,7 +265,7 @@
       min-width: 0;
     }
     .eyebrow {
-      font-size: 11px;
+      font-size: 12px;
       letter-spacing: 1.6px;
       font-weight: 700;
       line-height: 1.6;
@@ -258,7 +275,7 @@
       align-items: center;
       gap: 9px;
       font-size: 13px;
-      color: #c3c4ce;
+      color: var(--text-soft);
     }
     .status-dot {
       width: 6px;
@@ -276,7 +293,7 @@
       min-height: 100svh;
       display: flex;
       flex-direction: column;
-      background: var(--app-background);
+      background: var(--page-light) var(--app-background);
     }
     main.app-main {
       flex: 1;
@@ -360,8 +377,8 @@
         );
       }
     }
-    /* Our buttons on the video look like YouTube's own. Those leave after a while. Ours stay, but
-       do not draw the eye. */
+    /* Our buttons on the video look like YouTube's own, and leave and come back with them, see
+       VideoIdle. On a touch screen they stand beside the video, and only grow fainter. */
     body .theater-mode .on-video.on-video.on-video {
       display: grid;
       place-content: center;
@@ -374,7 +391,19 @@
       background: transparent;
       color: white;
       filter: drop-shadow(0 0 3px #000c);
-      animation: rest 0.6s 4s both;
+      transition: opacity 0.2s;
+    }
+    /* The wait is for a mouse that never stopped. */
+    [data-video-idle]
+      .theater-mode
+      .on-video.on-video.on-video:not(:hover):not(:focus-visible):not([aria-expanded='true']) {
+      opacity: 0;
+      transition-delay: 0.2s;
+    }
+    @media (hover: none), (pointer: coarse) {
+      body .theater-mode .on-video.on-video.on-video {
+        animation: rest 0.6s 4s both;
+      }
     }
     body
       .theater-mode
@@ -443,11 +472,8 @@
       padding: clamp(22px, 2vw, 34px);
       background: var(--surface);
       border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
+      border-radius: var(--panel-radius);
       min-width: 0;
-    }
-    .room-forms > form:first-child {
-      border-top: 2px solid var(--red);
     }
     .room-forms h2 {
       font-size: 24px;
@@ -462,7 +488,7 @@
     }
     .room-forms label {
       display: block;
-      color: #d4d5de;
+      color: var(--text-soft);
       font-size: 13px;
       font-weight: 550;
       margin: 24px 0 10px;
@@ -470,8 +496,6 @@
     .room-forms input {
       width: 100%;
       height: 50px;
-      background: #101115;
-      border: 1px solid #414550;
       padding: 0 16px;
       font-size: 16px;
     }
@@ -500,24 +524,24 @@
     }
     .primary {
       background: var(--red);
-      color: #0c0b0d;
+      color: var(--on-red);
     }
     @media (hover: hover) and (pointer: fine) {
       .primary:hover:enabled,
       a.primary:hover {
-        background: #ff6172;
+        background: var(--red-bright);
       }
     }
     .secondary {
       background: var(--surface-raised);
-      color: #eeedf0;
-      border-color: #3a3e49;
+      color: var(--text);
+      border-color: var(--line);
     }
     @media (hover: hover) and (pointer: fine) {
       .secondary:hover:enabled,
       a.secondary:hover {
         background: var(--surface-hover);
-        border-color: #686572;
+        border-color: var(--line-strong);
       }
     }
     .button:active:enabled,
@@ -529,15 +553,6 @@
       html:not([data-motion='off']) a.button:active:not(:focus-visible) {
         transform: scale(0.97);
       }
-    }
-    .welcome-foot {
-      display: flex;
-      gap: 30px;
-      margin: 35px 0 20px;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 1.3px;
-      color: #a1a0a8;
     }
     .room-heading {
       display: flex;
@@ -573,8 +588,8 @@
     .room-code {
       font-family: monospace;
       letter-spacing: 1px;
-      color: #b6b4bc;
-      border-left: 1px solid #45454c;
+      color: var(--muted);
+      border-left: 1px solid var(--line-strong);
       padding-left: 12px;
       font-size: 12px;
     }
@@ -596,16 +611,16 @@
       letter-spacing: -0.035em;
     }
     .section-heading > .eyebrow {
-      font-size: 10px;
+      font-size: 12px;
       letter-spacing: 1.4px;
       color: var(--muted);
     }
     .count {
       font-size: 13px;
-      background: #29292f;
+      background: var(--surface-hover);
       border-radius: 4px;
       padding: 3px 8px;
-      color: #cdccd2;
+      color: var(--text-soft);
     }
     .audio-stage {
       aspect-ratio: 16/9;
@@ -615,7 +630,7 @@
       min-height: 202px;
       position: relative;
       overflow: hidden;
-      background: #151517;
+      background: var(--solid);
       border: 1px solid var(--line);
       border-radius: var(--radius);
     }
@@ -670,7 +685,7 @@
       padding: 24px 0 18px;
     }
     .track-meta > .eyebrow {
-      font-size: 10px;
+      font-size: 12px;
     }
     .track-meta h2 {
       font-size: 23px;
@@ -688,7 +703,7 @@
     .side-panel {
       border: 1px solid var(--line);
       border-radius: var(--panel-radius);
-      background: #111113;
+      background: var(--surface);
     }
     .side-panel .invite-panel {
       margin: 12px;
@@ -697,11 +712,7 @@
        out, and only the part under the tabs scrolls. */
     @media (min-width: 901px) {
       .side-panel {
-        --line: #ffffff14;
-        --surface: #ffffff09;
         --panel-bar: transparent;
-        --panel-chosen: #ffffff17;
-        --panel-hover: #ffffff0d;
         border-color: transparent;
         background: #0c0d1080;
         mask-image: linear-gradient(#000 calc(100% - 52px), transparent);
@@ -738,19 +749,14 @@
         scroll-margin-top: 24px;
       }
     }
-    /* While a video plays, its light reaches the whole page, and stops at no line. */
+    /* While a video plays, its light reaches the whole page. */
     .app-page.video-light {
       overflow-x: clip;
+      background: var(--app-background);
     }
-    .app-page.video-light :is(.site-header, .site-footer) {
-      border-color: transparent;
-      background: transparent;
-    }
-    /* The video has the light. What can be done about the room waits until it is wanted. */
+    /* What can be done about a page waits beside its title until it is wanted. */
     @media (min-width: 901px) {
-      .app-page:is(.video-light, .in-room):not(.tv-mode, .theater-mode)
-        .page-actions
-        .secondary:not(:hover) {
+      .app-page:not(.tv-mode, .theater-mode) .page-actions .secondary:not(:hover) {
         border-color: transparent;
         background: transparent;
       }
@@ -821,6 +827,7 @@
       clip-path: inset(50%);
     }
     .transport {
+      position: relative;
       display: flex;
       align-items: center;
       gap: 13px;
@@ -831,27 +838,21 @@
       display: grid;
       place-content: center;
       border: 1px solid transparent;
-      color: #d5d4da;
+      color: var(--text-soft);
       background: transparent;
       flex-shrink: 0;
     }
     .icon-button:hover {
-      background: #2a292f;
+      background: var(--surface-hover);
     }
     .timeline {
       flex: 1;
       min-width: 0;
     }
-    .permission-note {
-      font-size: 13px;
-      color: var(--muted);
-      margin-top: 17px;
-      line-height: 1.6;
-    }
     .empty-stage {
       min-height: 320px;
       border: 1px solid var(--line);
-      background: #131315;
+      background: var(--surface);
       border-radius: var(--radius);
       display: flex;
       align-items: center;
@@ -875,7 +876,7 @@
       display: flex;
       flex-direction: column;
       border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
+      border-radius: var(--panel-radius);
       background: var(--surface);
       padding: 24px;
       min-width: 0;
@@ -890,7 +891,7 @@
       max-height: min(52vh, 600px);
       overflow: auto;
       scrollbar-width: thin;
-      scrollbar-color: #525662 transparent;
+      scrollbar-color: #ffffff2e transparent;
       scrollbar-gutter: stable;
     }
     .queue-list li,
@@ -899,11 +900,11 @@
       align-items: center;
       gap: 12px;
       min-height: 70px;
-      border-top: 1px solid #232327;
+      border-top: 1px solid var(--line);
       padding: 10px 0;
     }
     .track-number {
-      color: #8b8993;
+      color: var(--muted);
       font-size: 12px;
       font-variant-numeric: tabular-nums;
       min-width: 18px;
@@ -933,7 +934,7 @@
     .duration {
       font-size: 12px;
       font-variant-numeric: tabular-nums;
-      color: #b3b0bc;
+      color: var(--muted);
       flex-shrink: 0;
     }
     .empty-queue {
@@ -945,11 +946,11 @@
       flex-direction: column;
       text-align: center;
       gap: 16px;
-      color: #797780;
+      color: var(--muted);
     }
     .empty-queue h3 {
       font-size: 15px;
-      color: #dbd9e0;
+      color: var(--text-soft);
       font-weight: 500;
     }
     .empty-queue p {
@@ -969,7 +970,7 @@
     }
     .discovery {
       border: 1px solid var(--line);
-      border-radius: var(--radius-lg);
+      border-radius: var(--panel-radius);
       background: var(--surface);
       margin-top: 32px;
       padding: clamp(22px, 2vw, 32px);
@@ -983,13 +984,13 @@
       display: flex;
       align-items: center;
       gap: 12px;
-      background: #101115;
-      border: 1px solid #464a55;
-      border-radius: 14px;
+      background: var(--field);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
       padding: 6px 6px 6px 16px;
     }
     .search-form > svg {
-      color: #8c8993;
+      color: var(--muted);
       flex-shrink: 0;
     }
     .search-form input {
@@ -1015,10 +1016,10 @@
       padding: 10px 12px;
     }
     .search-results li:hover {
-      background: #17171b;
+      background: var(--surface);
     }
     .add-track {
-      background: #25252b;
+      background: var(--surface-raised);
     }
     .footer {
       display: flex;
@@ -1027,7 +1028,7 @@
       gap: 20px;
       padding: 26px 44px;
       border-top: 1px solid var(--line);
-      color: #a1a0a8;
+      color: var(--muted);
     }
     .footer > span:first-of-type {
       font-weight: 750;
@@ -1035,14 +1036,14 @@
       letter-spacing: -0.8px;
     }
     .footer > span:last-child {
-      font-size: 10px;
+      font-size: 12px;
       letter-spacing: 1.8px;
     }
     .error-message,
     .audio-message {
-      border: 1px solid #a63a4b;
-      background: #2a151c;
-      border-radius: 10px;
+      border: 1px solid var(--tint-line);
+      background: linear-gradient(var(--tint), var(--tint)) var(--solid);
+      border-radius: var(--control-radius);
       padding: 16px;
       font-size: 14px;
       line-height: 1.7;
@@ -1065,7 +1066,7 @@
     .error-message.calm {
       position: static;
       border-color: var(--line);
-      background: #17171b;
+      background: var(--surface);
       color: var(--muted);
     }
     .audio-message {
@@ -1133,17 +1134,13 @@
         gap: 10px;
       }
       .audio-prompt p {
-        font-size: 11px;
+        font-size: 12px;
       }
       .room-forms {
         gap: 25px;
       }
       .welcome h1 {
         letter-spacing: -0.06em;
-      }
-      .welcome-foot {
-        gap: 20px;
-        font-size: 10px;
       }
     }
     @media (max-width: 800px) {
@@ -1194,8 +1191,8 @@
         font-size: 13px;
       }
       .room-code {
-        font-size: 11px;
-        border-left: 1px solid #45454c;
+        font-size: 12px;
+        border-left: 1px solid var(--line-strong);
         padding-left: 10px;
       }
       .listening-grid {
@@ -1251,12 +1248,8 @@
       .room-forms {
         margin-top: 35px;
       }
-      .welcome-foot {
-        flex-wrap: wrap;
-        gap: 14px;
-      }
       .welcome .eyebrow {
-        font-size: 10px;
+        font-size: 12px;
       }
       .intro {
         font-size: 15px;
@@ -1303,13 +1296,13 @@
         padding: 8px 12px;
       }
       .audio-prompt p {
-        font-size: 10px;
+        font-size: 12px;
       }
       .audio-prompt {
         gap: 8px;
       }
       .room-heading .eyebrow {
-        font-size: 10px;
+        font-size: 12px;
         gap: 5px;
       }
       .track-meta h2 {
@@ -1324,7 +1317,7 @@
         gap: 10px;
       }
       .footer > span:last-child {
-        font-size: 10px;
+        font-size: 12px;
       }
       .transport {
         gap: 8px;

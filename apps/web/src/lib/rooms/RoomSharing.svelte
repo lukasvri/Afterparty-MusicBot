@@ -179,9 +179,9 @@
   }
   .invitation {
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: var(--panel-radius);
     padding: 20px;
-    background: #121214;
+    background: var(--surface);
     text-align: center;
   }
   header {
@@ -231,7 +231,7 @@
     width: clamp(120px, 26vh, 200px);
     aspect-ratio: 1;
     overflow: hidden;
-    border-radius: 8px;
+    border-radius: var(--radius-small);
   }
   img {
     display: block;

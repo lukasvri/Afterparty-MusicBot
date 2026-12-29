@@ -158,10 +158,19 @@ for (const [width, height] of [
       for (const [path, heading] of Object.entries(routes)) {
         const response = await page.goto(`${origin}${path}`);
         assert.equal(response?.status(), 200, path);
-        await page.getByRole('heading', { level: 1, name: `${heading}.`, exact: true }).waitFor();
+        await page.getByRole('heading', { level: 1, name: heading, exact: true }).waitFor();
         assert(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           `${path} fits ${width}px`,
+        );
+        const place = await page.evaluate(() => {
+          const box = (one: string) => document.querySelector(one)!.getBoundingClientRect();
+          return [box('.site-brand').x, box('.site-header nav').right, box('h1').x, box('h1').y];
+        });
+        assert.deepEqual(
+          place,
+          [frame!.brand, frame!.menu, frame!.headingX, frame!.headingY],
+          `${path} looks like the rest of the site`,
         );
         assert.equal(
           await page.getByRole('link', { name: 'Afterparty home' }).getAttribute('href'),

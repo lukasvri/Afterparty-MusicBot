@@ -593,7 +593,7 @@
     justify-items: center;
     gap: 18px;
     border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
+    border-radius: var(--panel-radius);
     background: var(--surface);
     color: var(--muted);
   }
@@ -635,9 +635,9 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    border: 1px solid #38252f;
+    border: 1px solid var(--line);
     border-radius: var(--panel-radius);
-    background: radial-gradient(ellipse at 50% 50%, #33101e 0%, #110e15 50%, #0d0d10 85%);
+    background: radial-gradient(ellipse at 50% 50%, #33101e, transparent 75%) var(--surface);
     overflow: hidden;
     aspect-ratio: 16 / 10;
     place-self: stretch;
@@ -651,9 +651,7 @@
     display: flex;
     flex-direction: column;
     padding: var(--panel-space);
-    border-top-width: 2px;
     border-radius: var(--panel-radius);
-    background: linear-gradient(150deg, #19181e, #111216);
   }
   .room-forms h2,
   .welcome-discord h2 {
@@ -756,7 +754,7 @@
   }
   .app-shell {
     isolation: isolate;
-    background: var(--app-background);
+    background: var(--page-light) var(--app-background);
   }
   .workspace {
     width: 100%;

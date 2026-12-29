@@ -8,7 +8,8 @@
     onRooms,
     onSets,
   }: {
-    active: 'music' | 'rooms' | 'sets' | 'concerts' | 'admin' | 'games';
+    /** Left out on a page that is not in the menu. */
+    active?: 'music' | 'rooms' | 'sets' | 'concerts' | 'admin' | 'games';
     roomCode?: string;
     guildId?: string;
     onMusic?: (event: MouseEvent) => void;
@@ -16,6 +17,11 @@
     onSets?: () => void;
   } = $props();
   const roomLink = $derived(roomCode ? `/?room=${encodeURIComponent(roomCode)}` : '/');
+  /** Before the page's code has arrived the browser opens the list itself. */
+  const here = (open: () => void) => (event: MouseEvent) => {
+    event.preventDefault();
+    open();
+  };
   const serverQuery = $derived(guildId ? `?guildId=${encodeURIComponent(guildId)}` : '');
 </script>
 
@@ -29,26 +35,34 @@
     <Icon name="headphones" size={18} />Music
   </a>
   {#if onRooms}
-    <button
-      class={['nav-link', { active: active === 'rooms' }]}
-      aria-current={active === 'rooms' ? 'page' : undefined}
-      aria-pressed={active === 'rooms'}
-      onclick={onRooms}
-    >
-      <Icon name="users" size={18} />Open rooms
-    </button>
+    <form action="/">
+      <button
+        name="view"
+        value="rooms"
+        class={['nav-link', { active: active === 'rooms' }]}
+        aria-current={active === 'rooms' ? 'page' : undefined}
+        aria-pressed={active === 'rooms'}
+        onclick={here(onRooms)}
+      >
+        <Icon name="users" size={18} />Open rooms
+      </button>
+    </form>
   {:else}
     <a class="nav-link" href="/?view=rooms"><Icon name="users" size={18} />Open rooms</a>
   {/if}
   {#if onSets}
-    <button
-      class={['nav-link', { active: active === 'sets' }]}
-      aria-current={active === 'sets' ? 'page' : undefined}
-      aria-pressed={active === 'sets'}
-      onclick={onSets}
-    >
-      <Icon name="play" size={18} />Sets
-    </button>
+    <form action="/">
+      <button
+        name="view"
+        value="sets"
+        class={['nav-link', { active: active === 'sets' }]}
+        aria-current={active === 'sets' ? 'page' : undefined}
+        aria-pressed={active === 'sets'}
+        onclick={here(onSets)}
+      >
+        <Icon name="play" size={18} />Sets
+      </button>
+    </form>
   {:else}
     <a class="nav-link" href="/?view=sets"><Icon name="play" size={18} />Sets</a>
   {/if}
@@ -77,6 +91,9 @@
 </nav>
 
 <style>
+  form {
+    display: contents;
+  }
   .site-navigation {
     display: flex;
     align-items: center;
@@ -144,9 +161,11 @@
       padding-inline: 2px;
     }
   }
+  /* The narrowest phones keep one row by using some of the space at the sides. */
   @media (max-width: 350px) {
-    .nav-link {
-      font-size: 11px;
+    .site-navigation {
+      width: calc(100% + 20px);
+      margin-inline: -10px;
     }
   }
   @media (min-width: 2400px) {

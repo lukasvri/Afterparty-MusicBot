@@ -1,7 +1,9 @@
 <script lang="ts">
   import { ROOM_QUEUE_LIMIT } from '../../../../../services/core/src/protocol.ts';
   import { onMount } from 'svelte';
+  import { page as site } from '$app/state';
   import PlaylistImport from '#lib/library/PlaylistImport.svelte';
+  import SpotifySave from '#lib/library/SpotifySave.svelte';
   import ConcertCatalog from '#lib/library/ConcertCatalog.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
   import {
@@ -168,7 +170,6 @@
     onAdd={(ids) => add(ids, true)}
   />
   <section class="local-library" aria-labelledby="library-title">
-    <p class="eyebrow red">GOOD NIGHTS, SAVED</p>
     <h2 id="library-title">Your collection</h2>
     <p>
       Favorites and evenings stay on this device. Your existing Afterparty library is available here
@@ -200,6 +201,14 @@
         </button>
       </div>
     </form>
+    {#if site.data.spotifyClientId}
+      <SpotifySave
+        clientId={site.data.spotifyClientId}
+        {name}
+        videos={available.slice(0, 100)}
+        label="Save played and queued songs to Spotify"
+      />
+    {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     {#if notice}<p role="status">{notice}</p>{/if}
     <details class="transfer">
@@ -265,6 +274,13 @@
             Delete evening
           </button>
         </div>
+        {#if site.data.spotifyClientId}
+          <SpotifySave
+            clientId={site.data.spotifyClientId}
+            name={evening.name}
+            videos={evening.tracks}
+          />
+        {/if}
         <ol>
           {#each evening.tracks as video, index (`${video.id}:${index}`)}<li>
               <span class="track-title">{video.title}<small>{video.artist}</small></span>
@@ -373,7 +389,7 @@
     gap: 8px;
     padding: 14px 18px;
     border-bottom: 1px solid var(--line);
-    background: var(--panel-bar, #111113);
+    background: var(--panel-bar, var(--solid));
   }
   .library-nav a {
     display: flex;
@@ -383,16 +399,16 @@
     min-height: 44px;
     padding: 8px 4px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-small);
     background: var(--surface);
-    color: #d8d9e2;
+    color: var(--text-soft);
     font-size: 13px;
     font-weight: 550;
   }
   .library-nav a:hover {
-    border-color: #6b4651;
-    background: #281b22;
-    color: #fff;
+    border-color: var(--tint-line);
+    background: var(--tint);
+    color: var(--text);
   }
   .local-library {
     border: 0;
@@ -403,7 +419,7 @@
     min-width: 0;
   }
   h2 {
-    font-size: clamp(23px, 1.5vw, 28px);
+    font-size: var(--panel-title);
     line-height: 1.2;
     letter-spacing: -0.045em;
     margin: 10px 0;
@@ -415,12 +431,12 @@
     margin: 30px 0 16px;
   }
   h3 span {
-    color: #c8c8d3;
+    color: var(--text-soft);
     font-size: 12px;
     margin-left: 8px;
     padding: 4px 9px;
-    border-radius: 999px;
-    background: #282c35;
+    border-radius: 99px;
+    background: var(--surface);
     font-variant-numeric: tabular-nums;
   }
   p {
@@ -432,10 +448,10 @@
   }
   .queue-capacity {
     display: inline-block;
-    color: #d7d8e2;
-    border: 1px solid #3b3f4a;
+    color: var(--text-soft);
+    border: 1px solid var(--line);
     padding: 7px 12px;
-    border-radius: 9px;
+    border-radius: var(--control-radius);
     font-size: 12px;
     margin-top: 10px;
   }
@@ -447,7 +463,7 @@
   }
   label {
     font-size: 13px;
-    color: #dedee6;
+    color: var(--text-soft);
     font-weight: 550;
   }
   .row {
@@ -458,9 +474,9 @@
     margin: 12px 0;
   }
   input:not([type='file']) {
-    background: #101216;
-    border: 1px solid #424753;
-    border-radius: 10px;
+    background: var(--field);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     color: inherit;
     padding: 12px 14px;
     min-height: 48px;
@@ -471,9 +487,9 @@
   button,
   .file-button {
     background: var(--surface-raised);
-    border: 1px solid #3b404c;
-    border-radius: 10px;
-    color: #eeeef4;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
+    color: var(--text);
     min-height: 44px;
     padding: 11px 15px;
     font-size: 13px;
@@ -483,22 +499,22 @@
   button:hover:not(:disabled),
   .file-button:hover {
     background: var(--surface-hover);
-    border-color: #656571;
+    border-color: var(--line-strong);
   }
   button[aria-pressed='true'] {
-    color: #ff7a8b;
-    border-color: #925062;
-    background: #2a1a23;
+    color: var(--red-bright);
+    border-color: var(--tint-line);
+    background: var(--tint);
   }
   .primary {
     background: var(--red);
-    color: #100b0e;
+    color: var(--on-red);
     border-color: var(--red);
     font-weight: 700;
   }
   .primary:hover:not(:disabled) {
-    background: #ff6578;
-    border-color: #ff6578;
+    background: var(--red-bright);
+    border-color: var(--tint-line);
   }
   .file-button {
     display: flex;
@@ -517,10 +533,10 @@
   }
   .evening[open] {
     margin-top: 12px;
-    border: 1px solid #3a3f4a;
-    border-radius: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     padding: 16px;
-    background: #101216;
+    background: var(--surface);
   }
   summary {
     cursor: pointer;
@@ -545,7 +561,7 @@
     max-height: min(65vh, 600px);
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: #555a68 transparent;
+    scrollbar-color: #ffffff2e transparent;
     scrollbar-gutter: stable;
   }
   li {
@@ -570,16 +586,16 @@
   }
   .empty {
     padding: 22px;
-    border: 1px dashed #3a3e49;
-    border-radius: 12px;
-    background: #101216;
+    border: 1px dashed var(--line);
+    border-radius: var(--control-radius);
+    background: var(--surface);
   }
   .error {
-    color: #ff9cab;
+    color: var(--red-bright);
     padding: 12px 16px;
-    background: #2a171f;
-    border: 1px solid #713a4a;
-    border-radius: 10px;
+    background: var(--tint);
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
   }
   @media (max-width: 600px) {
     .library-nav {
@@ -598,7 +614,7 @@
     }
     .local-library {
       padding: 22px 18px;
-      border-radius: 18px;
+      border-radius: var(--panel-radius);
     }
   }
 </style>

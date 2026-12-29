@@ -41,16 +41,16 @@
   .motion-preference {
     min-height: 44px;
     padding: 8px 12px;
-    border: 1px solid #3a3e49;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     background: var(--surface);
-    color: #c8c9d3;
+    color: var(--text-soft);
     font: inherit;
     font-size: 12px;
     cursor: pointer;
   }
   .motion-preference:focus-visible {
-    outline: 2px solid #ff263e;
+    outline: 2px solid var(--red);
     outline-offset: 3px;
   }
 </style>

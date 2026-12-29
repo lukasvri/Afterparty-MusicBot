@@ -214,9 +214,9 @@
     gap: 12px;
     min-height: 52px;
     padding: 6px 8px 6px 16px;
-    border: 1px solid var(--line-strong, #41444d);
-    border-radius: 12px;
-    background: var(--surface, #14161a);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
+    background: var(--field);
   }
   .filter-input:focus-within {
     outline: 2px solid var(--red);
@@ -243,7 +243,7 @@
   .clear-filter {
     flex-shrink: 0;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--radius-small);
     background: transparent;
     color: var(--text);
     padding: 9px 10px;
@@ -252,7 +252,7 @@
     cursor: pointer;
   }
   .clear-filter:hover {
-    background: var(--surface-raised, #20232a);
+    background: var(--surface-raised);
   }
   .clear-filter:focus-visible {
     outline: 2px solid var(--red);
@@ -267,15 +267,15 @@
   .directory-error {
     padding: 20px;
     margin-bottom: 24px;
-    border: 1px solid #72414b;
-    border-radius: 12px;
-    background: #27171d;
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
+    background: var(--tint);
   }
   .directory-error strong {
     font-size: 15px;
   }
   .directory-error p {
-    color: #e4bcc5;
+    color: var(--text-soft);
     line-height: 1.6;
     margin-top: 7px;
   }
@@ -289,12 +289,12 @@
     flex-direction: column;
     min-width: 0;
     padding: clamp(22px, 2vw, 30px);
-    background: var(--surface, #14161a);
+    background: var(--surface);
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: var(--panel-radius);
   }
   article:focus-within {
-    border-color: #87515e;
+    border-color: var(--tint-line);
   }
   .room-card-meta {
     display: flex;
@@ -308,7 +308,7 @@
     align-items: center;
     gap: 8px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     letter-spacing: 0.1em;
     font-weight: 600;
   }
@@ -321,7 +321,7 @@
   .room-code {
     color: var(--muted);
     font-family: ui-monospace, monospace;
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 0.06em;
   }
   article h2 {
@@ -352,16 +352,16 @@
     text-align: center;
     padding: clamp(36px, 6vw, 72px) 24px;
     border: 1px dashed var(--line);
-    border-radius: 18px;
+    border-radius: var(--panel-radius);
   }
   .empty-symbol {
     display: grid;
     place-items: center;
     width: 64px;
     height: 64px;
-    color: #d2bec5;
-    background: #251b23;
-    border-radius: 20px;
+    color: var(--muted);
+    background: var(--surface);
+    border-radius: var(--panel-radius);
     margin-bottom: 24px;
   }
   .directory-empty h2 {

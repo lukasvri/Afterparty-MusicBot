@@ -79,9 +79,9 @@
     height: 44px;
     padding: 0;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--control-radius);
     background: transparent;
-    font-size: 23px;
+    font-size: var(--panel-title);
     line-height: 1;
     transition: transform 120ms var(--ease);
   }
@@ -161,7 +161,7 @@
     top: calc(100% + 6px);
     /* Under the two buttons, but never past the left edge of a narrow window. */
     right: calc(min(-1 * var(--exit-size) - 8px, var(--exit-left) - 290px) + var(--under));
-    border-radius: 14px;
+    border-radius: var(--radius);
     background: #101114d9;
   }
   :global(.theater-mode) .reaction-bar > p:not(.empty) {

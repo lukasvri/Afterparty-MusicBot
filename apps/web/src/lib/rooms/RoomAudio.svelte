@@ -33,6 +33,7 @@
   } from '../../../../../lib/player-lead.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
+  import VideoIdle from '#lib/ui/VideoIdle.svelte';
   import Ambience from '../ui/Ambience.svelte';
   import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
@@ -77,10 +78,18 @@
   /** The way out stands next to YouTube's volume and leaves after a while. */
   let exitShown = $state(false);
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  let finePointer = $state(false);
+  /** Theater mode has a focused button that nobody can see. */
+  let unseen = false;
   function showExit() {
     exitShown = true;
     clearTimeout(exitTimer);
-    exitTimer = setTimeout(() => (exitShown = false), 6000);
+    // While the video stands still YouTube keeps its buttons as well.
+    const leave = () => {
+      if (finePointer && enabled && !running()) exitTimer = setTimeout(leave, 1000);
+      else exitShown = false;
+    };
+    exitTimer = setTimeout(leave, 6000);
   }
   $effect(() => {
     // Without the browser's own full screen there may be no Escape key, so it stays.
@@ -88,6 +97,8 @@
     showExit();
     return () => clearTimeout(exitTimer);
   });
+  /** Playing, or waiting for more of the video. */
+  const running = () => [1, 3].includes(player?.getPlayerState() ?? -1);
   let bufferingAt: number | null = null;
   function saveAudio() {
     browserStorage.set('afterparty-audio', JSON.stringify(audio));
@@ -165,6 +176,7 @@
       browserStorage.subscribe(SYNC_OFFSET_KEY, readSync),
       browserStorage.subscribe(SYNC_MODE_KEY, readSync),
     ];
+    finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
     const changed = () => {
       const active = fullscreenElement(document);
       fullscreen =
@@ -177,15 +189,14 @@
     };
     const keyboard = (event: KeyboardEvent) => {
       if (!stage?.getClientRects().length) return;
-      if (fullscreen && !fullscreenFallback) {
-        const hidden = !exitShown;
-        showExit();
-        // The press that brings the button back must not press it unseen, held down or let go.
-        if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
-          waking = event.key;
-          event.preventDefault();
-          return;
-        }
+      const own = fullscreen && !fullscreenFallback;
+      const hidden = own ? !exitShown : unseen && document.activeElement?.matches('.on-video');
+      if (own) showExit();
+      // The press that brings a button back must not press it unseen, held down or let go.
+      if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
+        waking = event.key;
+        event.preventDefault();
+        return;
       }
       const target = event.target;
       if (
@@ -235,6 +246,7 @@
     playing,
     clock = () => ({ position, playing, startsIn: 0 }),
     autoStart = false,
+    theater = false,
     remote = false,
     onStart,
     canControl = false,
@@ -250,6 +262,8 @@
     /** The shared clock at this very moment. The two values above are from the last update. */
     clock?: () => { position: number; playing: boolean; startsIn: number };
     autoStart?: boolean;
+    /** The video fills the window, with our buttons on it. */
+    theater?: boolean;
     /** The video plays on another screen, and this device only controls the room. */
     remote?: boolean;
     /** Just before this device starts a player of its own. */
@@ -1218,6 +1232,26 @@
     bind:this={stage}
   >
     {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
+    {#if finePointer && enabled && !fullscreenFallback && (theater || fullscreen)}<VideoIdle
+        playing={running}
+        onChange={(idle) => {
+          // A button that the keyboard is on stays.
+          unseen = idle && !document.activeElement?.matches(':focus-visible');
+          if (!fullscreen) return;
+          if (idle) exitShown = false;
+          else showExit();
+        }}
+        onPress={() => {
+          // The room is told here. A video that is still loading may never say that it paused.
+          const action = running() ? 'pause' : 'play';
+          if (action === 'pause') pausePlayer();
+          else {
+            command('play');
+            player?.playVideo();
+          }
+          void nativeIntent({ action });
+        }}
+      />{/if}
     {#if fullscreen}<button
         class="button secondary exit-fullscreen"
         bind:this={exitButton}

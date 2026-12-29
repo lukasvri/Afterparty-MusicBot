@@ -285,6 +285,20 @@ async function openSets(page: Page) {
   await page.getByRole('button', { name: 'Sets', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: 'Festival sets' }).waitFor();
 }
+test('a press on the menu counts before the code of the page has arrived', async (t) => {
+  const { page } = await open(t, '/');
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/*.js', async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  await page.reload({ waitUntil: 'commit' });
+  await page.getByRole('button', { name: 'Sets', exact: true }).click({ noWaitAfter: true });
+  await page.waitForURL((url) => url.searchParams.get('view') === 'sets', { waitUntil: 'commit' });
+  release();
+  await page.getByRole('heading', { level: 1, name: 'Festival sets' }).waitFor();
+});
 /** Scrolls until this many sets are drawn, as somebody looking through a festival does. */
 async function browseTo(page: Page, count: number) {
   await page.evaluate(async (wanted) => {
@@ -324,6 +338,11 @@ test('a set that cannot be added says so where the person stands', async (t) => 
   const alert = page.locator('.sets').getByRole('alert');
   await alert.getByText('The room is restarting.').waitFor();
   assert(await inView(alert), 'the reason is on the screen');
+  assert.match(
+    await alert.evaluate((node) => getComputedStyle(node.closest('.toast')!).backgroundColor),
+    /^rgb\(/,
+    'the list does not show through it',
+  );
   const player = (await page.locator('.now-playing').boundingBox())!;
   const box = (await alert.boundingBox())!;
   assert(box.y + box.height <= player.y, 'the player is free');

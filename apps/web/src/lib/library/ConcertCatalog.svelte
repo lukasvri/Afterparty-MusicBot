@@ -292,7 +292,7 @@
     min-width: 0;
   }
   h2 {
-    font-size: clamp(23px, 1.5vw, 28px);
+    font-size: var(--panel-title);
     letter-spacing: -0.045em;
     line-height: 1.2;
     margin: 10px 0;
@@ -339,12 +339,12 @@
     font: inherit;
     font-size: 16px;
     color: inherit;
-    background: #101216;
-    border: 1px solid #424753;
+    background: var(--field);
+    border: 1px solid var(--line-strong);
     min-height: 48px;
     padding-block: 11px;
     padding-right: 14px;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
     width: 100%;
   }
   select {
@@ -358,8 +358,8 @@
   button {
     background: var(--surface-raised);
     color: inherit;
-    border: 1px solid #3b404c;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     padding: 11px 15px;
     min-height: 44px;
     font-size: 13px;
@@ -368,7 +368,7 @@
   }
   button:hover:not(:disabled) {
     background: var(--surface-hover);
-    border-color: #656571;
+    border-color: var(--line-strong);
   }
   .year-summary,
   .actions {
@@ -383,13 +383,13 @@
     margin: 16px 0 8px;
   }
   .year-summary p {
-    color: #dddde5;
+    color: var(--text-soft);
     font-weight: 550;
     margin: 0;
     overflow-wrap: anywhere;
   }
   .year-summary strong {
-    color: #fff;
+    color: var(--text);
   }
   ol {
     list-style: none;
@@ -407,7 +407,7 @@
   .cover {
     position: relative;
     flex: 0 0 auto;
-    border-radius: 7px;
+    border-radius: var(--radius-small);
   }
   .cover :global(.track-thumbnail) {
     width: 112px;
@@ -421,9 +421,9 @@
     bottom: 5px;
     display: grid;
     padding: 4px;
-    border-radius: 5px;
+    border-radius: var(--radius-small);
     background: rgb(0 0 0 / 72%);
-    color: #fff;
+    color: var(--text);
   }
   .set {
     flex: 1;
@@ -447,7 +447,7 @@
     overflow-wrap: anywhere;
   }
   .set .source {
-    color: #d3d5e0;
+    color: var(--text-soft);
   }
   .add {
     flex: 0 0 44px;
@@ -456,19 +456,19 @@
     display: grid;
     place-items: center;
     padding: 0;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
   }
   .add:hover:not(:disabled) {
     background: var(--red);
     border-color: var(--red);
-    color: #fff;
+    color: var(--on-red);
   }
   .queued {
-    color: #8fd6a8;
+    color: var(--online);
   }
   .actions a,
   .coverage a {
-    color: #eed0d5;
+    color: var(--text-soft);
     text-decoration: underline;
     text-underline-offset: 4px;
     min-height: 44px;
@@ -496,11 +496,11 @@
     color: var(--muted);
   }
   .error {
-    color: #ff9cab;
+    color: var(--red-bright);
     padding: 12px 16px;
-    background: #2a171f;
-    border: 1px solid #713a4a;
-    border-radius: 10px;
+    background: var(--tint);
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
   }
   @media (max-width: 480px) {
     .catalog {

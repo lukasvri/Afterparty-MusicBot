@@ -33,7 +33,7 @@
     border-radius: 4px;
     background: #0c0d10e6;
     color: var(--text);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.4;
   }
   .track-info strong {

@@ -1068,3 +1068,98 @@ for (const [width, height, touch] of [
     );
     assert.deepEqual(errors, []);
   });
+
+test('the buttons on the video leave with a still mouse and come back when it moves', async (t) => {
+  const { page, errors, writes } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+  const exit = page.getByRole('button', { name: 'Exit theater mode', exact: true }),
+    reactions = page.getByRole('button', { name: 'Reactions', exact: true });
+  const opacity = () =>
+    Promise.all(
+      [exit, reactions].map((one) => one.evaluate((node) => getComputedStyle(node).opacity)),
+    );
+  const becomes = async (value: string) => {
+    for (let tries = 0; tries < 60; tries++) {
+      if ((await opacity()).every((one) => one === value)) return;
+      await page.waitForTimeout(100);
+    }
+    assert.deepEqual(await opacity(), [value, value]);
+  };
+  const over = () =>
+    page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName);
+  await page.mouse.move(700, 450);
+  await becomes('1');
+  assert.equal(await over(), 'IFRAME', 'the video itself gets the mouse while it is in use');
+  await becomes('0');
+  await page.mouse.move(712, 460);
+  await becomes('1');
+  assert.equal(await over(), 'IFRAME');
+
+  // An open row of reactions stays, and so does what the keyboard is on.
+  await reactions.click();
+  await page.mouse.move(700, 450);
+  await page.waitForTimeout(3600);
+  assert.equal((await opacity())[1], '1');
+  await reactions.click();
+  await page.mouse.move(700, 450);
+  await becomes('0');
+  // A press without moving first is still a press on the video. One that is still loading may stop
+  // without a word, and the room pauses all the same.
+  await page.evaluate(() => {
+    const { __playing: player } = window as unknown as {
+      __playing: { state: number; pauseVideo: () => void };
+    };
+    player.pauseVideo = () => {
+      player.state = 2;
+    };
+  });
+  await page.mouse.down();
+  await page.mouse.up();
+  for (let tries = 0; tries < 40 && !writes.length; tries++) await page.waitForTimeout(50);
+  assert.equal(writes[0]?.action, 'pause');
+  await becomes('1');
+  await page.waitForTimeout(3600);
+  assert.deepEqual(await opacity(), ['1', '1'], 'nothing leaves while the video stands still');
+  assert.deepEqual(errors, []);
+});
+
+test('the resting buttons follow a pause by others, a finger and the keyboard', async (t) => {
+  const { page, errors, writes } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  const theater = page.getByRole('button', { name: 'Theater mode', exact: true }),
+    exit = page.getByRole('button', { name: 'Exit theater mode', exact: true });
+  const rests = (idle: boolean) =>
+    page.waitForFunction(
+      (wanted) => {
+        const node = document.querySelector('.theater-mode .on-video.expanded');
+        return node && getComputedStyle(node).opacity === (wanted ? '0' : '1');
+      },
+      idle,
+      { timeout: 8000 },
+    );
+  const layer = page.locator('.audio-stage .layer');
+  await theater.click();
+  await page.mouse.move(700, 450);
+  await rests(true);
+
+  // The first Enter shows the button that has the focus, and the next one presses it.
+  assert.equal(await exit.evaluate((node) => node === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  await rests(false);
+  await exit.waitFor();
+  // A finger on a computer with a touch screen only brings them back.
+  await layer.waitFor({ timeout: 8000 });
+  await layer.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0, isPrimary: true });
+  await layer.waitFor({ state: 'detached' });
+  assert.deepEqual(writes, []);
+
+  // The video stops without this mouse: the next press has to reach the video itself.
+  await layer.waitFor({ timeout: 8000 });
+  await page.evaluate(() =>
+    (window as unknown as { __playing: { pauseVideo(): void } }).__playing.pauseVideo(),
+  );
+  await layer.waitFor({ state: 'detached', timeout: 3000 });
+  await rests(false);
+  assert.deepEqual(errors, []);
+});
