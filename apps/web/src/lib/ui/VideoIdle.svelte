@@ -89,7 +89,7 @@
       onPress();
     }}
     onmousedown={(event) => {
-      // The focus stays on the video. Otherwise its answer would not count as the listener's.
+      // The focus stays where it is, so Escape still leaves.
       event.preventDefault();
     }}
   ></div>

@@ -1104,7 +1104,16 @@ test('the buttons on the video leave with a still mouse and come back when it mo
   await reactions.click();
   await page.mouse.move(700, 450);
   await becomes('0');
-  // A press without moving first is still a press on the video.
+  // A press without moving first is still a press on the video. One that is still loading may stop
+  // without a word, and the room pauses all the same.
+  await page.evaluate(() => {
+    const { __playing: player } = window as unknown as {
+      __playing: { state: number; pauseVideo: () => void };
+    };
+    player.pauseVideo = () => {
+      player.state = 2;
+    };
+  });
   await page.mouse.down();
   await page.mouse.up();
   for (let tries = 0; tries < 40 && !writes.length; tries++) await page.waitForTimeout(50);

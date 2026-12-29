@@ -1242,10 +1242,14 @@
           else showExit();
         }}
         onPress={() => {
-          // As if the video itself was pressed: with the focus there, it counts as the listener's.
-          player?.getIframe?.().focus();
-          if (running()) player?.pauseVideo();
-          else player?.playVideo();
+          // The room is told here. A video that is still loading may never say that it paused.
+          const action = running() ? 'pause' : 'play';
+          if (action === 'pause') pausePlayer();
+          else {
+            command('play');
+            player?.playVideo();
+          }
+          void nativeIntent({ action });
         }}
       />{/if}
     {#if fullscreen}<button
