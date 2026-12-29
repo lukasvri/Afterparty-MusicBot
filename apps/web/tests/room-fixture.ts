@@ -142,6 +142,7 @@ export async function openRoom(
           { events }: { events: Record<string, (event: unknown) => void> },
         ) {
           calls.push('construct');
+          (window as unknown as { __playing: Player }).__playing = this;
           this.events = events;
           this.iframe.title = 'YouTube video player';
           const nonce = document.querySelector<HTMLScriptElement>('script[nonce]')?.nonce ?? '';
@@ -170,7 +171,10 @@ export async function openRoom(
           this.set(this.getCurrentTime(), 1);
         }
         pauseVideo() {
-          this.set(this.getCurrentTime(), 2);
+          this.set(this.getCurrentTime());
+          this.state = 2;
+          // The answer of a real player comes from another page, after the press is over.
+          setTimeout(() => this.events.onStateChange?.({ data: 2 }), 100);
         }
         seekTo(position: number) {
           this.set(position);

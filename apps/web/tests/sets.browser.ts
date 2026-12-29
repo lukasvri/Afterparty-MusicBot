@@ -324,6 +324,11 @@ test('a set that cannot be added says so where the person stands', async (t) => 
   const alert = page.locator('.sets').getByRole('alert');
   await alert.getByText('The room is restarting.').waitFor();
   assert(await inView(alert), 'the reason is on the screen');
+  assert.match(
+    await alert.evaluate((node) => getComputedStyle(node.closest('.toast')!).backgroundColor),
+    /^rgb\(/,
+    'the list does not show through it',
+  );
   const player = (await page.locator('.now-playing').boundingBox())!;
   const box = (await alert.boundingBox())!;
   assert(box.y + box.height <= player.y, 'the player is free');

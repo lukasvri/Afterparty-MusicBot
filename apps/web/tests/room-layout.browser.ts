@@ -1114,3 +1114,43 @@ test('the buttons on the video leave with a still mouse and come back when it mo
   assert.deepEqual(await opacity(), ['1', '1'], 'nothing leaves while the video stands still');
   assert.deepEqual(errors, []);
 });
+
+test('the resting buttons follow a pause by others, a finger and the keyboard', async (t) => {
+  const { page, errors, writes } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  const theater = page.getByRole('button', { name: 'Theater mode', exact: true }),
+    exit = page.getByRole('button', { name: 'Exit theater mode', exact: true });
+  const rests = (idle: boolean) =>
+    page.waitForFunction(
+      (wanted) => {
+        const node = document.querySelector('.theater-mode .on-video.expanded');
+        return node && getComputedStyle(node).opacity === (wanted ? '0' : '1');
+      },
+      idle,
+      { timeout: 8000 },
+    );
+  const layer = page.locator('.audio-stage .layer');
+  await theater.click();
+  await page.mouse.move(700, 450);
+  await rests(true);
+
+  // The first Enter shows the button that has the focus, and the next one presses it.
+  assert.equal(await exit.evaluate((node) => node === document.activeElement), true);
+  await page.keyboard.press('Enter');
+  await rests(false);
+  await exit.waitFor();
+  // A finger on a computer with a touch screen only brings them back.
+  await layer.waitFor({ timeout: 8000 });
+  await layer.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0, isPrimary: true });
+  await layer.waitFor({ state: 'detached' });
+  assert.deepEqual(writes, []);
+
+  // The video stops without this mouse: the next press has to reach the video itself.
+  await layer.waitFor({ timeout: 8000 });
+  await page.evaluate(() =>
+    (window as unknown as { __playing: { pauseVideo(): void } }).__playing.pauseVideo(),
+  );
+  await layer.waitFor({ state: 'detached', timeout: 3000 });
+  await rests(false);
+  assert.deepEqual(errors, []);
+});

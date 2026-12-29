@@ -851,7 +851,7 @@
     padding: 8px 8px 8px 18px;
     border-color: var(--tint-line);
     border-radius: var(--radius);
-    background: var(--tint);
+    background: linear-gradient(var(--tint), var(--tint)) var(--solid);
     color: var(--red-bright);
   }
   .failure p {

@@ -461,7 +461,7 @@
   .add:hover:not(:disabled) {
     background: var(--red);
     border-color: var(--red);
-    color: var(--text);
+    color: var(--on-red);
   }
   .queued {
     color: var(--online);

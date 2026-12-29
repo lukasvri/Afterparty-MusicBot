@@ -85,11 +85,14 @@
   p.empty {
     padding: 0;
   }
-  /* A phone on its side has no room under the buttons. */
+  /* A phone on its side has no room under the buttons, so it stands beside them, on the title. */
   @media (max-width: 960px) and (max-height: 500px) {
     p {
-      top: auto;
-      bottom: calc(100% + 6px);
+      top: 50%;
+      right: calc(100% + 6px);
+      max-width: min(270px, 34vw);
+      padding: 4px 10px;
+      transform: translateY(-50%);
     }
   }
 </style>

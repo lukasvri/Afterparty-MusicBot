@@ -79,10 +79,17 @@
   let exitShown = $state(false);
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
   let finePointer = $state(false);
+  /** Theater mode has a focused button that nobody can see. */
+  let unseen = false;
   function showExit() {
     exitShown = true;
     clearTimeout(exitTimer);
-    exitTimer = setTimeout(() => (exitShown = false), 6000);
+    // While the video stands still YouTube keeps its buttons as well.
+    const leave = () => {
+      if (finePointer && enabled && !running()) exitTimer = setTimeout(leave, 1000);
+      else exitShown = false;
+    };
+    exitTimer = setTimeout(leave, 6000);
   }
   $effect(() => {
     // Without the browser's own full screen there may be no Escape key, so it stays.
@@ -90,6 +97,8 @@
     showExit();
     return () => clearTimeout(exitTimer);
   });
+  /** Playing, or waiting for more of the video. */
+  const running = () => [1, 3].includes(player?.getPlayerState() ?? -1);
   let bufferingAt: number | null = null;
   function saveAudio() {
     browserStorage.set('afterparty-audio', JSON.stringify(audio));
@@ -180,15 +189,14 @@
     };
     const keyboard = (event: KeyboardEvent) => {
       if (!stage?.getClientRects().length) return;
-      if (fullscreen && !fullscreenFallback) {
-        const hidden = !exitShown;
-        showExit();
-        // The press that brings the button back must not press it unseen, held down or let go.
-        if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
-          waking = event.key;
-          event.preventDefault();
-          return;
-        }
+      const own = fullscreen && !fullscreenFallback;
+      const hidden = own ? !exitShown : unseen && document.activeElement?.matches('.on-video');
+      if (own) showExit();
+      // The press that brings a button back must not press it unseen, held down or let go.
+      if (/^(Enter| )$/.test(event.key) && (hidden || (event.repeat && waking === event.key))) {
+        waking = event.key;
+        event.preventDefault();
+        return;
       }
       const target = event.target;
       if (
@@ -1225,14 +1233,19 @@
   >
     {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
     {#if finePointer && enabled && !fullscreenFallback && (theater || fullscreen)}<VideoIdle
-        playing={() => player?.getPlayerState() === 1}
-        onWake={() => {
-          if (fullscreen) showExit();
+        playing={running}
+        onChange={(idle) => {
+          // A button that the keyboard is on stays.
+          unseen = idle && !document.activeElement?.matches(':focus-visible');
+          if (!fullscreen) return;
+          if (idle) exitShown = false;
+          else showExit();
         }}
         onPress={() => {
           // As if the video itself was pressed: with the focus there, it counts as the listener's.
           player?.getIframe?.().focus();
-          player?.pauseVideo();
+          if (running()) player?.pauseVideo();
+          else player?.playVideo();
         }}
       />{/if}
     {#if fullscreen}<button

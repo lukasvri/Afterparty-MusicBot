@@ -1131,7 +1131,7 @@
     cursor: pointer;
   }
   button:hover {
-    background: var(--surface-raised);
+    background: var(--surface-hover);
   }
   button:disabled {
     opacity: 0.42;
@@ -1519,7 +1519,7 @@
     height: 38px;
     border-radius: 50%;
     background: var(--text);
-    color: var(--muted);
+    color: var(--on-red);
     font-size: var(--panel-title);
     flex-shrink: 0;
   }
@@ -1989,7 +1989,7 @@
     }
   }
   progress::-webkit-progress-bar {
-    background: var(--surface);
+    background: var(--surface-hover);
     border-radius: 3px;
   }
   progress::-webkit-progress-value {

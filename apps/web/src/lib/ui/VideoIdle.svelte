@@ -7,32 +7,53 @@
    */
   let {
     playing,
-    onWake,
+    onChange,
     onPress,
   }: {
     /** While the video stands still YouTube keeps its buttons, and so do we. */
     playing: () => boolean;
-    onWake?: () => void;
+    /** Whether the buttons have left. */
+    onChange?: (idle: boolean) => void;
     /** A press on the layer, which was meant for the video under it. */
     onPress: () => void;
   } = $props();
   const STILL_MS = 3000;
+  const LOOK_MS = 500;
   let idle = $state(false);
+  /** The layer stays for the whole press, or its end would reach the video as well. */
+  let pressed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let since = 0;
   let patience = STILL_MS;
   function rest() {
-    if (!playing()) return void (timer = setTimeout(rest, STILL_MS));
-    since = performance.now();
-    idle = true;
+    if (playing()) {
+      since = performance.now();
+      set(true);
+    }
+    timer = setTimeout(look, LOOK_MS);
+  }
+  /** Somebody else may pause the room or start it again. */
+  function look() {
+    if (idle && !playing()) wake();
+    else timer = setTimeout(idle ? look : rest, LOOK_MS);
+  }
+  function set(value: boolean) {
+    if (idle === value) return;
+    idle = value;
+    onChange?.(value);
   }
   function wake() {
+    if (pressed) return;
     // Somebody who is still moving the mouse is choosing something in the video's own menu.
     patience = idle && performance.now() - since < 300 ? Math.min(patience * 2, 24_000) : STILL_MS;
-    if (idle) onWake?.();
-    idle = false;
+    set(false);
     clearTimeout(timer);
     timer = setTimeout(rest, patience);
+  }
+  function release() {
+    if (!pressed) return;
+    pressed = false;
+    wake();
   }
   $effect(() => {
     document.documentElement.toggleAttribute('data-video-idle', idle);
@@ -46,15 +67,30 @@
   });
 </script>
 
-<svelte:window onpointermove={wake} onkeydown={wake} />
+<svelte:window
+  onpointermove={(event) => {
+    // Let go outside the window.
+    if (pressed && !event.buttons) release();
+    else wake();
+  }}
+  onkeydown={wake}
+  onpointerup={release}
+  onpointercancel={release}
+/>
 
 {#if idle}
   <div
     class="layer"
     role="presentation"
     onpointerdown={(event) => {
-      if (event.button === 0) onPress();
-      wake();
+      // A finger only brings the buttons back, as it does on the video itself.
+      if (event.pointerType !== 'mouse' || event.button !== 0) return wake();
+      pressed = true;
+      onPress();
+    }}
+    onmousedown={(event) => {
+      // The focus stays on the video. Otherwise its answer would not count as the listener's.
+      event.preventDefault();
     }}
   ></div>
 {/if}

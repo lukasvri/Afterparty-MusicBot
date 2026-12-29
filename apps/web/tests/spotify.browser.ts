@@ -123,6 +123,7 @@ async function withSpotify(page: Page) {
 for (const [width, height] of [
   [1440, 900],
   [390, 844],
+  [844, 390],
 ] as const)
   test(`a Spotify account gives songs, takes an evening and likes a song at ${width}px`, async (t) => {
     let spotify!: Awaited<ReturnType<typeof withSpotify>>;
@@ -186,6 +187,18 @@ for (const [width, height] of [
     await page
       .getByText('Added to Liked Songs: Opening the night, Synthetic Signals', { exact: true })
       .waitFor();
+    const said = await page.getByText('Added to Liked Songs: Opening').evaluate((node) => {
+      const own = node.getBoundingClientRect(),
+        video = document.querySelector('.audio-stage')!.getBoundingClientRect();
+      const x = own.x + own.width / 2;
+      node.style.pointerEvents = 'auto';
+      const seen = [own.top + 6, own.bottom - 6].every((y) =>
+        node.contains(document.elementFromPoint(x, y)),
+      );
+      node.style.pointerEvents = '';
+      return { seen, underVideo: own.top >= video.bottom - 1 };
+    });
+    assert.deepEqual(said, { seen: true, underVideo: true });
     if (process.env.SHOTS)
       await page.screenshot({ path: `${process.env.SHOTS}/spotify-like-${width}.png` });
     await page

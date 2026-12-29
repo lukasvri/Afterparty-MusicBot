@@ -145,9 +145,11 @@
       padding-inline: 2px;
     }
   }
+  /* The narrowest phones keep one row by using some of the space at the sides. */
   @media (max-width: 350px) {
-    .nav-link {
-      font-size: 12px;
+    .site-navigation {
+      width: calc(100% + 20px);
+      margin-inline: -10px;
     }
   }
   @media (min-width: 2400px) {

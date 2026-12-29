@@ -391,7 +391,7 @@
     cursor: pointer;
   }
   button:hover:not(:disabled) {
-    background: var(--surface-raised);
+    background: var(--surface-hover);
     border-color: var(--line-strong);
   }
   button:focus-visible,
@@ -413,7 +413,8 @@
   }
   .apply {
     background: var(--red);
-    border-color: var(--tint-line);
+    border-color: transparent;
+    color: var(--on-red);
     font-weight: 650;
   }
   .cue-points {
