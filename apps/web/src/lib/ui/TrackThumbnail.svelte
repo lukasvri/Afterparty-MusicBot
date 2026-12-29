@@ -51,7 +51,7 @@
     place-items: center;
     overflow: hidden;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: var(--radius-small);
     background: var(--surface-raised);
     color: var(--muted);
   }

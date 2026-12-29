@@ -201,7 +201,7 @@
     padding: 6px;
     gap: 2px;
     border-radius: var(--panel-radius) var(--panel-radius) 0 0;
-    background: var(--panel-bar, #111113);
+    background: var(--panel-bar, var(--solid));
     border-bottom: 1px solid var(--line);
   }
   .workspace-nav button {
@@ -218,14 +218,14 @@
     color: var(--muted);
     font-size: 12px;
     font-weight: 650;
-    border-radius: 12px;
+    border-radius: var(--control-radius);
   }
   .workspace-nav button:hover {
-    background: var(--panel-hover, #1b1b20);
+    background: var(--surface-raised);
     color: var(--text);
   }
   .workspace-nav button.chosen {
-    background: var(--panel-chosen, #222227);
+    background: var(--surface-hover);
     color: var(--text);
   }
   .workspace-nav button.chosen > :global(svg) {
@@ -237,10 +237,10 @@
     left: calc(50% + 9px);
     min-width: 18px;
     padding: 1px 5px;
-    border-radius: 9px;
-    background: #3a3e49;
+    border-radius: var(--control-radius);
+    background: var(--solid-raised);
     color: var(--text);
-    font-size: 11px;
+    font-size: 12px;
     line-height: 1.5;
     font-variant-numeric: tabular-nums;
   }
@@ -304,7 +304,7 @@
     width: 100%;
     padding: 14px 16px;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--control-radius);
     background: var(--surface);
     color: var(--text);
     font-size: 14px;
@@ -312,8 +312,8 @@
     text-align: left;
   }
   .shortcut:hover {
-    border-color: #6b4651;
-    background: #281b22;
+    border-color: var(--tint-line);
+    background: var(--tint);
   }
   .shortcut > :global(svg:first-child) {
     color: var(--red);

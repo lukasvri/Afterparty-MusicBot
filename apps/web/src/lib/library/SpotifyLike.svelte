@@ -75,8 +75,8 @@
     max-width: min(320px, 80vw);
     margin: 0;
     padding: 10px 14px;
-    border-radius: 12px;
-    background: #1c1d22;
+    border-radius: var(--control-radius);
+    background: var(--solid);
     color: var(--text);
     font-size: 13px;
     line-height: 1.45;

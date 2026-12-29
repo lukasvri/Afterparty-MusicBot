@@ -152,7 +152,6 @@
 <section class="dj-desk" aria-labelledby="dj-title">
   <header>
     <div>
-      <p class="eyebrow">SHAPE THE NEXT TRANSITION</p>
       <h2 id="dj-title">DJ desk</h2>
     </div>
     <span class={['live-status', { connected: online }]}>
@@ -293,11 +292,11 @@
 
 <style>
   .dj-desk {
-    border: 1px solid #333740;
-    border-radius: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
     padding: clamp(18px, 2.2vw, 32px);
-    background: #14171c;
-    color: #f2f2f4;
+    background: var(--surface);
+    color: var(--text);
   }
   header {
     display: flex;
@@ -321,22 +320,16 @@
     font-size: 16px;
     margin-bottom: 18px;
   }
-  .eyebrow {
-    color: #ff6575;
-    font-size: 10px;
-    letter-spacing: 0.12em;
-    font-weight: 700;
-  }
   .live-status {
-    font-size: 11px;
-    color: #b8bdc8;
-    border: 1px solid #414650;
+    font-size: 12px;
+    color: var(--muted);
+    border: 1px solid var(--line);
     border-radius: 30px;
     padding: 7px 11px;
   }
   .live-status.connected {
-    color: #add4c0;
-    border-color: #3e6253;
+    color: var(--online);
+    border-color: #6fd6a466;
   }
   .dj-grid {
     display: grid;
@@ -361,12 +354,12 @@
   input[type='range'] {
     width: 100%;
     min-height: 36px;
-    accent-color: #ff4058;
+    accent-color: var(--red-slider);
   }
   p {
     font-size: 12px;
     line-height: 1.65;
-    color: #a9afbd;
+    color: var(--muted);
   }
   .radio {
     justify-content: flex-start;
@@ -387,10 +380,10 @@
     margin-top: 14px;
   }
   button {
-    border: 1px solid #3a404b;
-    border-radius: 8px;
-    background: #20252d;
-    color: #f2f2f4;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-small);
+    background: var(--surface-raised);
+    color: var(--text);
     font: inherit;
     font-size: 12px;
     padding: 10px 13px;
@@ -398,12 +391,12 @@
     cursor: pointer;
   }
   button:hover:not(:disabled) {
-    background: #2b323d;
-    border-color: #6b7689;
+    background: var(--surface-raised);
+    border-color: var(--line-strong);
   }
   button:focus-visible,
   input:focus-visible {
-    outline: 2px solid #ff6575;
+    outline: 2px solid var(--red);
     outline-offset: 3px;
   }
   button:disabled {
@@ -411,16 +404,16 @@
     cursor: default;
   }
   button[aria-pressed='true'] {
-    background: #41212a;
-    border-color: #bd4c61;
+    background: var(--tint);
+    border-color: var(--tint-line);
   }
   button span {
     margin-left: 12px;
-    color: #ff8c9b;
+    color: var(--red-bright);
   }
   .apply {
-    background: #d82b44;
-    border-color: #d82b44;
+    background: var(--red);
+    border-color: var(--tint-line);
     font-weight: 650;
   }
   .cue-points {
@@ -432,7 +425,7 @@
   }
   .cue-points small {
     display: block;
-    color: #a9afbd;
+    color: var(--muted);
     margin-top: 4px;
     font-variant-numeric: tabular-nums;
   }
@@ -441,23 +434,23 @@
   }
   .error,
   .conflict {
-    color: #ff9aaa;
+    color: var(--red-bright);
     margin-top: 12px;
   }
   .scope-note {
-    border-top: 1px solid #30353e;
+    border-top: 1px solid var(--line);
     margin-top: 24px;
     padding-top: 14px;
   }
   .availability {
-    color: #d6bd91;
+    color: var(--muted);
   }
   @media (max-width: 720px) {
     .dj-grid {
       grid-template-columns: 1fr;
     }
     .performance-tools {
-      border-top: 1px solid #30353e;
+      border-top: 1px solid var(--line);
       padding-top: 22px;
     }
     .actions button {

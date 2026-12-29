@@ -133,8 +133,8 @@
     max-width: 100%;
     margin: 12px 0 0;
     padding: 14px;
-    border-radius: 10px;
-    background: #0c0d11;
+    border-radius: var(--control-radius);
+    background: var(--surface);
     color: var(--muted);
     font-size: 12px;
     white-space: pre-wrap;

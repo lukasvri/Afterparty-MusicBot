@@ -8,7 +8,8 @@
     onRooms,
     onSets,
   }: {
-    active: 'music' | 'rooms' | 'sets' | 'concerts' | 'admin' | 'games';
+    /** Left out on a page that is not in the menu. */
+    active?: 'music' | 'rooms' | 'sets' | 'concerts' | 'admin' | 'games';
     roomCode?: string;
     guildId?: string;
     onMusic?: (event: MouseEvent) => void;
@@ -146,7 +147,7 @@
   }
   @media (max-width: 350px) {
     .nav-link {
-      font-size: 11px;
+      font-size: 12px;
     }
   }
   @media (min-width: 2400px) {

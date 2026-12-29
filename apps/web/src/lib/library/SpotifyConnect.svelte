@@ -134,12 +134,12 @@
     line-height: 1.6;
   }
   .error {
-    color: #ff9cab;
+    color: var(--red-bright);
   }
   button {
     min-height: 44px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
     padding: 8px 14px;
     background: var(--surface-raised);
     color: inherit;
@@ -198,9 +198,9 @@
     min-height: 44px;
     padding: 8px 14px;
     color: inherit;
-    background: #101216;
-    border: 1px solid #424753;
-    border-radius: 10px;
+    background: var(--field);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     font-size: 16px;
   }
   ul {
@@ -213,7 +213,7 @@
     max-height: 380px;
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: #525662 transparent;
+    scrollbar-color: #ffffff2e transparent;
   }
   li button {
     display: flex;

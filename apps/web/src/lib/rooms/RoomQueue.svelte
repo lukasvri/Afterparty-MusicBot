@@ -236,7 +236,7 @@
   .track-options summary {
     cursor: pointer;
     list-style: none;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
   }
   .track-options summary::-webkit-details-marker {
     display: none;
@@ -255,7 +255,7 @@
     padding: 10px;
     background: var(--surface-raised);
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--control-radius);
     margin-bottom: 12px;
   }
   .track-menu button {
@@ -265,7 +265,7 @@
     background: var(--surface-hover);
     border: 1px solid var(--line);
     color: var(--text);
-    border-radius: 8px;
+    border-radius: var(--radius-small);
     font-size: 13px;
     white-space: nowrap;
   }
@@ -273,7 +273,7 @@
     border-color: var(--muted);
   }
   .track-menu .remove {
-    color: #ffb4bd;
+    color: var(--text-soft);
   }
   .empty-queue {
     min-height: 160px;
@@ -301,9 +301,9 @@
   .requests {
     margin-bottom: 16px;
     padding: 14px 14px 4px;
-    border: 1px solid #6b3a45;
-    border-radius: 14px;
-    background: #1d1419;
+    border: 1px solid var(--tint-line);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
   .requests h3 {
     font-size: 14px;

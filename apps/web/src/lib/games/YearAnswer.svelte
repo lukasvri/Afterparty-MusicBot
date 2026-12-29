@@ -96,12 +96,12 @@
     width: 52px;
     height: 52px;
     flex-shrink: 0;
-    border: 1px solid #44404a;
-    border-radius: 8px;
-    background: #1d1d22;
-    color: #fff;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-small);
+    background: var(--surface-raised);
+    color: var(--text);
     font: inherit;
-    font-size: 24px;
+    font-size: var(--panel-title);
     cursor: pointer;
   }
   input {
@@ -109,14 +109,14 @@
     min-width: 0;
     min-height: 44px;
     margin: 0;
-    accent-color: #ff263e;
+    accent-color: var(--red-slider);
   }
   .ends {
     display: flex;
     justify-content: space-between;
     padding: 0 64px;
     color: var(--muted);
-    font-size: clamp(12px, 0.48vw, 18px);
+    font-size: var(--small-size);
   }
   .lock {
     display: flex;
@@ -127,9 +127,9 @@
     min-height: 56px;
     margin-top: 20px;
     border: 0;
-    border-radius: 8px;
-    background: #ff263e;
-    color: #100b0d;
+    border-radius: var(--radius-small);
+    background: var(--red);
+    color: var(--on-red);
     font: inherit;
     font-weight: 700;
     cursor: pointer;
@@ -150,11 +150,11 @@
     outline: none;
   }
   .locked strong {
-    color: #ff6274;
+    color: var(--red-bright);
   }
   .locked p {
     margin: 12px 0 0;
-    color: #bbb0bc;
+    color: var(--muted);
     line-height: 1.6;
   }
 </style>

@@ -27,10 +27,6 @@
 </header>
 
 <style>
-  .site-header {
-    background: var(--app-background);
-    border-bottom: 1px solid var(--line);
-  }
   .site-header[hidden] {
     display: none;
   }
@@ -53,7 +49,7 @@
     align-items: center;
     gap: 10px;
     color: var(--text);
-    font-size: 24px;
+    font-size: var(--panel-title);
     font-weight: 750;
     letter-spacing: -1px;
     white-space: nowrap;
@@ -68,7 +64,7 @@
       gap: 8px;
     }
     .site-brand {
-      font-size: 22px;
+      font-size: var(--panel-title);
     }
   }
 </style>

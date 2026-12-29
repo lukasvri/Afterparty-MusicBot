@@ -323,7 +323,7 @@
     min-width: 0;
   }
   h2 {
-    font-size: clamp(23px, 1.5vw, 28px);
+    font-size: var(--panel-title);
     letter-spacing: -0.045em;
     line-height: 1.2;
     margin-bottom: 14px;
@@ -341,7 +341,7 @@
   }
   label {
     font-size: 13px;
-    color: #dedee6;
+    color: var(--text-soft);
     font-weight: 550;
     display: block;
     margin-bottom: 10px;
@@ -360,16 +360,16 @@
   input {
     padding: 12px 14px;
     color: inherit;
-    background: #101216;
-    border: 1px solid #424753;
-    border-radius: 10px;
+    background: var(--field);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     min-height: 48px;
     font-size: 16px;
   }
   button {
     min-height: 46px;
-    border: 1px solid #3b404c;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     padding: 11px 15px;
     background: var(--surface-raised);
     color: inherit;
@@ -379,16 +379,16 @@
   }
   button:hover:not(:disabled) {
     background: var(--surface-hover);
-    border-color: #656571;
+    border-color: var(--line-strong);
   }
   .primary {
     background: var(--red);
-    color: #100b0e;
+    color: var(--on-red);
     border-color: var(--red);
     font-weight: 700;
   }
   .primary:hover:not(:disabled) {
-    background: #ff6578;
+    background: var(--red-bright);
   }
   .note,
   .row span,
@@ -401,7 +401,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    color: #eed0d5;
+    color: var(--text-soft);
     text-decoration: underline;
     text-underline-offset: 4px;
     padding: 10px 0;
@@ -412,10 +412,10 @@
     justify-content: space-between;
   }
   .error {
-    color: #ff9cab;
-    border: 1px solid #713a4a;
-    border-radius: 10px;
-    background: #2a171f;
+    color: var(--red-bright);
+    border: 1px solid var(--tint-line);
+    border-radius: var(--control-radius);
+    background: var(--tint);
     padding: 12px 16px;
   }
   ol {
@@ -424,7 +424,7 @@
     max-height: min(65vh, 600px);
     overflow-y: auto;
     scrollbar-width: thin;
-    scrollbar-color: #555a68 transparent;
+    scrollbar-color: #ffffff2e transparent;
     scrollbar-gutter: stable;
   }
   li {
@@ -432,7 +432,7 @@
     border-bottom: 1px solid var(--line);
   }
   li::marker {
-    color: #7e8493;
+    color: var(--muted);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }

@@ -410,7 +410,7 @@
   }
   .now-playing :global(.audio-stage:not(.fullscreen)) {
     border: 0;
-    border-radius: 14px;
+    border-radius: var(--radius);
   }
   .now-playing :global(.audio-message) {
     margin: 16px 0 0;
@@ -420,7 +420,7 @@
     max-height: calc(100dvh - 48px);
     overflow: auto;
     scrollbar-width: thin;
-    scrollbar-color: #525662 transparent;
+    scrollbar-color: #ffffff2e transparent;
     position: sticky;
     top: 24px;
   }
@@ -438,7 +438,7 @@
     overflow: clip;
     border: 1px solid var(--line);
     border-radius: var(--panel-radius);
-    background: #111113;
+    background: var(--solid);
     box-shadow: 0 18px 60px #000b;
   }
   .docked > :not(.listening-grid),
@@ -643,7 +643,7 @@
       gap: 6px 8px;
       padding: 10px 16px;
       border-bottom: 1px solid var(--line);
-      background: #111113;
+      background: var(--solid);
     }
     .regular .track-meta :is(h2, p) {
       margin: 0;
@@ -737,7 +737,7 @@
       margin: 0;
       border-top: 1px solid var(--line);
       border-radius: 18px 18px 0 0;
-      background: #121214;
+      background: var(--solid);
       box-shadow: 0 -18px 60px #000b;
     }
     .regular .invite-panel :global(.invitation) {
@@ -753,7 +753,7 @@
       display: none;
     }
     .regular :global(.workspace-nav button) {
-      font-size: 11px;
+      font-size: 12px;
     }
   }
   @media (max-width: 900px), (max-width: 960px) and (max-height: 500px) {

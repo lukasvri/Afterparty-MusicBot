@@ -16,7 +16,7 @@
   });
 </script>
 
-<PublicPage title="Patch notes" eyebrow="AFTERPARTY / CHANGELOG">
+<PublicPage title="Patch notes">
   <p>
     New features, fixes and the little things that make your next evening better.
     <a href="https://github.com/lukasvri/Afterparty-MusicBot/releases">Release archive ↗</a>
@@ -84,7 +84,7 @@
     gap: 8px;
   }
   .stamp > span {
-    color: #ff6072;
+    color: var(--red-bright);
     font-weight: 700;
     font-size: 14px;
   }
@@ -94,7 +94,7 @@
   }
   small {
     color: var(--muted);
-    font-size: 11px;
+    font-size: 12px;
     letter-spacing: 1px;
   }
   h2 {
@@ -108,7 +108,7 @@
     padding-left: 4px;
   }
   li::marker {
-    color: #ff263e;
+    color: var(--red-bright);
   }
   @media (max-width: 600px) {
     article {

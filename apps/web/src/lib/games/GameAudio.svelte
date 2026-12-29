@@ -172,13 +172,13 @@
 <style>
   .game-audio {
     padding: 18px;
-    border: 1px solid #32323a;
-    border-radius: 14px;
-    background: #17171c;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
   .playing {
-    border-color: #743743;
-    background: #21161b;
+    border-color: var(--tint-line);
+    background: var(--surface);
   }
   .audio-action {
     display: flex;
@@ -192,10 +192,10 @@
     gap: 10px;
     min-height: 48px;
     padding: 0 18px;
-    background: #ff263e;
+    background: var(--red);
     border: 0;
-    border-radius: 8px;
-    color: #100b0e;
+    border-radius: var(--radius-small);
+    color: var(--on-red);
     font: inherit;
     font-weight: 650;
     cursor: pointer;
@@ -213,11 +213,11 @@
     font-size: 13px;
   }
   .audio-status {
-    color: #b9b9c4;
+    color: var(--muted);
     font-size: 12px;
   }
   .playing .audio-status {
-    color: #ff9caa;
+    color: var(--red-bright);
   }
   .volume {
     display: flex;
@@ -225,14 +225,14 @@
     gap: 12px;
     margin-top: 10px;
     font-size: 12px;
-    color: #c7c7d1;
+    color: var(--muted);
   }
   input {
     width: min(100%, 220px);
     min-width: 0;
     min-height: 32px;
     margin: 0;
-    accent-color: #ff6072;
+    accent-color: var(--red-slider);
   }
   output {
     width: 36px;
@@ -241,12 +241,12 @@
     font-variant-numeric: tabular-nums;
   }
   .audio-error {
-    color: #ff9caa;
+    color: var(--red-bright);
     font-size: 13px;
   }
   .note {
-    color: #9898a5;
-    font-size: 11px;
+    color: var(--muted);
+    font-size: 12px;
     line-height: 1.5;
     margin: 10px 0 0;
   }

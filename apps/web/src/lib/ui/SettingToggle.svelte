@@ -61,7 +61,7 @@
     height: 28px;
     border: 0;
     border-radius: 99px;
-    background: #4a4e5a;
+    background: #ffffff3d;
     transition: background 140ms var(--ease);
   }
   input[type='checkbox'][type='checkbox'][type='checkbox']:checked {
@@ -74,13 +74,13 @@
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: #f4f3ef;
+    background: var(--text);
     clip-path: none;
     transform: none;
     transition: transform 140ms var(--ease);
   }
   input[type='checkbox'][type='checkbox']:checked::before {
-    background: #0c0b0d;
+    background: var(--on-red);
     transform: translateX(18px);
   }
   @media (forced-colors: active) {

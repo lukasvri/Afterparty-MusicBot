@@ -703,7 +703,6 @@
 <style>
   .admin-page {
     min-height: 100vh;
-    background: #0c0d10;
   }
   h2 {
     font-size: var(--panel-title);
@@ -740,7 +739,6 @@
   }
   .login {
     max-width: 660px;
-    border-top: 2px solid var(--red);
   }
   .login > .button {
     margin: 24px 8px 18px 0;
@@ -763,9 +761,9 @@
   select {
     min-width: 0;
     min-height: var(--control-height);
-    border: 1px solid #424753;
+    border: 1px solid var(--line-strong);
     border-radius: var(--control-radius);
-    background: #101216;
+    background: var(--field);
     color: white;
     padding: 10px 13px;
     font: inherit;
@@ -799,34 +797,35 @@
     position: sticky;
     top: 0;
     z-index: 3;
-    background: #0c0d10;
+    background: #0c0d10cc;
+    backdrop-filter: blur(16px);
   }
   .tabs button {
     min-height: 44px;
     border: 1px solid transparent;
-    border-radius: 10px;
+    border-radius: var(--control-radius);
     padding: 11px 15px;
-    background: #101216;
-    color: #b9b7c0;
+    background: var(--surface-raised);
+    color: var(--muted);
     font: inherit;
     font-size: 14px;
   }
   .tabs button.chosen {
-    color: #fff;
-    border-color: #ff6578;
-    background: #2b1b24;
+    color: var(--text);
+    border-color: var(--tint-line);
+    background: var(--tint);
   }
   .notice {
-    border: 1px solid #45434d;
-    border-radius: 10px;
-    background: #1a1a20;
-    color: #eceaf0;
+    border: 1px solid var(--line);
+    border-radius: var(--control-radius);
+    background: var(--surface);
+    color: var(--text);
     padding: 16px 20px;
     margin: 15px 0;
   }
   .notice.error {
-    border-color: #995266;
-    background: #2b1922;
+    border-color: var(--tint-line);
+    background: linear-gradient(var(--tint), var(--tint)) var(--solid);
     position: sticky;
     top: 12px;
     z-index: 5;
@@ -853,7 +852,7 @@
     aspect-ratio: 1;
     display: grid;
     place-items: center;
-    background: #101216;
+    background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--panel-radius);
     overflow: hidden;
@@ -944,19 +943,19 @@
     width: 44px;
     height: 44px;
     border: 1px solid var(--line);
-    background: #1c1b21;
+    background: var(--surface-raised);
     color: white;
   }
   .muted {
     color: var(--muted);
   }
   fieldset {
-    border: 1px solid #3a3f4a;
+    border: 1px solid var(--line);
     border-radius: var(--panel-radius);
     padding: 24px;
     margin: 28px 0;
     min-width: 0;
-    background: #101216;
+    background: var(--surface);
   }
   legend {
     padding: 0 10px;

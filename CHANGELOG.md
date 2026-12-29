@@ -4,10 +4,12 @@ Generated from `lib/releases.json` and `lib/legacy-updates.ts`. Do not edit by h
 Release entries describe source versions, not production deployment status.
 See [release policy](docs/RELEASING.md).
 
-## v3.0.0-alpha.12: More of your Spotify
+## v3.0.0-alpha.12: One look, and more of your Spotify
 
 2026-12-29
 
+- Every page now looks like the room with a video: a soft light behind it, quiet surfaces and lines, the same header, titles and footer, and red only for what to press or what is chosen.
+- In theater mode and full screen the buttons on the video leave together with YouTube's when the mouse is still, and come back when it moves.
 - Connect Spotify in the library to bring your liked songs, your top songs, what you played last or are playing now, saved albums and the playlists you follow, with their covers.
 - Save the songs of an evening as a private playlist in your Spotify. Sets and live videos are left out, and the songs that were not found are listed.
 - The plus beside the song that is playing puts it in your Liked Songs, and takes it out again.

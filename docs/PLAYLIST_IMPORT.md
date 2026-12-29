@@ -41,7 +41,7 @@ closes. No Afterparty server receives it. Once connected, the listener can:
 - paste a playlist or album link and have it read with their own access, which also
   opens private lists. If that fails, the link is loaded as before;
 - save the played and queued songs, or a saved evening, as a new private playlist.
-  Every song is searched for by name and compared with the same rules as an import.
+  Every song is searched for by name and compared more strictly than for an import: another edit, part or live version is left out.
   Sets over 15 minutes and live videos are left out, and what was not found is listed;
 - press **+** beside the song that is playing to put it in Liked Songs, or take it out
   again. The answer names the song that was matched.

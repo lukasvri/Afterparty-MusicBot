@@ -147,9 +147,9 @@
     width: 100%;
     height: calc(5.6 * var(--size));
     padding: 0 0 0 0.16em;
-    border: 2px solid #56515a;
+    border: 2px solid var(--line-strong);
     border-radius: var(--size);
-    background: #0b0b0e;
+    background: var(--field);
     color: var(--text);
     font: inherit;
     /* Every other field stays at 16 pixels on a touch screen. */
@@ -161,7 +161,7 @@
     text-transform: uppercase;
   }
   #tv-code::placeholder {
-    color: #4a4850;
+    color: #ffffff40;
   }
   #tv-code:focus {
     outline: calc(0.18 * var(--size)) solid var(--red);
@@ -178,7 +178,7 @@
   }
   .problem {
     min-height: 1.5em;
-    color: #ff9cab;
+    color: var(--red-bright);
   }
   .hint {
     max-width: 60ch;

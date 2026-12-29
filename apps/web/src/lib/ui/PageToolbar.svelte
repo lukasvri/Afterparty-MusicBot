@@ -3,7 +3,6 @@
   let {
     title,
     description,
-    eyebrow,
     note,
     actions,
     id,
@@ -11,7 +10,6 @@
   }: {
     title: string;
     description?: string;
-    eyebrow?: string;
     /** A line under the title that changes while the page is open. */
     note?: Snippet;
     actions?: Snippet;
@@ -22,7 +20,6 @@
 
 <header class={['page-toolbar', { compact, noted: note }]}>
   <div class="page-heading">
-    {#if eyebrow}<p class="page-eyebrow">{eyebrow}</p>{/if}
     <h1 {id}>{title}</h1>
     {#if description && !compact}<p class="page-description">{description}</p>{/if}
     {#if note && !compact}<p class="page-note">{@render note()}</p>{/if}
@@ -53,18 +50,11 @@
     font-weight: 750;
     overflow-wrap: anywhere;
   }
-  .page-eyebrow {
-    margin: 0 0 8px;
-    color: var(--red);
-    font-size: 11px;
-    letter-spacing: 1.5px;
-    font-weight: 700;
-  }
   .page-description {
     margin: 10px 0 0;
     max-width: 65ch;
     color: var(--muted);
-    font-size: clamp(14px, 0.65vw, 18px);
+    font-size: var(--body-size);
     line-height: 1.65;
   }
   .page-actions {
@@ -84,9 +74,6 @@
   }
   .compact {
     margin-bottom: 0;
-  }
-  .compact .page-eyebrow {
-    display: none;
   }
   @media (max-width: 900px) {
     .page-toolbar {

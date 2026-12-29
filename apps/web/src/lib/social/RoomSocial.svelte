@@ -173,10 +173,10 @@
   .remove-moment {
     min-height: 44px;
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--control-radius);
     padding: 10px 13px;
-    background: #1d1c22;
-    color: #cfccd6;
+    background: var(--solid);
+    color: var(--text-soft);
     font: inherit;
     font-size: 14px;
   }
@@ -214,7 +214,7 @@
   label {
     display: block;
     font-size: 14px;
-    color: #d9d6df;
+    color: var(--text-soft);
   }
   .moment-form > div {
     display: flex;
@@ -224,10 +224,10 @@
   input {
     min-width: 0;
     min-height: 44px;
-    border: 1px solid #424753;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     padding: 10px 13px;
-    background: #101216;
+    background: var(--field);
     color: white;
     font-size: 14px;
   }
@@ -267,9 +267,9 @@
   .empty-moments {
     color: var(--muted);
     padding: 22px;
-    border: 1px dashed #3a3f4a;
-    border-radius: 12px;
-    background: #101216;
+    border: 1px dashed var(--line);
+    border-radius: var(--control-radius);
+    background: var(--surface);
   }
   .moment-form > div {
     flex-wrap: wrap;

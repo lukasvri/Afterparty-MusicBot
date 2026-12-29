@@ -17,27 +17,35 @@ The website and Discord music bot share the display name **Afterparty**. The vis
 
 The application wordmark uses Inter 900. The monogram uses vector glyph outlines, so it does not need a remote font request. Keep the SIL Open Font License in [`public/fonts/Inter.LICENSE`](../public/fonts/Inter.LICENSE).
 
-Native routes and `apps/web/src/lib/ui/PublicPage.svelte` use the canonical vector mark for website branding. Keep the dot round and red, retain generous spacing around the mark, and use accessible labels for standalone icons. The application accent is `#ff263e`; the documentation banner uses the same black, white and red direction.
+`apps/web/src/lib/ui/AppHeader.svelte` shows the canonical vector mark on every page. Keep the dot round and red, retain generous spacing around the mark, and use accessible labels for standalone icons. The application accent is `#ff263e`; the documentation banner uses the same black, white and red direction.
 
 The AI-generated banner is documentation artwork. It is separate from the canonical vector UI mark. Screenshots show an isolated local preview; see [asset notes](assets/README.md) for provenance.
 
 ## Shared interface language
 
-Use the shared variables in `apps/web/src/lib/ui/AppTheme.svelte` for neutral dark surfaces, light
-text, the red accent, control/panel radii and the visible keyboard focus ring.
-Body and display typography use the existing self-hosted Inter font. Service
-pages and administration use the same navigation proportions and action
-hierarchy as music and rooms; keep mobile links and primary actions usable
-without wrapping the navigation or shrinking touch targets.
+The room with a playing video sets the look, and every other page follows it. The variables live in
+`:root` in `apps/web/src/lib/ui/AppTheme.svelte`. A component uses them and never its own colour or
+corner; `apps/web/tests/design-language.test.ts` checks this.
 
-Shared application chrome and fluid TV tokens live in that root-rendered theme. Discovery and library styles stay scoped to their own surfaces. Use the
-shared neutral surface, border and muted-text tokens for everyday fields,
-secondary buttons and selected tabs. Selected controls keep a restrained red
-indicator. Reserve the red accent for active controls, primary actions,
-meaningful playback/status indicators and destructive intent. Keep short labels
-readable, preserve full accessible names when display text is truncated, and use
-at least 44-pixel targets for the main touch controls. See the
-[alpha.14 interface review](UI_REVIEW.md) for the reviewed surfaces and evidence.
+| Part | Variables | Rule |
+| --- | --- | --- |
+| Light | `--page-light` | Behind every page is a soft light: the colours of the video, or a dim red without one. The header has no bar or line of its own. |
+| Surfaces | `--surface`, `--surface-raised`, `--surface-hover`, `--field` | Shades that let the light through: a panel, a button, what is chosen or under the mouse, and a place to type. |
+| Over something else | `--solid`, `--solid-raised` | Only for what lies over other content, such as a docked player or a message. |
+| Lines | `--line`, `--line-strong` | Thin and quiet around panels, a little stronger around fields and under the mouse. |
+| Text | `--text`, `--text-soft`, `--muted` | Titles, reading text, and what is less important. |
+| Red | `--red`, `--red-bright`, `--on-red`, `--tint`, `--tint-line` | What to press, what is chosen, and what went wrong. Never a decoration around a panel. |
+| Corners | `--radius-small`, `--control-radius`, `--radius`, `--panel-radius` | 8, 12, 16 and 20 pixels: a sign, a control, a card, a panel. |
+| Sizes | `--small-size`, `--control-font`, `--body-size`, `--panel-title`, `--page-title` | They grow with the screen. No text is smaller than 12 pixels. |
+
+Every page has the same header, the title in the same place through `PageToolbar.svelte`, and the
+same footer. A page has one red button at most beside its title; the other actions there have no
+frame until the mouse is on them. Pages to read go through `PublicPage.svelte`, which uses the same
+parts. Keep short labels readable, preserve full accessible names when display text is truncated,
+and use at least 44-pixel targets for the main touch controls.
+
+Shared application chrome and fluid TV tokens live in that root-rendered theme. Discovery and
+library styles stay scoped to their own surfaces.
 
 The decorative stage remains code-native SVG, separate from the logo. Its two
 decks share one component and projected control plane around a centered

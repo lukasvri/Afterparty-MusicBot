@@ -64,8 +64,8 @@
   }
   button {
     min-height: 46px;
-    border: 1px solid #3b404c;
-    border-radius: 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--control-radius);
     padding: 11px 15px;
     background: var(--surface-raised);
     color: inherit;
@@ -87,7 +87,7 @@
     text-decoration: underline;
   }
   .error {
-    color: #ff9cab;
+    color: var(--red-bright);
   }
   details {
     margin-top: 6px;

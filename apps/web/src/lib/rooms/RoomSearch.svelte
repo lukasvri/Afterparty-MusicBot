@@ -11,7 +11,6 @@
 <section class="discovery" aria-labelledby="discover-title">
   <div class="section-heading">
     <div>
-      <p class="eyebrow red">PASS THE AUX</p>
       <h2 id="discover-title">What’s the next track?</h2>
     </div>
   </div>

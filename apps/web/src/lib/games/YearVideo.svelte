@@ -162,7 +162,7 @@
   }
   p {
     margin: 12px 0 0;
-    color: #d8b6c4;
+    color: var(--muted);
     font-size: var(--control-font);
     line-height: 1.6;
   }
@@ -171,7 +171,7 @@
     color: var(--muted);
   }
   .elsewhere strong {
-    color: #fff;
+    color: var(--text);
   }
   .where {
     min-height: 44px;
@@ -179,7 +179,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: #bfb1cb;
+    color: var(--muted);
     font: inherit;
     font-size: clamp(13px, 0.5vw, 20px);
     text-decoration: underline;
@@ -187,7 +187,7 @@
     cursor: pointer;
   }
   .where:hover {
-    color: #fff;
+    color: var(--text);
   }
   .where:focus-visible {
     outline: 2px solid #fff;
