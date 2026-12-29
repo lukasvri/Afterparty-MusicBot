@@ -271,6 +271,7 @@
           bind:this={player}
           {room}
           autoStart={!remote}
+          {theater}
           {remote}
           onStart={onWatch}
           onPlaybackError={(failed) => client?.setUnplayable(failed)}

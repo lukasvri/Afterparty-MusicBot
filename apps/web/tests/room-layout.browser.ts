@@ -1068,3 +1068,49 @@ for (const [width, height, touch] of [
     );
     assert.deepEqual(errors, []);
   });
+
+test('the buttons on the video leave with a still mouse and come back when it moves', async (t) => {
+  const { page, errors, writes } = await openRoom(t, { width: 1440, height: 900, host: true });
+  await videoReady(page);
+  await page.getByRole('button', { name: 'Theater mode', exact: true }).click();
+  const exit = page.getByRole('button', { name: 'Exit theater mode', exact: true }),
+    reactions = page.getByRole('button', { name: 'Reactions', exact: true });
+  const opacity = () =>
+    Promise.all(
+      [exit, reactions].map((one) => one.evaluate((node) => getComputedStyle(node).opacity)),
+    );
+  const becomes = async (value: string) => {
+    for (let tries = 0; tries < 60; tries++) {
+      if ((await opacity()).every((one) => one === value)) return;
+      await page.waitForTimeout(100);
+    }
+    assert.deepEqual(await opacity(), [value, value]);
+  };
+  const over = () =>
+    page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName);
+  await page.mouse.move(700, 450);
+  await becomes('1');
+  assert.equal(await over(), 'IFRAME', 'the video itself gets the mouse while it is in use');
+  await becomes('0');
+  await page.mouse.move(712, 460);
+  await becomes('1');
+  assert.equal(await over(), 'IFRAME');
+
+  // An open row of reactions stays, and so does what the keyboard is on.
+  await reactions.click();
+  await page.mouse.move(700, 450);
+  await page.waitForTimeout(3600);
+  assert.equal((await opacity())[1], '1');
+  await reactions.click();
+  await page.mouse.move(700, 450);
+  await becomes('0');
+  // A press without moving first is still a press on the video.
+  await page.mouse.down();
+  await page.mouse.up();
+  for (let tries = 0; tries < 40 && !writes.length; tries++) await page.waitForTimeout(50);
+  assert.equal(writes[0]?.action, 'pause');
+  await becomes('1');
+  await page.waitForTimeout(3600);
+  assert.deepEqual(await opacity(), ['1', '1'], 'nothing leaves while the video stands still');
+  assert.deepEqual(errors, []);
+});

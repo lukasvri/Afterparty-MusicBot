@@ -360,8 +360,8 @@
         );
       }
     }
-    /* Our buttons on the video look like YouTube's own. Those leave after a while. Ours stay, but
-       do not draw the eye. */
+    /* Our buttons on the video look like YouTube's own, and leave and come back with them, see
+       VideoIdle. On a touch screen they stand beside the video, and only grow fainter. */
     body .theater-mode .on-video.on-video.on-video {
       display: grid;
       place-content: center;
@@ -374,7 +374,19 @@
       background: transparent;
       color: white;
       filter: drop-shadow(0 0 3px #000c);
-      animation: rest 0.6s 4s both;
+      transition: opacity 0.2s;
+    }
+    /* The wait is for a mouse that never stopped. */
+    [data-video-idle]
+      .theater-mode
+      .on-video.on-video.on-video:not(:hover):not(:focus-visible):not([aria-expanded='true']) {
+      opacity: 0;
+      transition-delay: 0.2s;
+    }
+    @media (hover: none), (pointer: coarse) {
+      body .theater-mode .on-video.on-video.on-video {
+        animation: rest 0.6s 4s both;
+      }
     }
     body
       .theater-mode

@@ -33,6 +33,7 @@
   } from '../../../../../lib/player-lead.ts';
   import type { Room } from '../../../../../lib/types.ts';
   import Icon from '../ui/Icon.svelte';
+  import VideoIdle from '#lib/ui/VideoIdle.svelte';
   import Ambience from '../ui/Ambience.svelte';
   import { coverSource } from '#lib/ui/TrackThumbnail.svelte';
   import { browserStorage } from '../../../../../lib/browser-storage.ts';
@@ -77,6 +78,7 @@
   /** The way out stands next to YouTube's volume and leaves after a while. */
   let exitShown = $state(false);
   let exitTimer: ReturnType<typeof setTimeout> | undefined;
+  let finePointer = $state(false);
   function showExit() {
     exitShown = true;
     clearTimeout(exitTimer);
@@ -165,6 +167,7 @@
       browserStorage.subscribe(SYNC_OFFSET_KEY, readSync),
       browserStorage.subscribe(SYNC_MODE_KEY, readSync),
     ];
+    finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
     const changed = () => {
       const active = fullscreenElement(document);
       fullscreen =
@@ -235,6 +238,7 @@
     playing,
     clock = () => ({ position, playing, startsIn: 0 }),
     autoStart = false,
+    theater = false,
     remote = false,
     onStart,
     canControl = false,
@@ -250,6 +254,8 @@
     /** The shared clock at this very moment. The two values above are from the last update. */
     clock?: () => { position: number; playing: boolean; startsIn: number };
     autoStart?: boolean;
+    /** The video fills the window, with our buttons on it. */
+    theater?: boolean;
     /** The video plays on another screen, and this device only controls the room. */
     remote?: boolean;
     /** Just before this device starts a player of its own. */
@@ -1218,6 +1224,17 @@
     bind:this={stage}
   >
     {#key playerEpoch}<div class="player-mount"><div bind:this={container}></div></div>{/key}
+    {#if finePointer && enabled && !fullscreenFallback && (theater || fullscreen)}<VideoIdle
+        playing={() => player?.getPlayerState() === 1}
+        onWake={() => {
+          if (fullscreen) showExit();
+        }}
+        onPress={() => {
+          // As if the video itself was pressed: with the focus there, it counts as the listener's.
+          player?.getIframe?.().focus();
+          player?.pauseVideo();
+        }}
+      />{/if}
     {#if fullscreen}<button
         class="button secondary exit-fullscreen"
         bind:this={exitButton}

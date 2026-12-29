@@ -342,6 +342,7 @@
               {#key view.guildId}<RoomAudio
                   bind:this={player}
                   room={view.audioRoom}
+                  {theater}
                   position={target.position}
                   playing={target.playing}
                   clock={() => client?.playback() ?? target}
